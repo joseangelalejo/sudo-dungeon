@@ -1,30 +1,40 @@
-import { canSee, lineOfSight, reveal } from './fov';
+import { canSee, lineOfSight, reveal, tileOf } from './fov';
 import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
-import type { ClassId, Enemy, GameEvent, GameState, Pos, Theme } from './types';
+import type { ClassId, Enemy, GameEvent, GameState, Input, Pos, Projectile, Theme } from './types';
 
 export const MAP_W = 40, MAP_H = 26, INVENTORY = 8, HAZARD_DAMAGE = 2;
-const HAZARD_CAP = 60;
-export type Action =
-  | { type: 'move'; dx: number; dy: number } | { type: 'wait' } | { type: 'attack' }
-  | { type: 'skill'; slot: 0 | 1 } | { type: 'use'; slot: number } | { type: 'drop'; slot: number } | { type: 'descend' };
+/** Paso fijo de simulación: mismas entradas y semilla dan la misma partida. */
+export const TICK_RATE = 60, DT = 1 / TICK_RATE;
+export const PLAYER_R = 0.3, ENEMY_R = 0.32, BOSS_R = 0.45;
+export const MELEE_REACH = 1.22;
+const HAZARD_CAP = 60, INVULN = 0.8;
+const SPEED: Record<string, number> = { sysadmin: 4.6, pentester: 5.2, devops: 4.9 };
+export const IDLE: Input = { mx: 0, my: 0, aim: null, attack: false };
 
-const dist = (a: Pos, b: Pos) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-const manhattan = (a: Pos, b: Pos) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
+const unit = (x: number, y: number): Pos => { const l = Math.hypot(x, y); return l ? { x: x / l, y: y / l } : { x: 0, y: 0 }; };
+const mid = (p: Pos): Pos => ({ x: p.x + 0.5, y: p.y + 0.5 });
+
+export interface Swing { x: number; y: number; angle: number; tick: number }
 
 export class Game {
   events: GameEvent[] = [];
+  /** Solo para dibujar el último golpe cuerpo a cuerpo; no forma parte del guardado. */
+  swing: Swing | null = null;
+  private flow: { key: string; cost: Int16Array } | null = null;
   constructor(public theme: Theme, public s: GameState) {}
 
   static create(theme: Theme, cls: ClassId, seed: number): Game {
     const c = theme.classes.find(k => k.id === cls);
     if (!c) throw new Error(`Clase desconocida: ${cls}`);
     const s: GameState = {
-      version: 1, seed, rng: seed | 0, floor: 1, turn: 0, kills: 0, nextUid: 1,
-      w: MAP_W, h: MAP_H, tiles: [], seen: [], hazard: [], stairs: null, enemies: [], items: [],
+      version: 2, seed, rng: seed | 0, floor: 1, ticks: 0, kills: 0, nextUid: 1,
+      w: MAP_W, h: MAP_H, tiles: [], seen: [], hazard: [], stairs: null, enemies: [], items: [], projectiles: [],
       player: { cls, x: 0, y: 0, hp: c.hp, maxHp: c.hp, cpu: c.cpu, maxCpu: c.cpu, atk: c.atk, def: c.def,
         level: 1, xp: 0, shield: 0, shieldTurns: 0, armor: null, weapon: null,
-        inventory: [theme.items.find(i => i.kind === 'heal')!.id] },
+        inventory: [theme.items.find(i => i.kind === 'heal')!.id],
+        dirX: 1, dirY: 0, attackCd: 0, skillCd: 0, invuln: 0, hazardCd: 0 },
       log: [], status: 'playing', cause: '',
     };
     const g = new Game(theme, s);
@@ -36,135 +46,144 @@ export class Game {
   get cls() { return this.theme.classes.find(c => c.id === this.s.player.cls)!; }
   enemyDef(e: Enemy) { return this.theme.enemies.find(d => d.id === e.def)!; }
   itemDef(id: string) { return this.theme.items.find(d => d.id === id)!; }
+  radius(e: Enemy) { return this.enemyDef(e).behaviour === 'boss' ? BOSS_R : ENEMY_R; }
   get attackPower() { const w = this.s.player.weapon; return this.s.player.atk + (w ? this.itemDef(w).power : 0); }
   get defense() { const p = this.s.player; return p.def + p.shield + (p.armor ? this.itemDef(p.armor).power : 0); }
   get xpNeeded() { return this.s.player.level * 14; }
-  log(m: string) { this.s.log.push(m); if (this.s.log.length > 30) this.s.log.shift(); }
-  private idx(p: Pos) { return p.y * this.s.w + p.x; }
-  walkable(p: Pos) { return p.x >= 0 && p.y >= 0 && p.x < this.s.w && p.y < this.s.h && this.s.tiles[this.idx(p)] === FLOOR; }
-  enemyAt(p: Pos) { return this.s.enemies.find(e => e.x === p.x && e.y === p.y); }
+  get seconds() { return Math.floor(this.s.ticks / TICK_RATE); }
+  get onStairs() { const st = this.s.stairs; return !!st && dist(this.s.player, mid(st)) < 0.7; }
+  log(m: string) { if (this.s.log[this.s.log.length - 1] === m) return; this.s.log.push(m); if (this.s.log.length > 30) this.s.log.shift(); }
+  private idx(p: Pos) { return Math.floor(p.y) * this.s.w + Math.floor(p.x); }
+  isFloor(x: number, y: number) { return x >= 0 && y >= 0 && x < this.s.w && y < this.s.h && this.s.tiles[Math.floor(y) * this.s.w + Math.floor(x)] === FLOOR; }
+  /** ¿Cabe un cuerpo de radio r centrado en (x,y) sin tocar paredes? */
+  fits(x: number, y: number, r: number) {
+    return this.isFloor(x - r, y - r) && this.isFloor(x + r, y - r) && this.isFloor(x - r, y + r) && this.isFloor(x + r, y + r);
+  }
+  /** Mueve por ejes para poder deslizarse por las paredes. */
+  private slide(o: Pos, dx: number, dy: number, r: number) {
+    if (dx && this.fits(o.x + dx, o.y, r)) o.x += dx;
+    if (dy && this.fits(o.x, o.y + dy, r)) o.y += dy;
+  }
 
   buildFloor() {
     const s = this.s, last = s.floor === this.theme.floors;
     const { tiles, rooms } = generate(s, s.w, s.h);
     s.tiles = tiles; s.seen = tiles.map(() => 0); s.hazard = tiles.map(() => 0);
-    s.enemies = []; s.items = [];
-    Object.assign(s.player, center(rooms[0]));
+    s.enemies = []; s.items = []; s.projectiles = []; this.flow = null;
+    Object.assign(s.player, mid(center(rooms[0])));
+    s.player.invuln = 1;
     const end = center(rooms[rooms.length - 1]);
     s.stairs = last ? null : end;
 
+    const used = new Set<string>([`${end.x},${end.y}`]);
     const free = (): Pos | null => {
       for (let i = 0; i < 100; i++) {
         const r = pick(s, rooms.slice(1));
         const p = { x: int(s, r.x, r.x + r.w - 1), y: int(s, r.y, r.y + r.h - 1) };
-        if (!this.enemyAt(p) && !s.items.some(o => o.x === p.x && o.y === p.y) && !(p.x === end.x && p.y === end.y)) return p;
+        const key = `${p.x},${p.y}`;
+        if (!used.has(key)) { used.add(key); return p; }
       }
       return null;
     };
-    if (last) this.spawn(this.theme.bossId, end);
+    if (last) this.spawn(this.theme.bossId, mid(end));
     const pool = this.theme.enemies.filter(e => e.behaviour !== 'boss' && e.minFloor <= s.floor);
-    for (let i = 0; i < 5 + s.floor * 2; i++) { const p = free(); if (p) this.spawn(pick(s, pool).id, p); }
+    for (let i = 0; i < 5 + s.floor * 2; i++) { const p = free(); if (p) this.spawn(pick(s, pool).id, mid(p)); }
 
     const loot = this.theme.items.filter(i => i.minFloor <= s.floor);
     const heal = this.theme.items.find(i => i.kind === 'heal')!;
-    for (let i = 0; i < 7; i++) { const p = free(); if (p) s.items.push({ ...p, def: i < 2 ? heal.id : pick(s, loot).id }); }
+    for (let i = 0; i < 7; i++) { const p = free(); if (p) s.items.push({ ...mid(p), def: i < 2 ? heal.id : pick(s, loot).id }); }
     for (let i = 0; i < s.floor - 1; i++) { const p = free(); if (p) s.hazard[this.idx(p)] = 1; }
     reveal(s);
   }
 
   spawn(id: string, p: Pos) {
     const d = this.theme.enemies.find(e => e.id === id)!;
-    const hp = d.behaviour === 'boss' ? d.hp : d.hp + (this.s.floor - 1) * 2;
-    this.s.enemies.push({ uid: this.s.nextUid++, def: id, x: p.x, y: p.y, hp, maxHp: hp, awake: false, cooldown: 3 });
+    const hp = d.behaviour === 'boss' ? d.hp : Math.round(d.hp * 1.5) + (this.s.floor - 1) * 3;
+    this.s.enemies.push({ uid: this.s.nextUid++, def: id, x: p.x, y: p.y, hp, maxHp: hp, awake: false, cooldown: 1, special: 4, stun: 0, flash: 0, kx: 0, ky: 0 });
   }
 
-  /** Ejecuta una acción. Devuelve true si ha consumido turno. */
-  act(a: Action): boolean {
-    this.events = [];
-    if (this.s.status !== 'playing') return false;
-    if (a.type === 'drop') {
-      const [id] = this.s.player.inventory.splice(a.slot, 1);
-      if (id) this.log(`Descartas ${this.itemDef(id).name}.`);
-      return false;
-    }
-    if (a.type === 'descend') return this.descend();
-    const spent =
-      a.type === 'move' ? this.move(a.dx, a.dy) :
-      a.type === 'attack' ? this.basicAttack() :
-      a.type === 'skill' ? this.skill(a.slot) :
-      a.type === 'use' ? this.use(a.slot) : true;
-    if (spent) this.endTurn(); else this.events.push('deny');
-    return spent;
-  }
+  /** Avanza un tick. Los eventos se acumulan hasta que la interfaz los vacía. */
+  step(input: Input = IDLE) {
+    const s = this.s, p = s.player;
+    if (s.status !== 'playing') return;
+    s.ticks++;
+    p.attackCd = Math.max(0, p.attackCd - DT);
+    p.skillCd = Math.max(0, p.skillCd - DT);
+    p.invuln = Math.max(0, p.invuln - DT);
+    p.hazardCd = Math.max(0, p.hazardCd - DT);
+    if (p.shieldTurns > 0) { p.shieldTurns = Math.max(0, p.shieldTurns - DT); if (!p.shieldTurns) p.shield = 0; }
+    if (s.ticks % (TICK_RATE * 2) === 0 && p.cpu < p.maxCpu) p.cpu++;
 
-  private descend(): boolean {
-    const { stairs, player } = this.s;
-    if (!stairs || stairs.x !== player.x || stairs.y !== player.y) {
-      this.log(`Aquí no hay ${this.theme.words.stairs}.`); this.events.push('deny'); return false;
+    const move = unit(input.mx, input.my);
+    if (move.x || move.y) {
+      const v = (SPEED[p.cls] ?? 4.8) * DT;
+      this.slide(p, move.x * v, move.y * v, PLAYER_R);
+      p.dirX = move.x; p.dirY = move.y;
     }
-    this.s.floor++;
-    player.hp = Math.min(player.maxHp, player.hp + Math.ceil(player.maxHp * 0.2));
-    player.cpu = player.maxCpu;
-    this.buildFloor();
-    this.log(this.s.floor === this.theme.floors ? 'Último nivel. Algo está cifrando los discos…' : `Bajas al piso ${this.s.floor}.`);
-    this.events.push('stairs');
-    return true;
-  }
+    const aim = input.aim ? unit(input.aim.x, input.aim.y) : null;
+    if (aim && (aim.x || aim.y)) { p.dirX = aim.x; p.dirY = aim.y; }
+    if (input.attack || aim) this.attack(aim);
 
-  private move(dx: number, dy: number): boolean {
-    const p = this.s.player, to = { x: p.x + dx, y: p.y + dy };
-    if (Math.abs(dx) + Math.abs(dy) !== 1) return false;
-    const foe = this.enemyAt(to);
-    if (foe) {
-      // Las clases a distancia pegan más flojo cuerpo a cuerpo.
-      this.damage(foe, this.cls.range > 1 ? Math.ceil(this.attackPower * 0.7) : this.attackPower);
-      return true;
-    }
-    if (!this.walkable(to)) return false;
-    p.x = to.x; p.y = to.y;
-    this.events.push('step');
     this.pickup();
-    if (this.s.stairs && this.s.stairs.x === p.x && this.s.stairs.y === p.y) this.log(`Has encontrado ${this.theme.words.stairs}. Pulsa Enter para bajar.`);
-    return true;
-  }
+    if (this.onStairs && s.ticks % 20 === 0) this.log(`Has encontrado ${this.theme.words.stairs}. Pulsa Enter para bajar.`);
 
-  private pickup() {
-    const p = this.s.player, i = this.s.items.findIndex(o => o.x === p.x && o.y === p.y);
-    if (i < 0) return;
-    const d = this.itemDef(this.s.items[i].def);
-    if (d.kind === 'armor' || d.kind === 'weapon') {
-      const current = p[d.kind];
-      if (current && this.itemDef(current).power >= d.power) { this.log(`${d.name}: lo que llevas es igual o mejor.`); return; }
-      p[d.kind] = d.id;
-      this.log(`Equipas ${d.name} (+${d.power} ${d.kind === 'armor' ? 'defensa' : 'ataque'}).`);
-    } else {
-      if (p.inventory.length >= INVENTORY) { this.log('Inventario lleno.'); return; }
-      p.inventory.push(d.id);
-      this.log(`Recoges ${d.name}.`);
+    this.updateProjectiles();
+    for (const e of [...s.enemies]) this.updateEnemy(e);
+    if (s.ticks % (TICK_RATE * 3) === 0) this.spreadHazard();
+    if (s.status === 'playing' && s.hazard[this.idx(p)] && !p.hazardCd) {
+      p.hazardCd = 0.8; this.hurt(HAZARD_DAMAGE, this.theme.words.hazard, true);
     }
-    this.s.items.splice(i, 1);
-    this.events.push('pickup');
+    if (s.ticks % 6 === 0) reveal(s);
   }
 
+  /** Enemigos a tiro y sin paredes por medio, del más cercano al más lejano. */
   targets(range: number): Enemy[] {
     const p = this.s.player;
     return this.s.enemies.filter(e => dist(p, e) <= range && lineOfSight(this.s, p, e))
       .sort((a, b) => dist(p, a) - dist(p, b) || a.hp - b.hp);
   }
 
-  private basicAttack(): boolean {
-    const t = this.targets(this.cls.range)[0];
-    if (!t) { this.log('No hay objetivos a tu alcance.'); return false; }
-    this.damage(t, this.attackPower);
-    return true;
+  private autoAim(range: number): Pos {
+    const t = this.targets(range)[0], p = this.s.player;
+    return t ? unit(t.x - p.x, t.y - p.y) : { x: p.dirX, y: p.dirY };
   }
 
-  private damage(e: Enemy, raw: number, pierce = false) {
+  private shoot(from: Pos, dir: Pos, speed: number, ttl: number, damage: number, friendly: boolean, source: string, pierce = false) {
+    this.s.projectiles.push({ uid: this.s.nextUid++, x: from.x, y: from.y, vx: dir.x * speed, vy: dir.y * speed, ttl, damage, friendly, source, pierce, hits: [] });
+  }
+
+  /** Con dirección dispara hacia ella; sin dirección apunta solo al enemigo más cercano. */
+  private attack(aim: Pos | null) {
+    const p = this.s.player;
+    if (p.attackCd > 0) return;
+    const ranged = this.cls.range > 1;
+    const dir = aim ?? this.autoAim(ranged ? this.cls.range + 1 : MELEE_REACH + 0.5);
+    p.dirX = dir.x; p.dirY = dir.y;
+    if (ranged) {
+      p.attackCd = 0.42;
+      this.shoot(p, dir, 11, this.cls.range / 11 + 0.05, this.attackPower, true, this.cls.name);
+      this.events.push('shoot');
+      return;
+    }
+    p.attackCd = 0.45;
+    this.swing = { x: p.x, y: p.y, angle: Math.atan2(dir.y, dir.x), tick: this.s.ticks };
+    this.events.push('swing');
+    for (const e of this.targets(MELEE_REACH + BOSS_R)) {
+      const d = dist(p, e);
+      if (d > MELEE_REACH + this.radius(e) - ENEMY_R) continue;
+      // Arco de unos 150 grados; a quemarropa golpea siempre.
+      if (d > 0.7 && ((e.x - p.x) * dir.x + (e.y - p.y) * dir.y) / d < 0.25) continue;
+      this.damage(e, this.attackPower, false, dir);
+    }
+  }
+
+  private damage(e: Enemy, raw: number, pierce = false, push?: Pos) {
+    if (!this.s.enemies.includes(e)) return;
     const d = this.enemyDef(e);
     const dmg = Math.max(1, raw + int(this.s, -1, 1) - (pierce ? 0 : d.def));
-    e.hp -= dmg; e.awake = true;
+    e.hp -= dmg; e.awake = true; e.flash = 0.12;
+    if (push && d.behaviour !== 'boss') { e.kx = push.x * 5; e.ky = push.y * 5; e.stun = 0.08; }
     this.events.push('hit');
-    this.log(`Golpeas a ${d.name}: -${dmg}.`);
     if (e.hp > 0) return;
     this.s.enemies = this.s.enemies.filter(o => o !== e);
     this.s.kills++;
@@ -186,53 +205,91 @@ export class Game {
     }
   }
 
-  private skill(slot: 0 | 1): boolean {
+  private pickup() {
+    const p = this.s.player;
+    for (let i = this.s.items.length - 1; i >= 0; i--) {
+      if (dist(p, this.s.items[i]) > 0.6) continue;
+      const d = this.itemDef(this.s.items[i].def);
+      if (d.kind === 'armor' || d.kind === 'weapon') {
+        const current = p[d.kind];
+        if (current && this.itemDef(current).power >= d.power) { this.log(`${d.name}: lo que llevas es igual o mejor.`); continue; }
+        p[d.kind] = d.id;
+        this.log(`Equipas ${d.name} (+${d.power} ${d.kind === 'armor' ? 'defensa' : 'ataque'}).`);
+      } else {
+        if (p.inventory.length >= INVENTORY) { this.log('Inventario lleno.'); continue; }
+        p.inventory.push(d.id);
+        this.log(`Recoges ${d.name}.`);
+      }
+      this.s.items.splice(i, 1);
+      this.events.push('pickup');
+    }
+  }
+
+  private deny(message: string) { this.log(message); this.events.push('deny'); return false; }
+
+  descend(): boolean {
+    const s = this.s, p = s.player;
+    if (s.status !== 'playing') return false;
+    if (!this.onStairs) return this.deny(`Aquí no hay ${this.theme.words.stairs}.`);
+    s.floor++;
+    p.hp = Math.min(p.maxHp, p.hp + Math.ceil(p.maxHp * 0.2));
+    p.cpu = p.maxCpu;
+    this.buildFloor();
+    this.log(s.floor === this.theme.floors ? 'Último nivel. Algo está cifrando los discos…' : `Bajas al piso ${s.floor}.`);
+    this.events.push('stairs');
+    return true;
+  }
+
+  skill(slot: 0 | 1, aim: Pos | null = null): boolean {
     const p = this.s.player, k = this.cls.skills[slot];
-    if (p.cpu < k.cost) { this.log(`No tienes suficiente ${this.theme.words.energy}.`); return false; }
+    if (this.s.status !== 'playing' || p.skillCd > 0) return false;
+    if (p.cpu < k.cost) return this.deny(`No tienes suficiente ${this.theme.words.energy}.`);
     switch (k.kind) {
-      case 'strike': case 'pierce': {
-        const t = this.targets(k.kind === 'strike' ? 1 : this.cls.range)[0];
-        if (!t) { this.log('No hay objetivos a tu alcance.'); return false; }
-        this.damage(t, Math.round(this.attackPower * k.power), k.kind === 'pierce');
+      case 'strike': {
+        const t = this.targets(1.9)[0];
+        if (!t) return this.deny('No hay objetivos a tu alcance.');
+        this.damage(t, Math.round(this.attackPower * k.power), false, unit(t.x - p.x, t.y - p.y));
+        break;
+      }
+      case 'pierce': {
+        const dir = aim ? unit(aim.x, aim.y) : this.autoAim(8);
+        this.shoot(p, dir, 14, 0.6, Math.round(this.attackPower * k.power), true, k.name, true);
         break;
       }
       case 'nova': {
-        const ts = this.targets(2);
-        if (!ts.length) { this.log('No hay objetivos cerca.'); return false; }
-        for (const t of ts) this.damage(t, Math.round(this.attackPower * k.power));
+        const ts = this.targets(2.6);
+        if (!ts.length) return this.deny('No hay objetivos cerca.');
+        for (const t of ts) this.damage(t, Math.round(this.attackPower * k.power), false, unit(t.x - p.x, t.y - p.y));
         break;
       }
-      case 'shield': p.shield = k.power; p.shieldTurns = 4; break;
-      case 'reveal':
-        this.s.seen.fill(1);
-        this.cleanse(k.power);
-        break;
+      case 'shield': p.shield = k.power; p.shieldTurns = 5; break;
+      case 'reveal': this.s.seen.fill(1); this.cleanse(k.power); break;
       case 'heal':
-        if (p.hp >= p.maxHp) { this.log('Ya estás al máximo.'); return false; }
+        if (p.hp >= p.maxHp) return this.deny('Ya estás al máximo.');
         p.hp = Math.min(p.maxHp, p.hp + Math.ceil(p.maxHp * k.power));
         break;
     }
-    p.cpu -= k.cost;
+    p.cpu -= k.cost; p.skillCd = 0.5;
     this.log(`Ejecutas ${k.name}.`);
     this.events.push('skill');
     return true;
   }
 
   private cleanse(radius: number) {
-    const p = this.s.player;
+    const at = tileOf(this.s.player);
     for (let i = 0; i < this.s.hazard.length; i++)
-      if (this.s.hazard[i] && dist(p, { x: i % this.s.w, y: Math.floor(i / this.s.w) }) <= radius) this.s.hazard[i] = 0;
+      if (this.s.hazard[i] && Math.max(Math.abs(i % this.s.w - at.x), Math.abs(Math.floor(i / this.s.w) - at.y)) <= radius) this.s.hazard[i] = 0;
   }
 
-  private use(slot: number): boolean {
+  use(slot: number): boolean {
     const p = this.s.player, id = p.inventory[slot];
-    if (!id) return false;
+    if (!id || this.s.status !== 'playing') return false;
     const d = this.itemDef(id);
     if (d.kind === 'heal') {
-      if (p.hp >= p.maxHp) { this.log('Ya estás al máximo.'); return false; }
+      if (p.hp >= p.maxHp) return this.deny('Ya estás al máximo.');
       p.hp = Math.min(p.maxHp, p.hp + d.power);
     } else if (d.kind === 'energy') {
-      if (p.cpu >= p.maxCpu) { this.log('Ya estás al máximo.'); return false; }
+      if (p.cpu >= p.maxCpu) return this.deny('Ya estás al máximo.');
       p.cpu = Math.min(p.maxCpu, p.cpu + d.power);
     } else if (d.kind === 'cleanse') {
       this.cleanse(d.power);
@@ -242,6 +299,11 @@ export class Game {
     this.log(`Usas ${d.name}.`);
     this.events.push('use');
     return true;
+  }
+
+  drop(slot: number) {
+    const [id] = this.s.player.inventory.splice(slot, 1);
+    if (id) this.log(`Descartas ${this.itemDef(id).name}.`);
   }
 
   private hurt(raw: number, source: string, ignoreDefense = false) {
@@ -255,72 +317,131 @@ export class Game {
     }
   }
 
-  private endTurn() {
-    const s = this.s;
-    s.turn++;
-    if (s.status !== 'playing') return;
-    for (const e of [...s.enemies]) this.enemyTurn(e);
-    if (s.turn % 6 === 0) this.spreadHazard();
-    if (s.hazard[this.idx(s.player)]) this.hurt(HAZARD_DAMAGE, this.theme.words.hazard, true);
-    const p = s.player;
-    if (s.turn % 3 === 0 && p.cpu < p.maxCpu) p.cpu++;
-    if (p.shieldTurns > 0 && --p.shieldTurns === 0) p.shield = 0;
-    reveal(s);
+  /** Golpe de un enemigo: tras recibirlo hay un instante de invulnerabilidad. */
+  private hit(raw: number, source: string): boolean {
+    const p = this.s.player;
+    if (p.invuln > 0) return false;
+    p.invuln = INVULN;
+    this.hurt(raw, source);
+    return true;
+  }
+  private enemyPower(atk: number) { return atk + int(this.s, -1, 1) + Math.floor((this.s.floor - 1) / 2); }
+
+  private updateProjectiles() {
+    const s = this.s, keep: Projectile[] = [];
+    for (const b of s.projectiles) {
+      b.ttl -= DT; b.x += b.vx * DT; b.y += b.vy * DT;
+      if (b.ttl <= 0 || !this.isFloor(b.x, b.y)) continue;
+      if (b.friendly) {
+        const e = s.enemies.find(o => !b.hits.includes(o.uid) && dist(o, b) < this.radius(o) + 0.15);
+        if (e) {
+          b.hits.push(e.uid);
+          this.damage(e, b.damage, b.pierce, unit(b.vx, b.vy));
+          if (!b.pierce) continue;
+        }
+      } else if (dist(s.player, b) < PLAYER_R + 0.12) {
+        this.hit(b.damage, b.source);
+        continue;
+      }
+      keep.push(b);
+    }
+    s.projectiles = keep;
   }
 
-  private enemyTurn(e: Enemy) {
-    const s = this.s, p = s.player, d = this.enemyDef(e);
-    if (s.status !== 'playing') return;
-    const adjacent = manhattan(e, p) === 1;
+  private updateEnemy(e: Enemy) {
+    const s = this.s, p = s.player, d = this.enemyDef(e), r = this.radius(e);
+    if (s.status !== 'playing' || !s.enemies.includes(e)) return;
+    e.flash = Math.max(0, e.flash - DT);
     if (!e.awake) {
       // El emboscador se hace pasar por un objeto hasta que te acercas.
-      const wakes = d.behaviour === 'ambush' ? manhattan(e, p) <= 2 : canSee(s, e);
-      if (!wakes) return;
-      e.awake = true;
+      const wakes = d.behaviour === 'ambush' ? dist(e, p) <= 2 && lineOfSight(s, e, p) : dist(e, p) <= 6.5 && canSee(s, e);
+      if (wakes) { e.awake = true; e.stun = 0.3; }
       return;
     }
-    if (d.behaviour === 'boss' && --e.cooldown <= 0) {
-      e.cooldown = 7;
-      const spot = this.neighbours(e).find(n => this.walkable(n) && !this.enemyAt(n) && !(n.x === p.x && n.y === p.y));
-      if (spot && s.enemies.length < 25) { this.spawn(this.theme.minionId, spot); this.log(`${d.name} lanza un proceso hijo.`); }
-      s.hazard[this.idx(e)] = 1;
-    }
-    if (adjacent) {
-      this.hurt(d.atk + int(s, -1, 1) + Math.floor((s.floor - 1) / 2), d.name);
-      if (d.behaviour === 'drainer') p.cpu = Math.max(0, p.cpu - 2);
+    if (e.stun > 0) {
+      e.stun -= DT;
+      this.slide(e, e.kx * DT, e.ky * DT, r);
+      e.kx *= 0.85; e.ky *= 0.85;
       return;
     }
-    if (d.behaviour === 'shooter' && dist(e, p) <= 4 && lineOfSight(s, e, p)) {
-      if (e.cooldown-- <= 0) { e.cooldown = 1; this.hurt(d.atk, d.name); }
-      return;
-    }
-    const next = this.nextStep(e);
-    if (!next) return;
-    if (d.behaviour === 'spreader' && random(s) < 0.3) s.hazard[this.idx(e)] = 1;
-    e.x = next.x; e.y = next.y;
-  }
+    e.cooldown = Math.max(0, e.cooldown - DT);
+    const range = dist(e, p), sight = lineOfSight(s, e, p);
+    const toPlayer = unit(p.x - e.x, p.y - e.y);
 
-  private neighbours(p: Pos): Pos[] {
-    return [{ x: p.x + 1, y: p.y }, { x: p.x - 1, y: p.y }, { x: p.x, y: p.y + 1 }, { x: p.x, y: p.y - 1 }];
-  }
-
-  /** Búsqueda en anchura desde el jugador, limitada a 20 pasos. */
-  private nextStep(e: Enemy): Pos | null {
-    const s = this.s, cost = new Map<number, number>([[this.idx(s.player), 0]]);
-    const queue: Pos[] = [s.player];
-    for (let q = 0; q < queue.length; q++) {
-      const c = queue[q], cc = cost.get(this.idx(c))!;
-      if (cc >= 20) continue;
-      for (const n of this.neighbours(c)) {
-        if (!this.walkable(n) || cost.has(this.idx(n))) continue;
-        cost.set(this.idx(n), cc + 1); queue.push(n);
+    if (d.behaviour === 'boss') {
+      e.special -= DT;
+      if (e.special <= 0) {
+        e.special = 4.5;
+        // Ráfaga en todas direcciones y un proceso hijo.
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2 + random(s);
+          this.shoot(e, { x: Math.cos(a), y: Math.sin(a) }, 4.5, 2, this.enemyPower(d.atk - 2), false, d.name);
+        }
+        if (s.enemies.length < 18) { this.spawn(this.theme.minionId, e); this.log(`${d.name} lanza un proceso hijo.`); }
+        s.hazard[this.idx(e)] = 1;
+        this.events.push('shoot');
       }
     }
-    const options = this.neighbours(e)
-      .filter(n => cost.has(this.idx(n)) && !this.enemyAt(n) && !(n.x === s.player.x && n.y === s.player.y))
-      .sort((a, b) => cost.get(this.idx(a))! - cost.get(this.idx(b))!);
-    const here = cost.get(this.idx(e));
-    return options[0] && here !== undefined && cost.get(this.idx(options[0]))! < here ? options[0] : null;
+
+    if (range < r + PLAYER_R + 0.12) {
+      if (this.hit(this.enemyPower(d.atk), d.name)) {
+        if (d.behaviour === 'drainer') p.cpu = Math.max(0, p.cpu - 2);
+        e.kx = -toPlayer.x * 6; e.ky = -toPlayer.y * 6; e.stun = 0.25;
+      }
+      return;
+    }
+
+    let dir: Pos | null = null;
+    if (d.behaviour === 'shooter' && sight && range <= 6) {
+      if (!e.cooldown) { e.cooldown = 1.8; this.shoot(e, toPlayer, 6, 1.4, this.enemyPower(d.atk), false, d.name); this.events.push('shoot'); }
+      if (range < 3) dir = { x: -toPlayer.x, y: -toPlayer.y };
+    } else {
+      dir = this.pathTo(e, r);
+    }
+    if (!dir) return;
+    const v = d.speed * DT;
+    this.slide(e, dir.x * v, dir.y * v, r);
+    // Separación para que no se amontonen en el mismo punto.
+    for (const o of s.enemies) {
+      const gap = o === e ? 1 : dist(e, o);
+      if (gap < 0.5 && gap > 0.001) this.slide(e, ((e.x - o.x) / gap) * v * 0.6, ((e.y - o.y) / gap) * v * 0.6, r);
+    }
+    if (d.behaviour === 'spreader' && random(s) < 0.12 * DT) s.hazard[this.idx(e)] = 1;
+  }
+
+  /** Distancias en casillas hasta el jugador; se recalculan solo cuando cambia de casilla. */
+  private flowField(): Int16Array {
+    const s = this.s, start = tileOf(s.player), key = `${s.floor}:${start.x},${start.y}`;
+    if (this.flow?.key === key) return this.flow.cost;
+    const cost = new Int16Array(s.w * s.h).fill(-1), queue = [start.y * s.w + start.x];
+    cost[queue[0]] = 0;
+    for (let q = 0; q < queue.length; q++) {
+      const i = queue[q];
+      if (cost[i] >= 24) continue;
+      for (const n of [i - 1, i + 1, i - s.w, i + s.w]) if (s.tiles[n] !== WALL && cost[n] < 0) { cost[n] = cost[i] + 1; queue.push(n); }
+    }
+    this.flow = { key, cost };
+    return cost;
+  }
+
+  private pathTo(e: Enemy, r: number): Pos | null {
+    const s = this.s, p = s.player;
+    // En línea recta si el cuerpo entero pasa sin chocar.
+    const d = dist(e, p), steps = Math.ceil(d / 0.25);
+    let clear = true;
+    for (let i = 1; i < steps && clear; i++) clear = this.fits(e.x + ((p.x - e.x) * i) / steps, e.y + ((p.y - e.y) * i) / steps, r * 0.8);
+    if (clear) return unit(p.x - e.x, p.y - e.y);
+    const cost = this.flowField(), i = this.idx(e);
+    if (cost[i] < 0) return null;
+    let best = i;
+    for (const n of [i - 1, i + 1, i - s.w, i + s.w]) if (cost[n] >= 0 && cost[n] < cost[best]) best = n;
+    const goal = mid({ x: best % s.w, y: Math.floor(best / s.w) });
+    // Primero se centra en el pasillo para no engancharse en las esquinas.
+    const here = mid(tileOf(e));
+    const horizontal = Math.abs((best % s.w) - Math.floor(e.x)) > 0;
+    const off = horizontal ? Math.abs(e.y - here.y) : Math.abs(e.x - here.x);
+    const target = off > 0.5 - r ? (horizontal ? { x: e.x, y: here.y } : { x: here.x, y: e.y }) : goal;
+    return unit(target.x - e.x, target.y - e.y);
   }
 
   private spreadHazard() {
@@ -329,9 +450,9 @@ export class Game {
     const sources = s.hazard.flatMap((v, i) => (v ? [i] : []));
     for (const i of sources) {
       if (count >= HAZARD_CAP) return;
-      if (random(s) > 0.25) continue;
-      const n = pick(s, this.neighbours({ x: i % s.w, y: Math.floor(i / s.w) }));
-      if (s.tiles[this.idx(n)] !== WALL && !s.hazard[this.idx(n)]) { s.hazard[this.idx(n)] = 1; count++; }
+      if (random(s) > 0.2) continue;
+      const n = pick(s, [i - 1, i + 1, i - s.w, i + s.w]);
+      if (s.tiles[n] !== WALL && !s.hazard[n]) { s.hazard[n] = 1; count++; }
     }
   }
 }

@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { Game } from '../src/engine/game';
+import { Game, IDLE, PLAYER_R, TICK_RATE } from '../src/engine/game';
 import { FLOOR, generate } from '../src/engine/map';
+import type { Input } from '../src/engine/types';
 import { sysadmin } from '../src/themes/sysadmin';
 import { sprites, palette } from '../src/themes/sysadmin/sprites';
+
+const run = (g: Game, n: number, input: Partial<Input> = {}) => { for (let i = 0; i < n; i++) g.step({ ...IDLE, ...input }); };
+/** Entradas pseudoaleatorias que dependen solo del número de tick. */
+const scripted = (t: number): Input => {
+  const k = Math.floor(t / 25) * 2654435761 >>> 8;
+  return { mx: (k % 3) - 1, my: ((k >> 3) % 3) - 1, aim: k % 5 === 0 ? { x: 1, y: 0 } : null, attack: k % 2 === 0 };
+};
 
 describe('mapa', () => {
   it('es conexo en 300 semillas', () => {
@@ -14,45 +22,78 @@ describe('mapa', () => {
     }
   });
 });
-describe('partida', () => {
-  it('misma semilla, mismo resultado, también tras guardar y cargar', () => {
+describe('partida en tiempo real', () => {
+  it('misma semilla y entradas, mismo resultado, también tras guardar y cargar', () => {
     const a = Game.create(sysadmin, 'devops', 42), b = Game.create(sysadmin, 'devops', 42);
-    for (let i = 0; i < 20; i++) a.act({ type: 'wait' });
-    for (let i = 0; i < 10; i++) b.act({ type: 'wait' });
+    for (let t = 0; t < 900; t++) a.step(scripted(t));
+    for (let t = 0; t < 450; t++) b.step(scripted(t));
     const c = new Game(sysadmin, JSON.parse(JSON.stringify(b.s)));
-    for (let i = 0; i < 10; i++) c.act({ type: 'wait' });
+    for (let t = 450; t < 900; t++) c.step(scripted(t));
     expect(c.s).toEqual(a.s);
+  });
+  it('el movimiento es continuo y la diagonal no es más rápida', () => {
+    const g = Game.create(sysadmin, 'devops', 3); g.s.enemies = [];
+    const x = g.s.player.x; run(g, 1, { mx: 1 });
+    expect(g.s.player.x - x).toBeGreaterThan(0); expect(g.s.player.x - x).toBeLessThan(0.1);
+    const a = { ...g.s.player }; run(g, 1, { mx: 1, my: 1 });
+    expect(Math.hypot(g.s.player.x - a.x, g.s.player.y - a.y)).toBeCloseTo(4.9 / TICK_RATE, 5);
+  });
+  it('las paredes bloquean', () => {
+    const g = Game.create(sysadmin, 'sysadmin', 5); g.s.enemies = [];
+    run(g, 600, { mx: -1, my: -1 });
+    expect(g.fits(g.s.player.x, g.s.player.y, PLAYER_R)).toBe(true);
+  });
+  it('el disparo del pentester alcanza y el ataque tiene espera', () => {
+    const g = Game.create(sysadmin, 'pentester', 9), p = g.s.player;
+    g.s.enemies = []; g.spawn('bug', { x: p.x + 1.5, y: p.y }); const e = g.s.enemies[0];
+    run(g, 20, { aim: { x: 1, y: 0 } });
+    expect(e.hp).toBeLessThan(e.maxHp);
+    expect(g.s.projectiles.length).toBeLessThanOrEqual(1);
+  });
+  it('hay invulnerabilidad tras un golpe', () => {
+    const g = Game.create(sysadmin, 'sysadmin', 11), p = g.s.player;
+    g.s.enemies = []; p.invuln = 0; g.spawn('trojan', { x: p.x + 0.3, y: p.y }); g.spawn('trojan', { x: p.x - 0.3, y: p.y });
+    for (const e of g.s.enemies) e.awake = true;
+    run(g, 1);
+    const hp = p.hp; expect(hp).toBeLessThan(p.maxHp); run(g, 30); expect(p.hp).toBe(hp);
+  });
+  it('un enemigo llega hasta ti por los pasillos', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const g = Game.create(sysadmin, 'sysadmin', seed), p = g.s.player;
+      // Casilla de suelo más alejada dentro del alcance de la búsqueda.
+      const start = Math.floor(p.y) * 40 + Math.floor(p.x), d = new Map([[start, 0]]), q = [start];
+      for (let i = 0; i < q.length; i++) for (const n of [q[i] - 1, q[i] + 1, q[i] - 40, q[i] + 40])
+        if (g.s.tiles[n] === FLOOR && !d.has(n) && d.get(q[i])! < 20) { d.set(n, d.get(q[i])! + 1); q.push(n); }
+      const far = q[q.length - 1];
+      g.s.enemies = []; g.s.hazard.fill(0); g.spawn('bug', { x: (far % 40) + 0.5, y: Math.floor(far / 40) + 0.5 });
+      g.s.enemies[0].awake = true;
+      for (let i = 0; i < 20 * TICK_RATE && p.hp === p.maxHp; i++) g.step();
+      expect(p.hp, `semilla ${seed}`).toBeLessThan(p.maxHp);
+    }
   });
   it('matar al jefe gana y morir termina', () => {
     const g = Game.create(sysadmin, 'sysadmin', 7);
     g.s.floor = 5; g.buildFloor();
     const boss = g.s.enemies.find(e => e.def === 'ransomware')!;
-    g.s.enemies = [boss]; boss.hp = 1; g.s.player.x = boss.x - 1; g.s.player.y = boss.y;
-    g.act({ type: 'move', dx: 1, dy: 0 });
+    g.s.enemies = [boss]; boss.hp = 1; Object.assign(g.s.player, { x: boss.x - 0.9, y: boss.y });
+    run(g, 1, { aim: { x: 1, y: 0 } });
     expect(g.s.status).toBe('won');
     const d = Game.create(sysadmin, 'pentester', 7);
-    d.s.player.hp = 1; d.s.hazard[d.s.player.y * 40 + d.s.player.x] = 1;
-    d.act({ type: 'wait' });
+    d.s.player.hp = 1; d.s.hazard[Math.floor(d.s.player.y) * 40 + Math.floor(d.s.player.x)] = 1;
+    run(d, 1);
     expect(d.s.status).toBe('dead');
-    expect(d.act({ type: 'wait' })).toBe(false);
+    const ticks = d.s.ticks; run(d, 5); expect(d.s.ticks).toBe(ticks);
   });
-  it('las 3 clases sobreviven a miles de acciones aleatorias sin romperse', () => {
-    for (let seed = 1; seed <= 150; seed++) {
+  it('las 3 clases aguantan miles de ticks aleatorios sin romperse', () => {
+    for (let seed = 1; seed <= 45; seed++) {
       const g = Game.create(sysadmin, sysadmin.classes[seed % 3].id, seed);
-      let r = seed;
-      for (let i = 0; i < 400 && g.s.status === 'playing'; i++) {
-        r = (r * 48271) % 2147483647;
-        const k = r % 10;
-        if (k < 4) g.act({ type: 'move', dx: [1, -1, 0, 0][k], dy: [0, 0, 1, -1][k] });
-        else if (k === 4) g.act({ type: 'attack' });
-        else if (k === 5) g.act({ type: 'skill', slot: 0 });
-        else if (k === 6) g.act({ type: 'skill', slot: 1 });
-        else if (k === 7) g.act({ type: 'use', slot: 0 });
-        else if (k === 8) g.act({ type: 'descend' });
-        else g.act({ type: 'wait' });
+      for (let t = 0; t < 2400 && g.s.status === 'playing'; t++) {
+        g.step(scripted(t + seed * 977));
+        if (t % 90 === 0) { g.skill((t % 180 ? 1 : 0) as 0 | 1); g.use(0); g.descend(); g.events = []; }
+        expect(g.fits(g.s.player.x, g.s.player.y, PLAYER_R)).toBe(true);
         expect(g.s.player.hp).toBeGreaterThanOrEqual(0);
         expect(g.s.player.cpu).toBeGreaterThanOrEqual(0);
-        expect(g.walkable(g.s.player)).toBe(true);
+        for (const e of g.s.enemies) expect(g.isFloor(e.x, e.y)).toBe(true);
       }
     }
   });

@@ -1,6 +1,6 @@
 # > sudo Dungeon_
 
-Roguelike dungeon crawler por turnos para el navegador. Eres quien tiene que limpiar un servidor infectado: cinco pisos, muerte permanente y un ransomware al final. Si mueres: **KERNEL PANIC**.
+Roguelike dungeon crawler de acción en tiempo real para el navegador. Eres quien tiene que limpiar un servidor infectado: cinco pisos, muerte permanente y un ransomware al final. Si mueres: **KERNEL PANIC**.
 
 ## Qué incluye
 - 3 clases (SysAdmin, Pentester, DevOps) con ataque básico y 2 habilidades cada una
@@ -11,7 +11,7 @@ Roguelike dungeon crawler por turnos para el navegador. Eres quien tiene que lim
 - Teclado y controles táctiles
 
 ## Controles
-WASD / flechas: mover y atacar · F: ataque · Q / E: habilidades · 1-8: usar objeto · Mayús+número o clic derecho: tirarlo · Espacio: esperar · Enter: bajar · M: sonido · Esc: menú
+WASD: mover · Flechas: atacar o disparar hacia ese lado · Ratón: apuntar y atacar · Espacio: atacar al más cercano · Q / E: habilidades · 1-8: usar objeto · Mayús+número o clic derecho: tirarlo · Enter: bajar · P o Esc: pausa · M: sonido
 
 ## Desarrollo
 ```bash
@@ -19,7 +19,7 @@ npm install
 npm run dev       # solo el juego (modo invitado)
 npm run local     # build + API con Postgres en memoria en http://localhost:4173
 npm test          # motor, mapas, sprites y API
-npm run balance   # simula 400 partidas por clase
+npm run balance   # un bot juega 80 partidas por clase (compara cambios; no mide la dificultad humana)
 ```
 
 ## Despliegue en Vercel
@@ -37,7 +37,7 @@ Genera `sudo-dungeon-web.zip` con `index.html` en la raíz.
 
 ## Arquitectura
 ```
-src/engine/            reglas del juego, sin DOM; azar con semilla y estado serializable
+src/engine/            reglas del juego, sin DOM; paso fijo a 60 Hz, azar con semilla y estado serializable
 src/themes/sysadmin/   clases, enemigos, objetos y sprites
 src/ui/                canvas, audio, guardado e interfaz
 api/                   funciones de Vercel: cuentas y partidas

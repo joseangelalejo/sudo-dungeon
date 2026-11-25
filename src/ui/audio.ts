@@ -44,7 +44,8 @@ export const setTense = (v: boolean) => { tense = v; };
 const arp = (notes: number[], gap: number, type: OscillatorType = 'square') =>
   ctx && notes.forEach((n, i) => tone(hz(n), gap * 1.8, type, 0.18, ctx!.currentTime + i * gap));
 export function sfx(e: GameEvent) {
-  if (e === 'step') tone(110, 0.04, 'triangle', 0.1);
+  if (e === 'shoot') tone(780, 0.07, 'square', 0.07, 0, 320);
+  else if (e === 'swing') tone(320, 0.06, 'triangle', 0.1, 0, 140);
   else if (e === 'hit') tone(240, 0.09, 'square', 0.2, 0, 90);
   else if (e === 'hurt') tone(160, 0.18, 'sawtooth', 0.22, 0, 50);
   else if (e === 'kill') tone(500, 0.16, 'square', 0.15, 0, 60);

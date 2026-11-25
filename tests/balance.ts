@@ -1,47 +1,55 @@
-/** Bot sencillo para medir el equilibrio: npm run balance */
-import { Game } from '../src/engine/game';
+/** Bot sencillo para comparar clases en tiempo real: npm run balance */
+import { Game, IDLE } from '../src/engine/game';
+import { FLOOR } from '../src/engine/map';
+import type { Input, Pos } from '../src/engine/types';
 import { sysadmin } from '../src/themes/sysadmin';
-import type { Pos } from '../src/engine/types';
 
-function path(g: Game, goal: (p: Pos) => boolean): [number, number] | null {
-  const q: { p: Pos; first: [number, number] | null }[] = [{ p: g.s.player, first: null }], seen = new Set<number>();
-  for (let i = 0; i < q.length; i++) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as [number, number][]) {
-    const n = { x: q[i].p.x + dx, y: q[i].p.y + dy }, k = n.y * g.s.w + n.x;
-    if (!g.walkable(n) || seen.has(k)) continue;
-    seen.add(k);
-    const first = q[i].first ?? [dx, dy];
-    if (goal(n)) return first;
-    q.push({ p: n, first });
-  }
-  return null;
+/** Dirección hacia una casilla objetivo siguiendo los pasillos. */
+function walk(g: Game, goal: Pos): Pos {
+  const s = g.s, gi = Math.floor(goal.y) * s.w + Math.floor(goal.x), cost = new Map([[gi, 0]]), q = [gi];
+  for (let i = 0; i < q.length; i++) for (const n of [q[i] - 1, q[i] + 1, q[i] - s.w, q[i] + s.w])
+    if (s.tiles[n] === FLOOR && !cost.has(n)) { cost.set(n, cost.get(q[i])! + 1); q.push(n); }
+  const p = s.player, here = Math.floor(p.y) * s.w + Math.floor(p.x);
+  let best = here;
+  for (const n of [here - 1, here + 1, here - s.w, here + s.w]) if ((cost.get(n) ?? 1e9) < (cost.get(best) ?? 1e9)) best = n;
+  const cx = Math.floor(p.x) + 0.5, cy = Math.floor(p.y) + 0.5;
+  if (best === here) return { x: goal.x - p.x, y: goal.y - p.y };
+  const horizontal = Math.abs(best - here) === 1;
+  if (horizontal && Math.abs(p.y - cy) > 0.18) return { x: 0, y: cy - p.y };
+  if (!horizontal && Math.abs(p.x - cx) > 0.18) return { x: cx - p.x, y: 0 };
+  return { x: (best % s.w) + 0.5 - p.x, y: Math.floor(best / s.w) + 0.5 - p.y };
 }
-function step(g: Game) {
-  const p = g.s.player, near = g.targets(g.cls.range).filter(e => e.awake);
-  const heal = p.inventory.findIndex(i => g.itemDef(i).kind === 'heal');
-  const energy = p.inventory.findIndex(i => g.itemDef(i).kind === 'energy');
-  const av = p.inventory.findIndex(i => g.itemDef(i).kind === 'cleanse');
-  if (p.hp < p.maxHp * 0.45 && heal >= 0 && g.act({ type: 'use', slot: heal })) return;
-  if (p.cls === 'devops' && p.hp < p.maxHp * 0.5 && g.act({ type: 'skill', slot: 1 })) return;
-  if (p.cpu < 4 && energy >= 0 && g.act({ type: 'use', slot: energy })) return;
-  if (av >= 0 && near.length > 1 && g.act({ type: 'use', slot: av })) return;
+function think(g: Game): Input {
+  const p = g.s.player, near = g.targets(g.cls.range > 1 ? 5 : 3.5).filter(e => e.awake);
+  const slotOf = (kind: string) => p.inventory.findIndex(i => g.itemDef(i).kind === kind);
+  if (p.hp < p.maxHp * 0.45 && slotOf('heal') >= 0) g.use(slotOf('heal'));
+  if (p.cls === 'devops' && p.hp < p.maxHp * 0.5) g.skill(1);
+  if (p.cpu < 4 && slotOf('energy') >= 0) g.use(slotOf('energy'));
+  if (near.length > 2 && slotOf('cleanse') >= 0) g.use(slotOf('cleanse'));
   if (near.length) {
-    if (p.cls === 'sysadmin' && near.length > 1 && !p.shield && g.act({ type: 'skill', slot: 1 })) return;
-    if ((p.cls !== 'devops' || g.targets(2).length > 1) && g.act({ type: 'skill', slot: 0 })) return;
-    if (g.act({ type: 'attack' })) return;
+    if (p.cls === 'sysadmin' && near.length > 1 && !p.shield) g.skill(1);
+    if (p.cls !== 'devops' || g.targets(2.6).length > 1) g.skill(0);
+    const t = near[0], d = Math.hypot(t.x - p.x, t.y - p.y), keep = g.cls.range > 1 ? 3.5 : 1.15;
+    // Si lleva un rato sin acertar (esquinas), se acerca por el pasillo en vez de mantener la distancia.
+    const blocked = !Array.from({ length: 12 }, (_, i) => i / 12).every(f => g.fits(p.x + (t.x - p.x) * f, p.y + (t.y - p.y) * f, 0.12));
+    const move = d < keep && !blocked ? { x: p.x - t.x, y: p.y - t.y } : walk(g, t);
+    return { mx: move.x, my: move.y, aim: { x: t.x - p.x, y: t.y - p.y }, attack: true };
   }
-  if (g.s.stairs && p.x === g.s.stairs.x && p.y === g.s.stairs.y) { g.act({ type: 'descend' }); return; }
-  const loot = p.inventory.length < 8 ? path(g, n => g.s.items.some(o => o.x === n.x && o.y === n.y && g.s.seen[n.y * g.s.w + n.x] === 1 && !['weapon', 'armor'].includes(g.itemDef(o.def).kind))) : null;
+  if (g.onStairs) g.descend();
+  const loot = p.inventory.length < 8 ? g.s.items.find(o => g.s.seen[Math.floor(o.y) * g.s.w + Math.floor(o.x)] && !['weapon', 'armor'].includes(g.itemDef(o.def).kind)) : undefined;
   const boss = g.s.enemies.find(e => e.def === 'ransomware');
-  const goal = loot ?? path(g, n => (boss ? n.x === boss.x && n.y === boss.y : n.x === g.s.stairs!.x && n.y === g.s.stairs!.y));
-  if (!goal || !g.act({ type: 'move', dx: goal[0], dy: goal[1] })) g.act({ type: 'wait' });
+  const goal = loot ?? boss ?? { x: g.s.stairs!.x + 0.5, y: g.s.stairs!.y + 0.5 };
+  const dir = walk(g, goal);
+  return { ...IDLE, mx: dir.x, my: dir.y };
 }
 for (const c of sysadmin.classes) {
-  let wins = 0, floors = 0, turns = 0, stuck = 0; const N = 400;
+  let wins = 0, floors = 0, secs = 0, stuck = 0; const N = 80;
   for (let seed = 1; seed <= N; seed++) {
     const g = Game.create(sysadmin, c.id, seed);
-    for (let i = 0; i < 2000 && g.s.status === 'playing'; i++) step(g);
+    let input = IDLE;
+    for (let t = 0; t < 60 * 420 && g.s.status === 'playing'; t++) { input = think(g); g.step(input); g.events = []; }
     if (g.s.status === 'won') wins++; if (g.s.status === 'playing') stuck++;
-    floors += g.s.floor; turns += g.s.turn;
+    floors += g.s.floor; secs += g.seconds;
   }
-  console.log(c.id.padEnd(10), `victorias ${(wins / N * 100).toFixed(0)}%`, `piso medio ${(floors / N).toFixed(1)}`, `turnos ${(turns / N).toFixed(0)}`, `sin terminar ${stuck}`);
+  console.log(c.id.padEnd(10), `victorias ${(wins / N * 100).toFixed(0)}%`, `piso medio ${(floors / N).toFixed(1)}`, `segundos ${(secs / N).toFixed(0)}`, `sin terminar ${stuck}`);
 }

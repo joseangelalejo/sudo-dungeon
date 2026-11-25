@@ -1,9 +1,10 @@
 import './style.css';
-import { Game, INVENTORY, type Action } from '../engine/game';
-import type { GameState } from '../engine/types';
+import { DT, Game, INVENTORY } from '../engine/game';
+import type { GameState, Pos } from '../engine/types';
 import { sysadmin as theme } from '../themes/sysadmin';
 import * as audio from './audio';
-import { draw, sprite, TILE, VIEW_H, VIEW_W } from './render';
+import { draw, snapshot, sprite, TILE, VIEW_H, VIEW_W, type View } from './render';
+import * as controls from './controls';
 import * as store from './store';
 
 type Child = Node | string | null | false;
@@ -20,44 +21,61 @@ const app = document.getElementById('app')!;
 let game: Game | null = null;
 let screen: 'menu' | 'game' = 'menu';
 let busy = false;
+let paused = false;
 
 const muteButton = () => button(audio.isMuted() ? '🔇 Sonido' : '🔊 Sonido', () => { audio.toggleMute(); render(); }, 'ghost');
 const icon = (name: string) => { const c = h('canvas', { width: 48, height: 48, className: 'icon' }); const g = c.getContext('2d')!; g.imageSmoothingEnabled = false; g.drawImage(sprite(name), 0, 0, 48, 48); return c; };
 
+/** Las partidas por turnos (versión 1) no se pueden continuar en tiempo real. */
+const savedRun = () => (store.data.run?.version === 2 ? (store.data.run as GameState) : null);
+function enter(next: Game) {
+  game = next; screen = 'game'; paused = false; accumulator = 0; lastSave = 0; lastKills = next.s.kills;
+  controls.reset(); render();
+}
 function start(cls: string) {
-  if (store.data.run && !confirm('Tienes una partida en curso. ¿Empezar otra y perderla?')) return;
-  game = Game.create(theme, cls, crypto.getRandomValues(new Int32Array(1))[0]);
+  if (savedRun() && game?.s.status !== 'dead' && !confirm('Tienes una partida en curso. ¿Empezar otra y perderla?')) return;
+  const next = Game.create(theme, cls, crypto.getRandomValues(new Int32Array(1))[0]);
   store.data.meta.runs++;
-  store.data.run = game.s;
-  screen = 'game';
+  store.data.run = next.s;
   store.persist(true);
-  render();
+  enter(next);
 }
 function resume() {
-  const run = store.data.run as GameState | null;
-  if (!run || run.version !== 1) return;
-  game = new Game(theme, run);
-  screen = 'game';
-  render();
+  const run = savedRun();
+  if (run) enter(new Game(theme, run));
 }
 
-function act(a: Action) {
-  if (!game || screen !== 'game' || game.s.status !== 'playing') return;
-  const floor = game.s.floor, kills = game.s.kills;
-  const spent = game.act(a);
-  game.events.forEach((e, i) => { if (game!.events.indexOf(e) === i) audio.sfx(e); });
-  if (spent || a.type === 'drop') {
-    const meta = store.data.meta;
-    meta.kills += game.s.kills - kills;
-    meta.bestFloor = Math.max(meta.bestFloor, game.s.floor);
-    const status = game.s.status as GameState['status'];
-    const over = status !== 'playing';
-    if (status === 'won') meta.wins++;
-    store.data.run = over ? null : game.s;
-    store.persist(over || game.s.floor !== floor);
-  }
-  audio.setTense(game.s.floor === theme.floors);
-  update();
+let lastSave = 0, lastKills = 0, lastFloor = 1, hudKey = '', hudAt = 0;
+function saveProgress(now: boolean) {
+  if (!game) return;
+  const meta = store.data.meta;
+  meta.kills += game.s.kills - lastKills; lastKills = game.s.kills;
+  meta.bestFloor = Math.max(meta.bestFloor, game.s.floor);
+  store.data.run = game.s.status === 'playing' ? game.s : null;
+  lastSave = game.s.ticks;
+  store.persist(now);
+}
+/** Sonido, estadísticas y guardado a partir de lo ocurrido en el motor. */
+function drain() {
+  if (!game) return;
+  const events = new Set(game.events); game.events = [];
+  events.forEach(e => audio.sfx(e));
+  const over = events.has('death') || events.has('win');
+  if (events.has('win')) store.data.meta.wins++;
+  if (over || events.has('stairs')) saveProgress(true);
+  else if (events.has('use') || events.has('pickup') || game.s.ticks - lastSave >= 300) saveProgress(false);
+  if (game.s.floor !== lastFloor) { lastFloor = game.s.floor; audio.setTense(lastFloor === theme.floors); }
+}
+const playing = () => screen === 'game' && !paused && game?.s.status === 'playing';
+function command(fn: (g: Game) => void) {
+  if (!playing()) return;
+  fn(game!); drain(); update(true);
+}
+function setPaused(value: boolean) {
+  if (screen !== 'game' || game?.s.status !== 'playing') return;
+  paused = value; controls.reset();
+  if (value) saveProgress(true);
+  update(true);
 }
 
 function accountPanel(): HTMLElement {
@@ -89,7 +107,7 @@ function accountPanel(): HTMLElement {
 }
 
 function menu() {
-  const m = store.data.meta, run = store.data.run;
+  const m = store.data.meta, run = savedRun();
   return h('main', { className: 'menu' },
     h('h1', {}, '> sudo Dungeon', h('span', { className: 'cursor' }, '_')),
     h('p', { className: 'tag' }, 'Un servidor infectado. Cinco niveles. Sin backups de tu vida.'),
@@ -104,8 +122,8 @@ function menu() {
     h('p', { className: 'stats' }, `Partidas ${m.runs} · Victorias ${m.wins} · Eliminados ${m.kills} · Mejor piso ${m.bestFloor}`),
     accountPanel(),
     h('section', { className: 'card help' }, h('h2', {}, 'Cómo se juega'),
-      h('p', {}, 'WASD o flechas: moverte y atacar · F: ataque básico · Q / E: habilidades · 1-8: usar objeto (Mayús + número: tirarlo) · Espacio: esperar · Enter: bajar · M: sonido · Esc: menú'),
-      h('p', {}, 'Es por turnos: los enemigos solo se mueven cuando tú actúas. La infección morada hace daño y se propaga. Ojo con los backups sospechosos.')),
+      h('p', {}, 'WASD: moverte · Flechas: atacar o disparar hacia ese lado · Ratón: apuntar y atacar · Espacio: atacar al enemigo más cercano · Q / E: habilidades · 1-8: usar objeto (Mayús + número: tirarlo) · Enter: bajar · P o Esc: pausa · M: sonido'),
+      h('p', {}, 'Acción en tiempo real. La infección morada hace daño y se propaga. Ojo con los backups sospechosos.')),
     muteButton());
 }
 
@@ -113,79 +131,111 @@ let canvas: HTMLCanvasElement, hud: HTMLElement, overlay: HTMLElement;
 function gameScreen() {
   canvas = h('canvas', { width: VIEW_W * TILE, height: VIEW_H * TILE, className: 'board' });
   hud = h('aside', {}); overlay = h('div', { className: 'overlay', hidden: true });
-  const pad = (label: string, dx: number, dy: number, cls: string) => button(label, () => act({ type: 'move', dx, dy }), cls);
+  controls.bindMouse(canvas);
+  hudKey = '';
+  const hold = (label: string, key: string, cls: string) => controls.holdButton(h('button', { type: 'button', className: cls }, label), key);
   return h('main', { className: 'game' },
     h('div', { className: 'stage' }, canvas, overlay),
     hud,
-    h('div', { className: 'touch' }, pad('▲', 0, -1, 'up'), pad('◀', -1, 0, 'left'), pad('▶', 1, 0, 'right'), pad('▼', 0, 1, 'down'),
-      button('⏳', () => act({ type: 'wait' }), 'mid', 'Esperar')));
+    h('div', { className: 'touch' }, hold('▲', 'w', 'up'), hold('◀', 'a', 'left'), hold('▶', 'd', 'right'), hold('▼', 's', 'down'), hold('⚔', ' ', 'mid')));
 }
 const bar = (label: string, value: number, max: number, cls: string) => {
   const fill = h('i'); fill.style.width = `${(value / max) * 100}%`;
   return h('div', { className: `bar ${cls}` }, fill, h('span', {}, `${label} ${value}/${max}`));
 };
-function update() {
+/** Solo rehace el panel cuando cambia algo: si no, los botones no se podrían pulsar. */
+function update(force = false) {
   if (!game || screen !== 'game') return;
   const s = game.s, p = s.player, name = (id: string | null) => (id ? game!.itemDef(id).name : '—');
+  const key = JSON.stringify([p.hp, p.maxHp, p.cpu, p.maxCpu, p.xp, p.level, p.weapon, p.armor, p.inventory, game.attackPower, game.defense, s.floor, s.status, s.log.slice(-6), game.onStairs, paused]);
+  if (!force && key === hudKey) return;
+  hudKey = key;
   const log = h('ul', { className: 'log' }, ...s.log.slice(-6).reverse().map(l => h('li', {}, l)));
   hud.replaceChildren(
     h('h2', {}, `${game.cls.name} · Nv ${p.level} · Piso ${s.floor}/${theme.floors}`),
     bar(theme.words.hp, p.hp, p.maxHp, 'hp'), bar(theme.words.energy, p.cpu, p.maxCpu, 'cpu'), bar('XP', p.xp, game.xpNeeded, 'xp'),
     h('p', {}, `Ataque ${game.attackPower} · Defensa ${game.defense}`),
     h('p', { className: 'gear' }, `Arma: ${name(p.weapon)} · Armadura: ${name(p.armor)}`),
-    h('div', { className: 'row' }, button('F · Atacar', () => act({ type: 'attack' })),
-      ...game.cls.skills.map((k, i) => button(`${i ? 'E' : 'Q'} · ${k.name} (${k.cost})`, () => act({ type: 'skill', slot: i as 0 | 1 }), p.cpu < k.cost ? 'off' : '', k.desc)),
-      button('⏎ Bajar', () => act({ type: 'descend' }), s.stairs && s.stairs.x === p.x && s.stairs.y === p.y ? 'primary' : 'off')),
+    h('div', { className: 'row' },
+      ...game.cls.skills.map((k, i) => button(`${i ? 'E' : 'Q'} · ${k.name} (${k.cost})`, () => command(g => g.skill(i as 0 | 1)), p.cpu < k.cost ? 'off' : '', k.desc)),
+      button('⏎ Bajar', () => command(g => g.descend()), game.onStairs ? 'primary' : 'off')),
     h('div', { className: 'inventory' }, ...Array.from({ length: INVENTORY }, (_, i) => {
       const id = p.inventory[i];
-      const b = button(`${i + 1} ${id ? game!.itemDef(id).name : ''}`, () => act({ type: 'use', slot: i }), id ? '' : 'off');
-      b.oncontextmenu = ev => { ev.preventDefault(); act({ type: 'drop', slot: i }); };
+      const b = button(`${i + 1} ${id ? game!.itemDef(id).name : ''}`, () => command(g => g.use(i)), id ? '' : 'off');
+      b.oncontextmenu = ev => { ev.preventDefault(); command(g => g.drop(i)); };
       return b;
     })),
     log,
     h('p', { className: 'sync' }, store.syncStatus),
-    h('div', { className: 'row' }, button('☰ Menú', toMenu, 'ghost'), muteButton()));
-  overlay.hidden = s.status === 'playing';
-  if (s.status !== 'playing' && !overlay.childElementCount) {
-    const won = s.status === 'won';
-    overlay.className = `overlay ${won ? 'won' : 'panic'}`;
-    const report = won
-      ? `[  OK  ] Ransomware eliminado\n[  OK  ] Discos descifrados\n[  OK  ] Sistema restaurado\n\n  clase:    ${game.cls.name}\n  uptime:   ${s.turn} turnos\n  bichos eliminados: ${s.kills}`
-      : `KERNEL PANIC - not syncing: ${game.cls.name.toLowerCase()} terminated\n\n  causa:    ${s.cause}\n  piso:     ${s.floor}\n  nivel:    ${p.level}\n  uptime:   ${s.turn} turnos\n  bichos eliminados: ${s.kills}\n  seed:     0x${(s.seed >>> 0).toString(16)}\n\n---[ end Kernel panic ]---`;
-    overlay.append(h('pre', {}, report), button('[ R ] Reiniciar', () => { start(p.cls); }), button('Volver al menú', toMenu));
+    h('div', { className: 'row' }, button('⏸ Pausa', () => setPaused(!paused), 'ghost'), button('☰ Menú', toMenu, 'ghost'), muteButton()));
+  updateOverlay();
+}
+function updateOverlay() {
+  const s = game!.s, p = s.player;
+  const mode = s.status !== 'playing' ? s.status : paused ? 'paused' : '';
+  overlay.hidden = !mode;
+  if (overlay.dataset.mode === mode) return;
+  overlay.dataset.mode = mode;
+  overlay.className = `overlay ${mode === 'won' ? 'won' : mode === 'dead' ? 'panic' : 'pause'}`;
+  overlay.replaceChildren();
+  if (mode === 'paused') overlay.append(h('h2', {}, 'PAUSA'), button('▶ Seguir', () => setPaused(false), 'primary'), button('Volver al menú', toMenu));
+  else if (mode) {
+    const stats = `  uptime:   ${game!.seconds} s\n  bichos eliminados: ${s.kills}`;
+    const report = mode === 'won'
+      ? `[  OK  ] Ransomware eliminado\n[  OK  ] Discos descifrados\n[  OK  ] Sistema restaurado\n\n  clase:    ${game!.cls.name}\n${stats}`
+      : `KERNEL PANIC - not syncing: ${game!.cls.name.toLowerCase()} terminated\n\n  causa:    ${s.cause}\n  piso:     ${s.floor}\n  nivel:    ${p.level}\n${stats}\n  seed:     0x${(s.seed >>> 0).toString(16)}\n\n---[ end Kernel panic ]---`;
+    overlay.append(h('pre', {}, report), button('[ R ] Reiniciar', () => start(p.cls)), button('Volver al menú', toMenu));
   }
 }
-function toMenu() { screen = 'menu'; if (store.hasPending()) void store.flush(); render(); }
+function toMenu() {
+  if (screen === 'game' && game?.s.status === 'playing') saveProgress(true);
+  screen = 'menu'; controls.reset(); render();
+}
 function render() {
   if (screen === 'menu') app.replaceChildren(menu());
-  else { app.replaceChildren(gameScreen()); update(); }
+  else { app.replaceChildren(gameScreen()); update(true); }
 }
 
-const MOVES: Record<string, [number, number]> = {
-  arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1], arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0],
-};
-window.addEventListener('keydown', ev => {
-  if (ev.target instanceof HTMLInputElement || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+controls.onKey((k, ev) => {
   audio.unlock();
-  const k = ev.key.toLowerCase();
-  if (k === 'm') { audio.toggleMute(); render(); return; }
+  if (k === 'm') { audio.toggleMute(); if (screen === 'menu') render(); else update(true); return; }
   if (screen !== 'game' || !game) return;
-  if (k === 'escape') return toMenu();
+  if (k === 'p' || k === 'escape') return setPaused(!paused);
   if (k === 'r' && game.s.status !== 'playing') return start(game.s.player.cls);
   const digit = ev.code.match(/^(?:Digit|Numpad)([1-8])$/);
-  let a: Action | null = null;
-  if (MOVES[k]) a = { type: 'move', dx: MOVES[k][0], dy: MOVES[k][1] };
-  else if (k === ' ') a = { type: 'wait' };
-  else if (k === 'f') a = { type: 'attack' };
-  else if (k === 'q' || k === 'e') a = { type: 'skill', slot: k === 'q' ? 0 : 1 };
-  else if (k === 'enter') a = { type: 'descend' };
-  else if (digit) a = { type: ev.shiftKey ? 'drop' : 'use', slot: Number(digit[1]) - 1 };
-  if (a) { ev.preventDefault(); act(a); }
+  if (k === 'q' || k === 'e') command(g => g.skill(k === 'q' ? 0 : 1, controls.aim(g, view)));
+  else if (k === 'enter') command(g => g.descend());
+  else if (digit) command(g => (ev.shiftKey ? g.drop(Number(digit[1]) - 1) : g.use(Number(digit[1]) - 1)));
 });
 window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && store.hasPending()) void store.flush(true); });
+// Si la ventana pierde el foco, pausa: nadie quiere morir mirando otra pestaña.
+window.addEventListener('blur', () => { if (playing()) setPaused(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'hidden') return;
+  if (playing()) setPaused(true);
+  if (store.hasPending()) void store.flush(true);
+});
 store.onSync(() => { const el = document.querySelector('.sync'); if (el) el.textContent = store.syncStatus; });
 
-function loop(now: number) { if (screen === 'game' && game) draw(canvas, game, now); requestAnimationFrame(loop); }
+let view: View = { camX: 0, camY: 0 }, last = 0, accumulator = 0;
+/** Simulación a paso fijo, independiente de los hercios de la pantalla. */
+function loop(now: number) {
+  const elapsed = Math.min(0.1, (now - last) / 1000); last = now;
+  if (screen === 'game' && game) {
+    let input = controls.read(game, view);
+    if (playing()) {
+      accumulator += elapsed;
+      while (accumulator >= DT && game.s.status === 'playing') {
+        snapshot(game); game.step(input); accumulator -= DT;
+        input = controls.read(game, view);
+      }
+      drain();
+      if (now - hudAt > 100) { hudAt = now; update(); }
+      if (game.s.status !== 'playing') update(true);
+    }
+    view = draw(canvas, game, now, playing() ? accumulator / DT : 1, !!(input.mx || input.my) && !paused);
+  }
+  requestAnimationFrame(loop);
+}
 app.textContent = 'Cargando…';
 void store.load().finally(() => { render(); requestAnimationFrame(loop); });
