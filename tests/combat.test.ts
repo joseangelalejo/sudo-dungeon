@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Game, IDLE, INVENTORY } from '../src/engine/game';
+import { Game, IDLE, INVENTORY, STACK } from '../src/engine/game';
 import { FLOOR, WALL } from '../src/engine/map';
 import type { ClassId, Input } from '../src/engine/types';
 import { sysadmin } from '../src/themes/sysadmin';
@@ -151,11 +151,12 @@ describe('inventario', () => {
     else expect.fail(`${id} se consumió sin tener ningún efecto`);
   });
   it('no existe forma de descartar y el inventario lleno no pierde nada', () => {
-    const g = arena(), p = g.s.player; p.inventory = Array(INVENTORY).fill('backup');
+    // Lleno son todos los huecos ocupados por pilas completas.
+    const g = arena(), p = g.s.player, full = Array(INVENTORY * STACK).fill('backup'); p.inventory = [...full];
     expect('drop' in g).toBe(false);
     g.s.items = [{ x: p.x, y: p.y, def: 'coffee' }];
     run(g, 1);
-    expect(p.inventory).toEqual(Array(INVENTORY).fill('backup'));
+    expect(p.inventory).toEqual(full);
     expect(g.s.items).toHaveLength(1);
   });
 });

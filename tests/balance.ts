@@ -4,7 +4,8 @@
  * Sirve para comparar cambios entre sí. No dice cómo de difícil es el juego para una persona.
  * Variables: RUNS (partidas por arma), REACT (segundos de reacción), KEEP (distancia cuerpo a cuerpo).
  */
-import { Game, IDLE } from '../src/engine/game';
+import { BAG, Game, IDLE } from '../src/engine/game';
+import { armorPower, hasRoom } from '../src/engine/gear';
 import { FLOOR } from '../src/engine/map';
 import { enemyZone, radiusOf, touchCircle, touchSegment } from '../src/engine/hitbox';
 import type { Input, Pos } from '../src/engine/types';
@@ -56,10 +57,34 @@ function sideStep(g: Game, from: Pos, dir: Pos): Pos {
   if ((p.x - from.x) * n.x + (p.y - from.y) * n.y < 0) n = { x: -n.x, y: -n.y };
   return g.fits(p.x + n.x * 1.2, p.y + n.y * 1.2, 0.2) ? n : { x: -n.x, y: -n.y };
 }
+/** Lo que el bot hace con el equipo: elige parche, se pone las mejoras (sin cambiar de estilo de arma) y repone backups. */
+const PREFERRED = ['vigor', 'power', 'vampire', 'haste', 'crit', 'cascade', 'thrifty', 'energy', 'sprint', 'reach', 'pierce', 'relay', 'critPower'];
+function manage(g: Game) {
+  if (g.choosing) {
+    const rank = (id: string) => { const i = PREFERRED.indexOf(g.patchDef(id).kind); return i < 0 ? 99 : i; };
+    const offer = g.s.offer!;
+    g.choose(offer.indexOf([...offer].sort((a, b) => rank(a) - rank(b))[0]));
+  }
+  for (let i = 0; i < g.bag.length; i++) {
+    const x = g.bag[i], now = g.gear;
+    const worth = (y: typeof x | null) => (y ? (x.slot === 'weapon' ? y.bonus : x.slot === 'armor' ? armorPower(sysadmin, y) : 0) * 3 + y.rarity : -1);
+    if (x.slot === 'weapon' && x.base === now.weapon.base && worth(x) > worth(now.weapon)) g.equip(i);
+    else if (x.slot === 'armor' && worth(x) > worth(now.armor)) g.equip(i);
+  }
+  // Lo que sobra se vende cuando pasa junto a la máquina, y con el dinero repone backups.
+  if (g.nearShop) {
+    while (g.bag.length > 2 && g.sell('gear', 0));
+    g.s.shop!.stock.forEach((e, i) => {
+      if (!e.sold && e.item && g.itemDef(e.item).kind === 'heal') g.buy(i);
+      else if (!e.sold && e.gear?.slot === 'armor' && armorPower(sysadmin, e.gear) > armorPower(sysadmin, g.gear.armor)) g.buy(i);
+    });
+  }
+}
 function think(g: Game, careful: boolean): Input {
+  manage(g);
   const w = g.weapon, ranged = w.kind === 'shot';
   const p = g.s.player, near = g.targets(ranged ? 5 : 3.5).filter(e => e.awake);
-  const slotOf = (kind: string) => p.inventory.findIndex(i => g.itemDef(i).kind === kind);
+  const slotOf = (kind: string) => g.stacks.findIndex(k => g.itemDef(k.id).kind === kind);
   if (p.hp < p.maxHp * 0.45 && slotOf('heal') >= 0) g.use(slotOf('heal'));
   if (p.cls === 'devops' && p.hp < p.maxHp * 0.5) g.skill(1);
   if (p.cpu < 4 && slotOf('energy') >= 0) g.use(slotOf('energy'));
@@ -81,7 +106,13 @@ function think(g: Game, careful: boolean): Input {
     return { mx: move.x, my: move.y, aim: { x: t.x - p.x, y: t.y - p.y }, attack: true };
   }
   if (g.onStairs) g.descend();
-  const loot = p.inventory.length < 8 ? g.s.items.find(o => g.s.seen[Math.floor(o.y) * g.s.w + Math.floor(o.x)] && !['weapon', 'armor'].includes(g.itemDef(o.def).kind)) : undefined;
+  const seen = (o: Pos) => !!g.s.seen[Math.floor(o.y) * g.s.w + Math.floor(o.x)];
+  const shop = g.s.shop;
+  const wantsShop = shop && seen(shop) && !g.nearShop && shop.stock.some(e => !e.sold && e.item && g.itemDef(e.item).kind === 'heal' && g.s.coins! >= e.price);
+  const loot = g.s.items.find(o => seen(o) && hasRoom(p.inventory, o.def))
+    ?? (g.bag.length < BAG ? g.s.loot?.find(seen) : undefined)
+    ?? g.s.chests?.find(c => !c.open && seen(c))
+    ?? (wantsShop ? shop : undefined);
   const boss = g.s.enemies.find(e => e.def === 'ransomware');
   const goal = loot ?? boss ?? { x: g.s.stairs!.x + 0.5, y: g.s.stairs!.y + 0.5 };
   const dir = walk(g, goal);

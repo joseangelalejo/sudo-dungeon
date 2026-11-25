@@ -85,6 +85,14 @@ const SOUNDS: Record<GameEvent, () => void> = {
   win: () => arp([60, 64, 67, 72, 67, 72, 76, 79], 0.13),
   death: () => { tone(300, 0.9, 'sawtooth', 0.3, 0, 30); arp([57, 56, 55, 45], 0.22); },
   deny: () => tone(90, 0.08, 'square', 0.12),
+  // Descarga que salta: chasquido eléctrico.
+  chain: () => { noiseHit(0.1, 5200, 0.2, 'highpass'); tone(1600, 0.09, 'sawtooth', 0.08, 0, 420); },
+  burst: () => { noiseHit(0.22, 900, 0.34, 'lowpass', 140); tone(190, 0.2, 'triangle', 0.24, 0, 55); },
+  chest: () => { noiseHit(0.09, 700, 0.22, 'bandpass', 1500); arp([67, 74, 79, 86], 0.055); },
+  equip: () => { noiseHit(0.05, 2400, 0.2); arp([57, 69], 0.05, 'triangle'); },
+  patch: () => arp([64, 68, 71, 76, 80, 83], 0.05, 'triangle'),
+  buy: () => arp([83, 88, 91], 0.05),
+  sell: () => arp([88, 83, 76], 0.05),
 };
 const lastPlayed = new Map<GameEvent, number>();
 export function sfx(e: GameEvent) {

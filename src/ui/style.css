@@ -160,14 +160,17 @@ body.playing { position: fixed; inset: 0; overflow: hidden; overscroll-behavior:
 .bar.hp { --fill: #d4492f; } .bar.cpu { --fill: #2f8f93; }
 .xpline { height: 4px; background: var(--tape-dark); } .xpline i { display: block; height: 100%; background: #ffc247; }
 .where { display: flex; flex-direction: column; font: 700 13px/1.3 var(--print); text-align: right; white-space: nowrap; }
-.play .pausebtn { min-width: 46px; height: 46px; padding: 0; font-size: 15px; }
+.play .pausebtn, .play .bagbtn { min-width: 46px; height: 46px; padding: 0; font-size: 15px; }
 .field { grid-area: field; position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; overflow: hidden; }
 .play .stage { padding: 0; border: 0; border-radius: 3px; box-shadow: none; overflow: hidden; }
 .play .board { width: 100%; height: 100%; }
 .toast { position: absolute; left: 50%; top: 4px; transform: translateX(-50%); max-width: 94%; width: max-content; padding: 3px 10px; text-align: center; font: 700 12.5px/1.35 var(--print); background: #170d0bd9; border-radius: 3px; pointer-events: none; opacity: 0; transition: opacity .25s; }
 .toast.show { opacity: 1; }
-.play .stairsbtn { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); min-height: 44px; white-space: nowrap; }
-.stairsbtn[hidden] { display: none; }
+.fieldbtns { position: absolute; bottom: 8px; left: 0; right: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer-events: none; }
+.fieldbtns button { min-height: 44px; white-space: nowrap; pointer-events: auto; touch-action: manipulation; }
+.stairsbtn[hidden], .shopbtn[hidden] { display: none; }
+.play .bagbtn { position: relative; font-size: 20px; touch-action: manipulation; }
+.bagbtn.news::after { content: ''; position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; background: var(--spore); border: 1px solid var(--ink); border-radius: 50%; }
 .quick { grid-area: quick; display: grid; grid-template-columns: repeat(8, minmax(0, 52px)); gap: 4px; justify-content: center; }
 .quick button.bay { padding: 1px; min-height: 40px; touch-action: manipulation; }
 .stickzone { grid-area: stick; position: relative; min-width: 0; touch-action: none; }
@@ -202,7 +205,7 @@ body.playing { position: fixed; inset: 0; overflow: hidden; overscroll-behavior:
   .hudbar { flex-wrap: wrap; align-self: start; row-gap: 4px; }
   .bars { flex-basis: 100%; }
   .where { flex: 1; text-align: left; font-size: 11.5px; }
-  .play .pausebtn { min-width: 40px; height: 36px; }
+  .play .pausebtn, .play .bagbtn { min-width: 40px; height: 36px; }
   .quick { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 38px; align-self: start; }
   .quick button.bay { aspect-ratio: auto; height: 100%; min-height: 0; }
   .actions { align-self: end; justify-self: end; }
@@ -238,4 +241,68 @@ body.playing { position: fixed; inset: 0; overflow: hidden; overscroll-behavior:
   .game .log { height: 54px; }
   .game aside .gear { font-size: 11.5px; line-height: 1.3; }
   .game aside .sticky { padding-block: 5px; }
+}
+
+/* ---------- Equipo, tienda y parches ---------- */
+button.bay em { position: absolute; right: 2px; bottom: 0; font: 700 12px var(--print); font-style: normal; color: var(--embossed); text-shadow: 0 1px 2px #000, 0 0 3px #000; pointer-events: none; }
+button.gearbtn { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; }
+.overlay.modal, .play .overlay.modal { position: fixed; inset: 0; z-index: 8; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; gap: 8px; padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); background: #0f0807f2; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; user-select: none; }
+.panel { width: 100%; max-width: 1080px; display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.modalhead { position: sticky; top: -10px; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; background: #0f0807; }
+.modalhead h2 { align-self: center; margin-right: auto; }
+.modalhead .close, .play .modalhead .close { min-height: 40px; min-width: 0; }
+.purse { font: 700 14px var(--print); color: var(--note); }
+.greeting { font: 400 22px/1.2 var(--hand); color: var(--note); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; align-items: start; }
+.cols.two { grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
+.col { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; color: var(--ink); background: var(--plastic); border: 2px solid var(--ink); border-radius: 6px; box-shadow: inset 2px 2px 0 var(--plastic-hi), inset -3px -3px 0 var(--plastic-lo); }
+.col h3 { font: 700 16px var(--display); }
+.summary, .empty { font-size: 13px; } .empty { opacity: .8; }
+.piece { display: flex; flex-direction: column; gap: 5px; padding: 8px; background: var(--paper); border: 2px solid var(--ink); border-left-width: 10px; border-radius: 4px; font-size: 13px; line-height: 1.35; }
+.piece.rarity0 { border-left-color: #8d7d5f; } .piece.rarity1 { border-left-color: #2f8f93; } .piece.rarity2 { border-left-color: #d99a0e; }
+.piece.rarity2 .piecehead small { background: #fbd34a; padding: 0 4px; }
+.piecehead { display: flex; gap: 8px; align-items: center; }
+.piecehead canvas { flex: none; width: 36px; height: 36px; image-rendering: pixelated; padding: 2px; background: var(--tape-dark); border-radius: 3px; }
+.piecehead div { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.piecehead strong { font: 700 15px/1.15 var(--display); }
+.piecehead small { font-size: 11.5px; font-weight: 700; }
+.compare { font-size: 12.5px; padding-top: 4px; border-top: 2px dashed #2b1d1744; }
+.compare .up { color: #2f6b12; font-weight: 700; } .compare .down { color: #9c251b; font-weight: 700; } .compare .same { font-weight: 700; }
+.piece .row, .confirm { justify-content: flex-start; }
+.piece button, .stackrow button, .col > button { min-height: 36px; font-size: 13px; padding: 6px 10px; }
+.stackrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; background: var(--paper); border: 2px solid var(--ink); border-radius: 4px; font-size: 12.5px; line-height: 1.3; }
+.stackrow p { flex: 1 1 130px; min-width: 0; }
+.stackrow canvas { flex: none; width: 30px; height: 30px; image-rendering: pixelated; padding: 1px; background: var(--tape-dark); border-radius: 3px; }
+.stackrow button.mini { min-width: 36px; padding: 4px; }
+.stackbtns { display: flex; gap: 6px; margin-left: auto; }
+/* En estas pantallas casi todo lleva cifras: letra de impresora. */
+.panel button, .panel h3, .panel kbd, .piecehead strong, button.gearbtn, .modalhead h2 { font-family: var(--print); font-weight: 700; }
+.sold { opacity: .55; }
+.col button:disabled, .patch:disabled { cursor: default; filter: saturate(.3) brightness(.85); }
+.confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; padding: 6px; background: var(--note-pink); border: 2px solid var(--ink); border-radius: 4px; font-weight: 700; }
+.patchlist { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.35; }
+.panelnote { position: sticky; bottom: 0; max-width: 96%; padding: 5px 12px; font: 700 13px/1.35 var(--print); color: var(--embossed); background: var(--tape-dark); border: 2px solid var(--amber); border-radius: 4px; }
+.panelnote[hidden] { display: none; }
+.patchpanel { margin: auto 0; max-width: 780px; align-items: center; text-align: center; }
+.patchpanel .dymo { align-self: center; }
+.patches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; width: 100%; }
+button.patch, .play .overlay button.patch { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 10px; min-width: 0; min-height: 150px; padding: 26px 10px 12px; text-align: center; background: var(--note); font: 400 14px/1.4 var(--print); }
+.patches button.patch:nth-child(2) { background: var(--note-blue); }
+.patches button.patch:nth-child(3) { background: var(--note-pink); }
+.patch kbd { position: absolute; top: 6px; left: 6px; min-width: 22px; padding: 1px 5px; }
+.patch strong { font: 700 18px/1.15 var(--display); }
+.patch small { margin-top: auto; font-weight: 700; font-size: 12px; }
+.earned { font: 700 14px var(--print); color: var(--note); }
+@media (max-width: 560px) {
+  .patches { grid-template-columns: 1fr; gap: 8px; }
+  button.patch, .play .overlay button.patch { min-height: 96px; gap: 5px; padding: 12px 10px 8px 34px; }
+}
+@media (max-height: 520px) {
+  button.patch, .play .overlay button.patch { min-height: 112px; gap: 5px; padding-top: 20px; }
+  .greeting { font-size: 17px; }
+}
+.modalhead .close { margin-left: auto; }
+@media (pointer: coarse) {
+  .patch kbd, .stackrow kbd { display: none; }
+  .patches button.patch { padding-inline: 10px; }
 }

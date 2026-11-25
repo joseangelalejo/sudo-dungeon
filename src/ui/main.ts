@@ -4,7 +4,8 @@ import '@fontsource/courier-prime/latin-400.css';
 import '@fontsource/courier-prime/latin-700.css';
 import '@fontsource/gochi-hand/latin-400.css';
 import './style.css';
-import { DODGE_COOLDOWN, DT, Game, INVENTORY, SWING_DONE } from '../engine/game';
+import { DT, Game, INVENTORY, SWING_DONE } from '../engine/game';
+import { bankRun } from '../engine/save';
 import type { ClassDef, GameState, WeaponDef } from '../engine/types';
 import { look, theme } from '../themes/active';
 import * as audio from './audio';
@@ -17,6 +18,7 @@ import * as controls from './controls';
 import { itemSlot } from './input-rules';
 import * as fx from './fx';
 import * as store from './store';
+import { gearPanel, itemText, patchPanel, shopPanel, shopState, type PanelActions } from './panels';
 
 const button = (label: string, onclick: () => void, className = '', title = '') =>
   h('button', { type: 'button', className, title, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); audio.unlock(); onclick(); } }, label);
@@ -25,17 +27,24 @@ let game: Game | null = null;
 let screen: 'menu' | 'game' = 'menu';
 let busy = false;
 let paused = false;
+/** Pantalla abierta encima de la partida: mientras tanto, el tiempo está parado. */
+let panel: 'gear' | 'shop' | null = null;
+let panelNote = '', patchReadyAt = 0, patchTimer = 0;
 
 const muteButton = (after: () => void = () => render()) => button(audio.isMuted() ? '🔇 Sonido' : '🔊 Sonido', () => { audio.toggleMute(); after(); });
 
 /** Las partidas por turnos (versión 1) no se pueden continuar en tiempo real. */
 const savedRun = () => (store.data.run?.version === 2 ? (store.data.run as GameState) : null);
 function enter(next: Game) {
-  game = next; screen = 'game'; paused = false; accumulator = 0; freeze = 0; lastSave = 0; lastKills = next.s.kills;
+  game = next; screen = 'game'; paused = false; panel = null; shopState.confirm = null; accumulator = 0; freeze = 0; lastSave = 0; lastKills = next.s.kills; lastFloor = next.s.floor;
+  audio.setTense(lastFloor === theme.floors);
   controls.reset(); fx.clear(); clearTrail(); render();
 }
 function start(cls: string) {
   if (savedRun() && game?.s.status !== 'dead' && !confirm('Tienes una partida en curso. ¿Empezar otra y perderla?')) return;
+  // Lo conseguido en el intento que se abandona no se pierde.
+  const abandoned = savedRun();
+  if (abandoned) bankRun(store.data, abandoned);
   const next = Game.create(theme, cls, crypto.getRandomValues(new Int32Array(1))[0], store.data.profile.loadout[cls]);
   store.data.meta.runs++;
   store.data.run = next.s;
@@ -48,6 +57,7 @@ function resume() {
   // Un golpe a medias ya no tiene animación: tampoco debe seguir hiriendo.
   if (run.player.swing) run.player.swing.age = SWING_DONE;
   run.wave = null; run.player.dash = null; run.player.dashBuffer = 0;
+  if (run.pulses) run.pulses = [];
   enter(new Game(theme, run));
 }
 
@@ -69,11 +79,14 @@ function drain() {
   events.forEach(e => audio.sfx(e));
   const over = events.has('death') || events.has('win');
   if (events.has('win')) store.data.meta.wins++;
-  if (over || events.has('stairs')) saveProgress(true);
-  else if (events.has('use') || events.has('pickup') || game.s.ticks - lastSave >= 300) saveProgress(false);
+  if (over) bankRun(store.data, game.s);
+  const now = (['stairs', 'buy', 'sell', 'patch'] as const).some(e => events.has(e));
+  const soon = (['use', 'pickup', 'equip', 'chest'] as const).some(e => events.has(e));
+  if (over || now) saveProgress(true);
+  else if (soon || game.s.ticks - lastSave >= 300) saveProgress(false);
   if (game.s.floor !== lastFloor) { lastFloor = game.s.floor; audio.setTense(lastFloor === theme.floors); }
 }
-const playing = () => screen === 'game' && !paused && game?.s.status === 'playing';
+const playing = () => screen === 'game' && !paused && !panel && game?.s.status === 'playing' && !game.choosing;
 function command(fn: (g: Game) => void) {
   if (!playing()) return;
   const seen = game!.events.length;
@@ -86,6 +99,34 @@ function setPaused(value: boolean) {
   paused = value; controls.reset();
   if (value) saveProgress(true);
   update(true);
+}
+function openPanel(which: 'gear' | 'shop') {
+  if (screen !== 'game' || !game || game.s.status !== 'playing' || game.choosing) return;
+  if (which === 'shop' && !game.nearShop) return;
+  panel = which; panelNote = ''; shopState.confirm = null; controls.reset(); saveProgress(false); update(true);
+}
+function closePanel() { panel = null; shopState.confirm = null; controls.reset(); update(true); }
+function redrawPanel() { overlay.dataset.mode = ''; updateOverlay(); }
+const panelActions: PanelActions = {
+  act: fn => {
+    if (!game || game.s.status !== 'playing') return;
+    const lines = game.s.log.length, last = game.s.log[lines - 1];
+    fn(game);
+    // Lo que diga el motor (no cabe, no hay dinero…) se enseña en la propia pantalla.
+    panelNote = game.s.log.length !== lines || game.s.log[game.s.log.length - 1] !== last ? game.s.log[game.s.log.length - 1] : '';
+    drain();
+    if (game.s.status !== 'playing') panel = null; else saveProgress(false);
+    update(true); redrawPanel();
+  },
+  close: () => closePanel(),
+  choose: i => choosePatch(i),
+  button: (label, onclick, className, title) => button(label, onclick, className, title),
+  redraw: () => redrawPanel(),
+};
+function choosePatch(i: number) {
+  if (!game?.choosing || paused || performance.now() < patchReadyAt) return;
+  if (!game.choose(i)) return;
+  controls.reset(); drain(); update(true);
 }
 
 function accountPanel(): HTMLElement {
@@ -119,11 +160,11 @@ function accountPanel(): HTMLElement {
 const KEYS: [string[], string][] = [
   [['W', 'A', 'S', 'D'], 'Moverte'], [['← ↑ ↓ →'], 'Atacar hacia ese lado (dos: diagonal)'], [['Ratón'], 'Apuntar y atacar'], [['Espacio'], 'Atacar al más cercano'],
   [['Shift', 'Clic dcho.'], 'Esquivar: un instante intocable'],
-  [['Q', 'E'], 'Habilidades'], [['1', '8'], 'Usar objeto'], [['Enter'], 'Bajar de piso'], [['P', 'Esc'], 'Pausa'], [['M'], 'Sonido'],
+  [['Q', 'E'], 'Habilidades'], [['1', '8'], 'Usar objeto'], [['I'], 'Equipo y mochila'], [['Enter'], 'Bajar de piso o abrir la máquina'], [['P', 'Esc'], 'Pausa'], [['M'], 'Sonido'],
 ];
 const TOUCH_HELP: [string[], string][] = [
   [['Joystick'], 'Moverte: apoya el pulgar a la izquierda'], [['⚔'], 'Mantén para atacar al más cercano'], [['Tablero'], 'Tócalo para atacar hacia ahí'],
-  [['Esquivar'], 'Un instante intocable, hacia donde te mueves'], [['Objetos'], 'Toca uno para usarlo; en pausa ves qué hace'],
+  [['Esquivar'], 'Un instante intocable, hacia donde te mueves'], [['Objetos'], 'Toca uno para usarlo'], [['🎒'], 'Equipo, mochila y qué hace cada cosa'],
 ];
 /** Dedos o pantalla estrecha: se usa la disposición táctil. */
 const touchQuery = matchMedia('(pointer: coarse), (max-width: 700px)');
@@ -161,7 +202,7 @@ function menu() {
     store.locked && h('p', { className: 'stats' }, store.LOCKED_MESSAGE),
     run && button(`▶ Continuar (piso ${run.floor}, nivel ${run.player.level})`, resume, 'primary'),
     h('div', { className: 'classes' }, ...theme.classes.map(classCard)),
-    h('p', { className: 'stats' }, `Partidas: ${m.runs}   Victorias: ${m.wins}   Eliminados: ${m.kills}   Mejor piso: ${m.bestFloor}`),
+    h('p', { className: 'stats' }, `Partidas: ${m.runs}   Victorias: ${m.wins}   Eliminados: ${m.kills}   Mejor piso: ${m.bestFloor}   ${theme.ui.shards}: ${store.data.profile.shards ?? 0}`),
     accountPanel(),
     h('section', { className: 'card help' }, h('h2', {}, 'Cómo se juega'),
       h('ul', { className: 'keys' }, ...(touchQuery.matches ? TOUCH_HELP : KEYS).map(([keys, text]) => h('li', {}, ...keys.map(k => h('kbd', {}, k)), h('span', {}, text)))),
@@ -188,6 +229,7 @@ function gameScreen() {
     const t = touch = touchHud(canvas, {
       skill: i => command(g => g.skill(i, controls.aim(g, view))), use: i => command(g => g.use(i)),
       descend: () => command(g => g.descend()), pause: () => setPaused(!paused),
+      gear: () => openPanel('gear'), shop: () => openPanel('shop'),
     });
     overlay = t.overlay;
     fitter = new ResizeObserver(() => fit(t)); fitter.observe(t.field);
@@ -209,14 +251,10 @@ function explain<T extends HTMLElement>(el: T, text: string): T {
   el.addEventListener('focus', () => show(text));
   return el;
 }
-function itemText(id: string) {
-  const d = game!.itemDef(id);
-  const effect = { heal: `recupera ${d.power} de ${theme.words.hp.toLowerCase()}`, energy: `recupera ${d.power} de ${theme.words.energy}`, cleanse: 'limpia la infección y daña alrededor', armor: `+${d.power} de defensa`, weapon: `+${d.power} de ataque` }[d.kind];
-  return `${d.name}: ${effect}.`;
-}
-const gearText = () => {
-  const p = game!.s.player, name = (id: string | null) => (id ? game!.itemDef(id).name : 'ninguna');
-  return `Ataque ${game!.attackPower}, defensa ${game!.defense}. Arma: ${game!.weapon.name}. Mejora: ${name(p.weapon)}. Armadura: ${name(p.armor)}.`;
+const summary = () => `Ataque ${game!.attackPower}, defensa ${game!.defense}. ${theme.ui.coins}: ${game!.s.coins}.`;
+const loadoutText = () => {
+  const g = game!.gear;
+  return [g.weapon, g.armor, ...g.modules].filter(x => !!x).map(x => game!.gearName(x)).join(', ');
 };
 function dodgeButton() {
   const b = button('', () => { if (playing()) controls.dodge(); }, 'dodgebar cooldown', 'Impulso corto: un instante intocable');
@@ -226,36 +264,43 @@ function dodgeButton() {
 }
 /** La barra de la esquiva se rellena a medida que vuelve a estar lista. */
 function paintCooldown(el: HTMLElement | null = document.querySelector<HTMLElement>('.cooldown')) {
-  if (el && game) el.style.setProperty('--ready', String(1 - (game.s.player.dashCd ?? 0) / DODGE_COOLDOWN));
+  if (el && game) el.style.setProperty('--ready', String(Math.max(0, 1 - (game.s.player.dashCd ?? 0) / game.dodgeCooldown)));
 }
 /** Solo rehace el panel cuando cambia algo: si no, los botones no se podrían pulsar. */
 function update(force = false) {
   if (!game || screen !== 'game') return;
   const s = game.s, p = s.player;
   if (touch) { touch.update(game); updateOverlay(); return; }
-  const key = JSON.stringify([p.hp, p.maxHp, p.cpu, p.maxCpu, p.xp, p.level, p.weapon, p.armor, p.inventory, game.attackPower, game.defense, s.floor, s.status, s.log.slice(-6), game.onStairs, paused]);
-  if (!force && key === hudKey) return;
+  const key = JSON.stringify([p.hp, p.maxHp, p.cpu, p.maxCpu, p.xp, p.level, p.gear, p.bag?.length, p.patches?.length, p.inventory, s.coins, game.attackPower, game.defense, s.floor, s.status, s.log.slice(-6), game.onStairs, game.nearShop, paused]);
+  if (!force && key === hudKey) { updateOverlay(); return; }
   hudKey = key;
+  const stacks = game.stacks;
+  const gearButton = button('', () => openPanel('gear'), 'gearbtn', loadoutText());
+  gearButton.append(h('span', {}, `🎒 Equipo${game.bag.length ? ` (${game.bag.length} en mochila)` : ''}`), h('kbd', {}, 'I'));
   hud.replaceChildren(
     h('h2', { className: 'dymo' }, `${game.cls.name}, nivel ${p.level}, piso ${s.floor}/${theme.floors}`),
     h('div', { className: 'meters' }, meter(theme.words.hp, p.hp, p.maxHp, 'hp'), meter(theme.words.energy, p.cpu, p.maxCpu, 'cpu'), meter('Experiencia', p.xp, game.xpNeeded, 'xp')),
-    h('p', { className: 'gear' }, gearText()),
+    h('p', { className: 'gear' }, summary()),
+    explain(gearButton, loadoutText()),
     h('div', { className: 'skills' }, ...game.cls.skills.map((k, i) => {
-      const b = button('', () => command(g => g.skill(i as 0 | 1)), `sticky${p.cpu < k.cost ? ' off' : ''}`);
-      b.append(k.name, h('span', {}, h('kbd', {}, i ? 'E' : 'Q'), `${k.cost} ${theme.words.energy}`));
+      const cost = game!.skillCost(i as 0 | 1);
+      const b = button('', () => command(g => g.skill(i as 0 | 1)), `sticky${p.cpu < cost ? ' off' : ''}`);
+      b.append(k.name, h('span', {}, h('kbd', {}, i ? 'E' : 'Q'), `${cost} ${theme.words.energy}`));
       return explain(b, `${k.name}: ${k.desc}`);
     })),
     dodgeButton(),
+    game.nearShop && button(`⏎ ${theme.ui.shop}`, () => openPanel('shop'), 'primary hatch') || '',
     game.onStairs && button('⏎ Bajar al siguiente piso', () => command(g => g.descend()), 'primary hatch') || '',
     h('div', { className: 'inventory' }, ...Array.from({ length: INVENTORY }, (_, i) => {
-      const id = p.inventory[i];
-      const b = button('', () => command(g => g.use(i)), `bay${id ? '' : ' off'}`);
-      b.setAttribute('aria-label', `${i + 1}: ${id ? game!.itemDef(id).name : 'vacío'}`);
+      const k = stacks[i];
+      const b = button('', () => command(g => g.use(i)), `bay${k ? '' : ' off'}`);
+      b.setAttribute('aria-label', `${i + 1}: ${k ? `${game!.itemDef(k.id).name}, ${k.count}` : 'vacío'}`);
       b.append(h('span', {}, String(i + 1)));
-      if (id) b.append(icon(game!.itemDef(id).sprite));
+      if (k) b.append(icon(game!.itemDef(k.id).sprite));
+      if (k && k.count > 1) b.append(h('em', {}, `×${k.count}`));
       // El clic derecho (o dejar el dedo puesto) no hace nada.
       b.oncontextmenu = ev => ev.preventDefault();
-      return explain(b, id ? itemText(id) : `Hueco ${i + 1} vacío.`);
+      return explain(b, k ? itemText(game!, k.id) : `Hueco ${i + 1} vacío.`);
     })),
     h('p', { className: 'hint' }, hint),
     h('ul', { className: 'log' }, ...s.log.slice(-6).reverse().map(l => h('li', { title: l }, l))),
@@ -265,29 +310,44 @@ function update(force = false) {
 }
 function updateOverlay() {
   const s = game!.s, p = s.player;
-  const mode = s.status !== 'playing' ? s.status : paused ? 'paused' : '';
+  const mode = s.status !== 'playing' ? s.status : panel ?? (paused ? 'paused' : game!.choosing ? 'patch' : '');
   overlay.hidden = !mode;
   if (overlay.dataset.mode === mode) return;
-  overlay.dataset.mode = mode;
-  overlay.className = `overlay ${mode === 'won' ? 'won' : mode === 'dead' ? 'panic' : 'pause'}`;
+  const same = overlay.dataset.shown === mode, scrolled = overlay.scrollTop;
+  overlay.dataset.mode = mode; overlay.dataset.shown = mode;
+  const modal = mode === 'gear' || mode === 'shop' || mode === 'patch';
+  overlay.className = `overlay ${modal ? 'modal' : mode === 'won' ? 'won' : mode === 'dead' ? 'panic' : 'pause'}`;
   overlay.replaceChildren();
-  if (mode === 'paused') {
-    overlay.append(h('h2', {}, 'Pausa'), button('▶ Seguir', () => setPaused(false), 'primary'), button('Volver al menú', toMenu));
+  if (mode === 'gear' || mode === 'shop') {
+    overlay.append(mode === 'gear' ? gearPanel(game!, panelActions) : shopPanel(game!, panelActions));
+    const note = h('p', { className: 'panelnote', hidden: !panelNote }, panelNote);
+    note.setAttribute('aria-live', 'polite');
+    overlay.append(note);
+    if (same) overlay.scrollTop = scrolled; else overlay.scrollTop = 0;
+  } else if (mode === 'patch') {
+    // Medio segundo sin responder: quien venía atacando no elige sin querer.
+    if (!same) {
+      controls.reset(); patchReadyAt = performance.now() + 500; clearTimeout(patchTimer);
+      patchTimer = window.setTimeout(() => { if (game?.choosing && overlay.dataset.mode === 'patch') redrawPanel(); }, 520);
+    }
+    overlay.append(patchPanel(game!, panelActions, performance.now() >= patchReadyAt));
+  } else if (mode === 'paused') {
+    overlay.append(h('h2', {}, 'Pausa'), button('▶ Seguir', () => setPaused(false), 'primary'));
+    if (!game!.choosing) overlay.append(button('🎒 Equipo y mochila', () => openPanel('gear')));
+    overlay.append(button('Volver al menú', toMenu));
     if (touch) {
-      // En táctil no hay panel lateral: la pausa enseña el equipo, qué hace cada cosa y el registro.
+      // En táctil no hay panel lateral: la pausa enseña un resumen y el registro.
       const full = document.fullscreenEnabled ? button('⛶ Pantalla completa', () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})) : null;
       overlay.append(h('div', { className: 'row' }, muteButton(() => { overlay.dataset.mode = ''; updateOverlay(); }), full),
-        h('div', { className: 'sheet' }, h('p', {}, `${game!.cls.name}. ${gearText()}`),
-          h('ul', {}, ...game!.cls.skills.map(k => h('li', {}, h('b', {}, k.name), ` ${k.desc}`)),
-            ...p.inventory.map((id, i) => h('li', {}, `${i + 1}. ${itemText(id)}`))),
+        h('div', { className: 'sheet' }, h('p', {}, `${game!.cls.name}. ${summary()} Llevas: ${loadoutText()}.`),
           h('ul', { className: 'log' }, ...s.log.slice(-5).reverse().map(l => h('li', {}, l))),
           h('p', { className: 'sync' }, store.syncStatus)));
     }
-  }
-  else if (mode) {
+  } else if (mode) {
     const data = { className: game!.cls.name, floor: s.floor, level: p.level, seconds: game!.seconds, kills: s.kills, cause: s.cause, seed: s.seed };
     const report = mode === 'won' ? theme.ui.winReport(data) : theme.ui.deathReport(data);
-    overlay.append(h('pre', {}, report), button('[ R ] Reiniciar', () => start(p.cls)), button('Volver al menú', toMenu));
+    overlay.append(h('pre', {}, report), h('p', { className: 'earned' }, `${theme.ui.shards} guardados: +${s.shards ?? 0} (tienes ${store.data.profile.shards ?? 0}).`),
+      button('[ R ] Reiniciar', () => start(p.cls)), button('Volver al menú', toMenu));
   }
 }
 function toMenu() {
@@ -311,11 +371,14 @@ controls.onKey((k, ev) => {
   audio.unlock();
   if (k === 'm') { audio.toggleMute(); if (screen === 'menu') render(); else update(true); return; }
   if (screen !== 'game' || !game) return;
+  if (panel) { if (k === 'escape' || (k === 'i' && panel === 'gear')) closePanel(); return; }
   if (k === 'p' || k === 'escape') return setPaused(!paused);
   if (k === 'r' && game.s.status !== 'playing') return start(game.s.player.cls);
+  if (k === 'i') return openPanel('gear');
   const slot = itemSlot(ev.code, ev.shiftKey);
+  if (game.choosing) { if (slot !== null && slot < 3) choosePatch(slot); return; }
   if (k === 'q' || k === 'e') command(g => g.skill(k === 'q' ? 0 : 1, controls.aim(g, view)));
-  else if (k === 'enter') command(g => g.descend());
+  else if (k === 'enter') { if (game.nearShop) openPanel('shop'); else command(g => g.descend()); }
   else if (slot !== null) command(g => g.use(slot));
 });
 window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
@@ -348,12 +411,12 @@ function loop(now: number) {
       }
       drain();
       if (now - hudAt > 100) { hudAt = now; update(); }
-      if (game.s.status !== 'playing') update(true);
+      if (game.s.status !== 'playing' || game.choosing) update(true);
       paintCooldown();
     }
     // Los efectos se congelan en pausa y en la parada de impacto, pero la muerte y la victoria terminan de animarse.
-    if (!paused && (!frozen || game.s.status !== 'playing')) fx.update(elapsed);
-    view = draw(canvas, game, now, playing() && !frozen && freeze <= 0 ? accumulator / DT : 1, !!(input.mx || input.my) && !paused);
+    if (!paused && !panel && (!frozen || game.s.status !== 'playing')) fx.update(elapsed);
+    view = draw(canvas, game, now, playing() && !frozen && freeze <= 0 ? accumulator / DT : 1, !!(input.mx || input.my) && !paused && !panel && !game.choosing);
   }
   requestAnimationFrame(loop);
 }

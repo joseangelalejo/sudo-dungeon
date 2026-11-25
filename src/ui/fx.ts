@@ -1,6 +1,6 @@
 /** Animaciones de combate: armas, ondas, partículas, textos y sacudidas. Solo visual. */
 import type { Fx, Game } from '../engine/game';
-import { MELEE_REACH, NOVA_REACH, NOVA_TIME, SWING_TIME, ease, swingArc, waveRadius } from '../engine/hitbox';
+import { NOVA_REACH, NOVA_TIME, SWING_TIME, ease, swingArc, waveRadius } from '../engine/hitbox';
 import { look, theme } from '../themes/active';
 import { ART, disc, line, ring, sprite } from './art';
 
@@ -43,8 +43,10 @@ export function push(game: Game, list: Fx[]) {
         const dir = f.value === 1 ? 1 : -1;
         attack.angle = a; attack.age = 0; attack.side = dir;
         // La estocada y el golpe pesado los pinta el renderizador a partir del estado del motor.
-        if (game.weapon.kind !== 'sweep') break;
-        const reach = MELEE_REACH * ART;
+        const held = game.weapon;
+        if (held.kind !== 'sweep') break;
+        // El mismo alcance que usan las reglas, con las mejoras que lleves.
+        const reach = held.reach * ART;
         const edge = cls === 'devops' ? ['#fff3da', '#fbd34a', '#f7922d'] : ['#fff3da', '#86f3e6', '#4796a0'];
         add(SWING_TIME, (g, t, ox, oy) => {
           // Media luna que barre el arco, gruesa delante y deshilachada detrás. Es la misma zona que hiere.
@@ -120,7 +122,38 @@ export function push(game: Game, list: Fx[]) {
         add(0.22, (g, t) => { for (const s of [-5, 0, 5]) line(g, x - Math.sin(a) * s, y + Math.cos(a) * s, x - Math.sin(a) * s - Math.cos(a) * 16 * (1 - t), y + Math.cos(a) * s - Math.sin(a) * 16 * (1 - t), '#fff3da'); });
         break;
       case 'damage':
-        label(x + (Math.random() - 0.5) * 8, y - 8, String(f.value), '#fff3da', 1.1, 0.6);
+        if (f.id === 'crit') label(x, y - 12, `${f.value}!`, '#fbd34a', 1.55, 0.8);
+        else label(x + (Math.random() - 0.5) * 8, y - 8, String(f.value), '#fff3da', 1.1, 0.6);
+        break;
+      case 'chain': {
+        // El rayo une, uno a uno, exactamente a los que reciben el daño.
+        const points = [{ x, y }, ...(f.targets ?? []).map(t => ({ x: t.x * ART, y: t.y * ART - 5 }))];
+        add(0.28, (g, t) => {
+          for (let i = 1; i < points.length; i++) {
+            const a0 = points[i - 1], b = points[i], dx = b.x - a0.x, dy = b.y - a0.y, len = Math.hypot(dx, dy) || 1;
+            let ox = a0.x, oy = a0.y;
+            for (let k = 1; k <= 6; k++) {
+              const jag = k === 6 ? 0 : Math.sin(k * 7.3 + i * 3 + Math.floor(t * 12) * 2.1) * 4;
+              const nx = a0.x + (dx * k) / 6 - (dy / len) * jag, ny = a0.y + (dy * k) / 6 + (dx / len) * jag;
+              line(g, ox, oy, nx, ny, `rgba(71,150,160,${1 - t})`, 3); line(g, ox, oy, nx, ny, `rgba(255,243,218,${1 - t})`, 1); ox = nx; oy = ny;
+            }
+            ring(g, b.x, b.y, 3 + t * 6, `rgba(134,243,230,${1 - t})`);
+          }
+        });
+        break;
+      }
+      case 'burst':
+        // El anillo que hiere lo pinta el renderizador desde el estado; aquí solo la metralla.
+        burst(f.x * ART, f.y * ART - 3, f.id === 'thorns' ? 14 : 24, f.id === 'thorns' ? ['#fbd34a', '#fff3da'] : ['#f7922d', '#fbd34a', '#fff3da'], 100, 0.4, 70);
+        shake = Math.max(shake, f.id === 'thorns' ? 1.5 : 2.5);
+        break;
+      case 'chest':
+        burst(x, y, 22, ['#fbd34a', '#fff3da', '#c9a98a'], 110, 0.55, 190, -Math.PI / 2, 2.2);
+        add(0.4, (g, t) => ring(g, x, y + 3, 4 + ease(t) * 16, '#fbd34a', t < 0.5 ? 2 : 1));
+        label(x, y - 22, `+${f.value} ${theme.ui.coins.toLowerCase()}`, '#fbd34a', 0.95, 1.2);
+        break;
+      case 'coins':
+        label(x + 7, y + 2, `+${f.value}`, '#fbd34a', 0.7, 0.55);
         break;
       case 'impact':
         burst(x, y, 7, look.blood[f.id!] ?? ['#fff3da'], 80, 0.35, 120, f.angle, 2.2);
@@ -145,7 +178,7 @@ export function push(game: Game, list: Fx[]) {
         shake = Math.max(shake, 3);
         break;
       case 'wall': burst(x, y + 5, 5, f.id === 'enemy' ? ['#f2599f', '#fff3da'] : ['#9ad94f', '#fff3da'], 45, 0.25, 60); break;
-      case 'text': label(x, y - 12, f.text!, '#fbd34a', 0.85, 1); break;
+      case 'text': label(x, y - 12, f.text!, f.id === 'gear' ? ['#fff3da', '#86f3e6', '#fbd34a'][f.value ?? 0] : '#fbd34a', 0.85, f.id === 'gear' ? 1.4 : 1); break;
       case 'levelup':
         label(x, y - 20, theme.ui.levelUpShout, '#fbd34a', 1.2, 1.4);
         add(0.8, (g, t, ox, oy) => { for (let i = 0; i < 7; i++) { const px = ox - 12 + i * 4, h = 18 * Math.sin(Math.min(1, t * 1.4 + i * 0.07) * Math.PI); line(g, px, oy + 10 - t * 12, px, oy + 10 - t * 12 - h, i % 2 ? '#fbd34a' : '#fff3da'); } }, true);

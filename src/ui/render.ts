@@ -1,7 +1,8 @@
 import { canSee } from '../engine/fov';
 import { enemyZone, radiusOf, slamRadius, thrustLength } from '../engine/hitbox';
-import { type Game } from '../engine/game';
-import type { Pos } from '../engine/types';
+import { EFFECTS } from '../engine/gear';
+import { DODGE_SAFE, type Game } from '../engine/game';
+import type { Gear, Pos, Rarity } from '../engine/types';
 import { look } from '../themes/active';
 import { ART, disc, frames, line, makeCanvas, noise, ring, sprite } from './art';
 import * as fx from './fx';
@@ -35,6 +36,32 @@ let ghosts: { x: number; y: number; at: number }[] = [];
 export function clearTrail() { ghosts = []; previous.clear(); facings.clear(); }
 
 const DANGER = '#ff5a3c';
+/** Color de cada calidad. Además del color, las épicas llevan rayos y las raras un anillo. */
+export const RARITY_COLOR: Record<Rarity, string> = ['#d9cfb4', '#86f3e6', '#fbd34a'];
+/** Dibujo de una pieza de equipo: las armas se ven como en la mano. */
+export const gearSprite = (game: Game, g: Gear) =>
+  g.slot === 'weapon' ? game.cls.weapons.find(w => w.id === g.base)!.held : g.slot === 'armor' ? game.itemDef(g.base).sprite : 'module';
+
+/** Estallidos de efectos: el borde que se ve es el radio que hiere en ese instante. Se pintan en el suelo. */
+function pulses(g: CanvasRenderingContext2D, game: Game, cx: number, cy: number) {
+  for (const q of game.s.pulses ?? []) {
+    const x = q.x * ART - cx, y = q.y * ART - cy - 3, r = slamRadius(q.radius, Math.min(1, q.age / q.time)) * ART;
+    const [fill, edge, inner] = q.kind === 'thorns' ? ['rgba(251,211,74,.28)', '#fbd34a', '#fff3da'] : ['rgba(247,146,45,.35)', '#f7922d', '#fbd34a'];
+    disc(g, x, y, r, fill); ring(g, x, y, r, edge, 2); ring(g, x, y, Math.max(1, r - 3), inner, 1);
+    // El honeypot se distingue por sus celdas.
+    if (q.kind === 'thorns') for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; ring(g, x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62, 3, edge, 1); }
+  }
+}
+/** La estela que hiere al esquivar: tan ancha como su zona de impacto. */
+function dashTrail(g: CanvasRenderingContext2D, game: Game, me: Pos, cx: number, cy: number) {
+  const d = game.s.player.dash;
+  if (!d?.from || d.age >= DODGE_SAFE || game.effect('dashstrike') < 0) return;
+  const a = { x: d.from.x * ART - cx, y: d.from.y * ART - cy - 3 }, b = { x: me.x * ART - cx, y: me.y * ART - cy - 3 };
+  const half = EFFECTS.dashstrike.width * ART, fade = 1 - d.age / DODGE_SAFE;
+  line(g, a.x, a.y, b.x, b.y, `rgba(168,236,90,${0.4 * fade})`, Math.round(half * 2));
+  disc(g, b.x, b.y, half, `rgba(168,236,90,${0.35 * fade})`);
+  line(g, a.x, a.y, b.x, b.y, `rgba(255,243,218,${fade})`, 1);
+}
 /**
  * Avisos de ataque en el suelo. Salen de la misma geometría que decide el daño: lo marcado es lo que golpea.
  * El relleno crece y llega al borde justo en el momento del golpe.
@@ -194,6 +221,8 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   };
   const warnings = telegraphs(g, game, cx, cy, now, alpha);
   thrustBand(g, game, me, cx, cy);
+  pulses(g, game, cx, cy);
+  dashTrail(g, game, me, cx, cy);
   const bodies: { y: number; draw: () => void }[] = [];
   for (const o of s.items) if (canSee(s, o)) {
     const x = o.x * ART - cx, y = o.y * ART - cy;
@@ -202,6 +231,34 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
       const bob = Math.round(Math.sin(now / 300 + o.x * 3) * 1.5);
       stand(sprite(game.itemDef(o.def).sprite, Math.floor(now / 400)), x, y + 5 + bob);
       if ((now / 700 + o.x * 0.37) % 1 < 0.18) { g.fillStyle = '#fff3da'; g.fillRect(Math.round(x) + 5, Math.round(y) - 8 + bob, 1, 3); g.fillRect(Math.round(x) + 4, Math.round(y) - 7 + bob, 3, 1); }
+    } });
+  }
+  for (const c of s.chests ?? []) if (canSee(s, c)) {
+    const x = c.x * ART - cx, y = c.y * ART - cy;
+    bodies.push({ y: y - 4, draw: () => {
+      shadow(x, y + 6, 7);
+      stand(sprite(c.open ? 'chest_open' : 'chest'), x, y + 7);
+      if (!c.open) ring(g, x, y, 10 + Math.sin(now / 320 + c.x) * 1.2, 'rgba(251,211,74,.55)');
+    } });
+  }
+  if (s.shop && canSee(s, s.shop)) {
+    const shop = s.shop, x = shop.x * ART - cx, y = shop.y * ART - cy;
+    bodies.push({ y: y - 3, draw: () => {
+      shadow(x, y + 7, 9);
+      disc(g, x, y + 5, 12, 'rgba(134,243,230,.12)', 0.5);
+      stand(sprite('vending', Math.floor(now / 600)), x, y + 8);
+      // Marca en el suelo mientras estás a distancia de comprar.
+      if (game.nearShop) ring(g, x, y + 4, 14, '#86f3e6');
+    } });
+  }
+  for (const o of s.loot ?? []) if (canSee(s, o)) {
+    const x = o.x * ART - cx, y = o.y * ART - cy, rarity = o.gear.rarity;
+    bodies.push({ y: y - 4, draw: () => {
+      const color = RARITY_COLOR[rarity], bob = Math.round(Math.sin(now / 280 + o.x * 2) * 1.5);
+      disc(g, x, y + 5, 8, rarity === 2 ? 'rgba(251,211,74,.28)' : rarity === 1 ? 'rgba(134,243,230,.25)' : 'rgba(217,207,180,.16)', 0.5);
+      if (rarity > 0) ring(g, x, y, 9 + Math.sin(now / 250) * 1.2, color);
+      if (rarity === 2) for (let i = 0; i < 4; i++) { const a = now / 700 + i * 1.571; line(g, x + Math.cos(a) * 10, y + Math.sin(a) * 10, x + Math.cos(a) * 14, y + Math.sin(a) * 14, color); }
+      stand(sprite(gearSprite(game, o.gear)), x, y + 5 + bob);
     } });
   }
   for (const e of s.enemies) {
@@ -255,6 +312,12 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     const behind = fx.attack.age < 0.5 && Math.sin(fx.attack.angle) < -0.4;
     const dash = game.dashing;
     shadow(px, py + 6, 6);
+    if (p.boost && game.effect('failover') >= 0) { // failover activo: aura que se apaga con él
+      for (let i = 0; i < 3; i++) {
+        const k = (now / 500 + i / 3) % 1;
+        ring(g, px, py + 5 - k * 14, 9 - k * 4, `rgba(251,211,74,${0.9 * (1 - k) * Math.min(1, p.boost)})`);
+      }
+    }
     g.globalAlpha = dash ? 0.65 : p.invuln > 0 && Math.floor(now / 80) % 2 ? 0.35 : 1;
     if (behind) fx.weapon(g, game, bx, by - 3, facing);
     stand(sprite(game.cls.sprite, frame), bx, by + 7 - bob, facing, dash ? 1.22 : 1, dash ? 0.8 : 1);

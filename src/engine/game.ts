@@ -2,9 +2,16 @@ import { canSee, lineOfSight, reveal, tileOf } from './fov';
 import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
 import { NOVA_REACH, NOVA_TIME, enemyZone, radiusOf, slamRadius, swingArc, thrustLength, touchCircle, touchSector, touchSegment, waveRadius } from './hitbox';
-import type { ClassId, Enemy, EnemyAct, EnemyAttack, GameEvent, GameState, Input, Pos, Projectile, Theme, WeaponDef } from './types';
+import type { ClassId, Enemy, EnemyAct, EnemyAttack, GameEvent, GameState, Gear, Input, Pos, Projectile, Pulse, Theme, WeaponDef } from './types';
+import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
+export { BAG, INVENTORY, STACK } from './gear';
 
-export const MAP_W = 40, MAP_H = 26, INVENTORY = 8, HAZARD_DAMAGE = 2;
+export const MAP_W = 40, MAP_H = 26, HAZARD_DAMAGE = 2;
+/** Hasta dónde hay que acercarse a la tienda y a un cofre. */
+export const SHOP_REACH = 1.3, CHEST_REACH = 0.75;
+const SHARDS_FOR_BOSS = 10;
+/** Lo que ganan los enemigos por cada piso bajado: vida (el jefe, la mitad) y daño. */
+export const FLOOR_HP = 0.14, BOSS_HP = 0.07, FLOOR_DAMAGE = 1;
 /** Paso fijo de simulación: mismas entradas y semilla dan la misma partida. */
 export const TICK_RATE = 60, DT = 1 / TICK_RATE;
 export const PLAYER_R = 0.3, ENEMY_R = 0.32, BOSS_R = 0.45;
@@ -28,7 +35,7 @@ const mid = (p: Pos): Pos => ({ x: p.x + 0.5, y: p.y + 0.5 });
 /** Aviso visual para la interfaz. No forma parte del guardado ni afecta a las reglas. */
 export interface Fx {
   kind: 'slash' | 'muzzle' | 'impact' | 'damage' | 'die' | 'hurt' | 'wake' | 'enemyshot' | 'nova' | 'skill' | 'item' | 'text' | 'levelup' | 'wall'
-    | 'dodge' | 'evade' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt';
+    | 'dodge' | 'evade' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt' | 'chain' | 'burst' | 'chest' | 'coins' | 'equip';
   x: number; y: number; angle?: number; value?: number; text?: string; id?: string; targets?: Pos[];
 }
 
@@ -36,7 +43,59 @@ export class Game {
   events: GameEvent[] = [];
   fx: Fx[] = [];
   private flow: { key: string; cost: Int16Array } | null = null;
-  constructor(public theme: Theme, public s: GameState) {}
+  constructor(public theme: Theme, public s: GameState) { this.adopt(); }
+
+  /**
+   * Completa una partida guardada antes de que existiera el equipo. Si una versión anterior ha cambiado
+   * el arma o la armadura después, manda lo que dicen sus campos.
+   */
+  private adopt() {
+    const s = this.s, p = s.player, cls = this.theme.classes.find(c => c.id === p.cls);
+    if (!cls) return;
+    s.coins ??= 0; s.shards ??= 0; s.chests ??= []; s.loot ??= []; s.pulses ??= [];
+    // Una versión anterior puede haber cambiado de piso sin saber nada de esto.
+    if (s.built !== undefined && s.built !== s.floor) { s.chests = []; s.loot = []; s.pulses = []; s.shop = null; s.offer = null; s.built = s.floor; }
+    p.bag ??= []; p.patches ??= [];
+    const arm = (cls.weapons.find(w => w.id === p.arm) ?? cls.weapons[0]).id;
+    const piece = (slot: 'weapon' | 'armor', base: string, bonus: number): Gear => ({ uid: s.nextUid++, slot, base, rarity: 0, bonus });
+    const bonus = p.weapon ? this.itemDef(p.weapon).power : 0;
+    if (!p.gear) p.gear = { weapon: piece('weapon', arm, bonus), armor: p.armor ? piece('armor', p.armor, 0) : null, modules: Array(MODULE_SLOTS).fill(null) };
+    else {
+      const w = p.gear.weapon;
+      if (w.base !== arm || legacyWeaponId(this.theme, w.bonus) !== p.weapon) p.gear.weapon = piece('weapon', arm, bonus);
+      if ((p.gear.armor?.base ?? null) !== p.armor) p.gear.armor = p.armor ? piece('armor', p.armor, 0) : null;
+    }
+    this.mirror();
+  }
+
+  /** Copia el equipo a los campos que entienden las versiones anteriores. */
+  private mirror() {
+    const p = this.s.player, gear = p.gear!;
+    p.arm = gear.weapon.base;
+    p.weapon = legacyWeaponId(this.theme, gear.weapon.bonus);
+    p.armor = gear.armor?.base ?? null;
+  }
+
+  get gear() { return this.s.player.gear!; }
+  get bag() { return this.s.player.bag!; }
+  get stacks() { return stacksOf(this.s.player.inventory); }
+  patchDef(id: string) { return this.theme.patches.find(d => d.id === id)!; }
+  effectDef(id: string) { return this.theme.effects.find(d => d.id === id)!; }
+  /** Cuántas copias llevas de un parche de este tipo. */
+  patch(kind: PatchKind) { return (this.s.player.patches ?? []).filter(id => this.patchDef(id)?.kind === kind).length; }
+  /** Nivel de un efecto entre lo que llevas puesto: -1 si no lo tienes, 0 raro, 1 épico. No se acumulan. */
+  effect(kind: EffectKind): number {
+    const { weapon, armor, modules } = this.gear;
+    let level = -1;
+    for (const g of [weapon, armor, ...modules]) if (g?.effect && this.effectDef(g.effect)?.kind === kind) level = Math.max(level, g.rarity === 2 ? 1 : 0);
+    return level;
+  }
+  /** Nombre de una pieza (sin la calidad). */
+  gearName(g: Gear) {
+    if (g.slot === 'module') return this.effectDef(g.effect!).name;
+    if (g.slot === 'armor') return this.itemDef(g.base).name;
+    return this.cls.weapons.find(w => w.id === g.base)?.name ?? g.base;
+  }
 
   static create(theme: Theme, cls: ClassId, seed: number, arm?: string): Game {
     const c = theme.classes.find(k => k.id === cls);
@@ -65,16 +124,28 @@ export class Game {
   enemyDef(e: Enemy) { return this.theme.enemies.find(d => d.id === e.def)!; }
   itemDef(id: string) { return this.theme.items.find(d => d.id === id)!; }
   radius(e: Enemy) { return this.enemyDef(e).behaviour === 'boss' ? BOSS_R : ENEMY_R; }
-  get weapon(): WeaponDef { return this.cls.weapons.find(w => w.id === this.s.player.arm) ?? this.cls.weapons[0]; }
+  /** El arma que llevas, con las mejoras de alcance y ritmo ya aplicadas. */
+  get weapon(): WeaponDef {
+    const base = this.cls.weapons.find(w => w.id === this.s.player.arm) ?? this.cls.weapons[0];
+    return tunedWeapon(base, this.patch('reach'), this.patch('haste'));
+  }
+  get dodgeCooldown() {
+    const agile = this.effect('agile');
+    return DODGE_COOLDOWN * (agile < 0 ? 1 : EFFECTS.agile.cooldown[agile]) * (1 - PATCHES.sprint * this.patch('sprint'));
+  }
+  skillCost(slot: 0 | 1) { return Math.max(1, this.cls.skills[slot].cost - PATCHES.thrifty * this.patch('thrifty')); }
   /** En pleno impulso de la esquiva. */
   get dashing() { const d = this.s.player.dash; return !!d && d.age < DODGE_TIME; }
   /** Intocable por estar esquivando. */
   get evading() { const d = this.s.player.dash; return !!d && d.age < DODGE_SAFE; }
-  get attackPower() { const w = this.s.player.weapon; return this.s.player.atk + (w ? this.itemDef(w).power : 0); }
-  get defense() { const p = this.s.player; return p.def + p.shield + (p.armor ? this.itemDef(p.armor).power : 0); }
+  get attackPower() { return Math.round((this.s.player.atk + this.gear.weapon.bonus) * (1 + PATCHES.power * this.patch('power'))); }
+  get defense() { const p = this.s.player; return p.def + p.shield + armorPower(this.theme, this.gear.armor); }
   get xpNeeded() { return this.s.player.level * 14; }
   get seconds() { return Math.floor(this.s.ticks / TICK_RATE); }
   get onStairs() { const st = this.s.stairs; return !!st && dist(this.s.player, mid(st)) < 0.7; }
+  get nearShop() { const shop = this.s.shop; return !!shop && dist(this.s.player, shop) < SHOP_REACH; }
+  /** Hay algo que elegir antes de seguir. */
+  get choosing() { return !!this.s.offer?.length; }
   log(m: string) { if (this.s.log[this.s.log.length - 1] === m) return; this.s.log.push(m); if (this.s.log.length > 30) this.s.log.shift(); }
   private idx(p: Pos) { return Math.floor(p.y) * this.s.w + Math.floor(p.x); }
   isFloor(x: number, y: number) { return x >= 0 && y >= 0 && x < this.s.w && y < this.s.h && this.s.tiles[Math.floor(y) * this.s.w + Math.floor(x)] === FLOOR; }
@@ -93,6 +164,7 @@ export class Game {
     const { tiles, rooms } = generate(s, s.w, s.h);
     s.tiles = tiles; s.seen = tiles.map(() => 0); s.hazard = tiles.map(() => 0);
     s.enemies = []; s.items = []; s.projectiles = []; s.wave = null; s.player.swing = null; s.player.dash = null; this.flow = null;
+    s.chests = []; s.loot = []; s.pulses = []; s.shop = null; s.built = s.floor;
     Object.assign(s.player, mid(center(rooms[0])));
     s.player.invuln = 1;
     const end = center(rooms[rooms.length - 1]);
@@ -112,24 +184,30 @@ export class Game {
     const pool = this.theme.enemies.filter(e => e.behaviour !== 'boss' && e.minFloor <= s.floor);
     for (let i = 0; i < 5 + s.floor * 2; i++) { const p = free(); if (p) this.spawn(pick(s, pool).id, mid(p)); }
 
-    const loot = this.theme.items.filter(i => i.minFloor <= s.floor);
+    // Por el suelo solo hay consumibles; el equipo sale de cofres, de la tienda y de algún enemigo.
+    const loose = this.theme.items.filter(i => i.minFloor <= s.floor && i.kind !== 'armor' && i.kind !== 'weapon');
     const heal = this.theme.items.find(i => i.kind === 'heal')!;
-    for (let i = 0; i < 7; i++) { const p = free(); if (p) s.items.push({ ...mid(p), def: i < 2 ? heal.id : pick(s, loot).id }); }
+    for (let i = 0; i < 5; i++) { const p = free(); if (p) s.items.push({ ...mid(p), def: i < 2 ? heal.id : pick(s, loose).id }); }
+    for (let i = 0; i < CHESTS_PER_FLOOR; i++) { const p = free(); if (p) s.chests.push({ ...mid(p), open: false }); }
+    if (s.floor >= SHOP_FROM_FLOOR) { const p = free(); if (p) s.shop = { ...mid(p), stock: this.stockShop() }; }
     for (let i = 0; i < s.floor - 1; i++) { const p = free(); if (p) s.hazard[this.idx(p)] = 1; }
     reveal(s);
   }
 
   spawn(id: string, p: Pos) {
     const d = this.theme.enemies.find(e => e.id === id)!;
-    const hp = d.behaviour === 'boss' ? d.hp : Math.round(d.hp * 1.5) + (this.s.floor - 1) * 3;
+    const boss = d.behaviour === 'boss', deeper = this.s.floor - 1;
+    // Compensa los parches y el equipo: cuanto más hondo, más aguantan. El piso 1 no cambia.
+    const hp = Math.round((boss ? d.hp : Math.round(d.hp * 1.5) + deeper * 3) * (1 + deeper * (boss ? BOSS_HP : FLOOR_HP)));
     this.s.enemies.push({ uid: this.s.nextUid++, def: id, x: p.x, y: p.y, hp, maxHp: hp, awake: false, cooldown: 1, special: 4, stun: 0, flash: 0, kx: 0, ky: 0 });
   }
 
   /** Avanza un tick. Los eventos se acumulan hasta que la interfaz los vacía. */
   step(input: Input = IDLE) {
     const s = this.s, p = s.player;
-    if (s.status !== 'playing') return;
+    if (s.status !== 'playing' || this.choosing) return;
     s.ticks++;
+    p.boost = Math.max(0, (p.boost ?? 0) - DT);
     p.attackCd = Math.max(0, p.attackCd - DT);
     p.skillCd = Math.max(0, p.skillCd - DT);
     p.invuln = Math.max(0, p.invuln - DT);
@@ -153,9 +231,12 @@ export class Game {
     }
     this.updateSwing();
     this.updateWave();
+    this.updatePulses();
 
+    this.openChests();
     this.pickup();
     if (this.onStairs && s.ticks % 20 === 0) this.log(this.theme.text.stairsFound);
+    if (this.nearShop && s.ticks % 20 === 0) this.log(this.theme.text.shopFound);
 
     this.updateProjectiles();
     for (const e of [...s.enemies]) this.updateEnemy(e);
@@ -204,8 +285,9 @@ export class Game {
     p.dashBuffer = pressed ? DODGE_BUFFER : Math.max(0, (p.dashBuffer ?? 0) - DT);
     if (p.dashBuffer && !p.dashCd && !this.dashing) {
       const dir = move.x || move.y ? move : unit(p.dirX, p.dirY);
-      p.dash = { x: dir.x, y: dir.y, age: 0 };
-      p.dashCd = DODGE_COOLDOWN; p.dashBuffer = 0;
+      p.dash = { x: dir.x, y: dir.y, age: 0, from: { x: p.x, y: p.y }, hits: [] };
+      p.dashCd = this.dodgeCooldown; p.dashBuffer = 0;
+      if (this.patch('relay')) p.relay = true;
       p.dirX = dir.x; p.dirY = dir.y;
       // Un golpe pesado que aún no ha caído se cancela.
       const w = this.weapon;
@@ -218,9 +300,24 @@ export class Game {
     if (d.age < DODGE_TIME - 1e-9) {
       // El último tramo puede ser más corto: se recorre exactamente DODGE_DIST.
       const v = (DODGE_DIST / DODGE_TIME) * Math.min(DT, DODGE_TIME - d.age);
+      const before = { x: p.x, y: p.y };
       this.slide(p, d.x * v, d.y * v, PLAYER_R);
+      this.dashStrike(before);
     }
     d.age += DT;
+  }
+
+  /** Hiere lo que toca la estela de la esquiva, una vez por esquiva. */
+  private dashStrike(before: Pos) {
+    const level = this.effect('dashstrike'), p = this.s.player, d = p.dash!;
+    if (level < 0) return;
+    for (const e of [...this.s.enemies]) {
+      if (d.hits?.includes(e.uid)) continue;
+      const at = touchSegment(before, p, EFFECTS.dashstrike.width, e, this.hurtRadius(e));
+      if (!at || !this.clearPath(p, at)) continue;
+      (d.hits ??= []).push(e.uid);
+      this.damage(e, Math.round(this.attackPower * EFFECTS.dashstrike.part[level]), false, { x: d.x, y: d.y }, 6, 0.12);
+    }
   }
 
   /** Algo te habría dado y la esquiva lo ha evitado: se avisa una vez por esquiva. */
@@ -228,6 +325,7 @@ export class Game {
     const d = this.s.player.dash;
     if (!d || d.saved) return;
     d.saved = true;
+    if (this.effect('failover') >= 0) this.s.player.boost = EFFECTS.failover.time;
     this.events.push('evade');
     this.show('evade', this.s.player);
   }
@@ -253,6 +351,7 @@ export class Game {
     const dir = aim ?? (w.kind === 'shot' ? this.autoAim(w.range + 1) : this.meleeAim(this.reachOf(w)));
     p.dirX = dir.x; p.dirY = dir.y;
     p.attackCd = w.cooldown;
+    this.chargeArc();
     const angle = Math.atan2(dir.y, dir.x);
     if (w.kind === 'shot') {
       const damage = Math.max(1, Math.round(this.attackPower * w.power));
@@ -314,7 +413,7 @@ export class Game {
       if (!at || !this.clearPath(origin, at)) continue;
       sw.hits.push(e.uid);
       const away = w.kind === 'slam' && dist(origin, e) > 0.05 ? unit(e.x - origin.x, e.y - origin.y) : push;
-      this.damage(e, Math.round(this.attackPower * w.power), false, away, w.knock, w.stun);
+      this.strike(e, Math.round(this.attackPower * w.power), false, away, w.knock, w.stun);
       if (w.kind === 'slam') this.interrupt(e);
     }
   }
@@ -338,19 +437,79 @@ export class Game {
       const at = touchCircle(w, radius, e, this.hurtRadius(e));
       if (!at || !this.clearPath(w, at)) continue;
       w.hits.push(e.uid);
-      this.damage(e, w.damage, false, unit(e.x - w.x, e.y - w.y));
+      this.strike(e, w.damage, false, unit(e.x - w.x, e.y - w.y));
     }
     if (w.age >= NOVA_TIME) this.s.wave = null;
   }
 
-  private damage(e: Enemy, raw: number, pierce = false, push?: Pos, knock = 5, stun = 0.08, armor = 1) {
+  /** Estallidos de efectos: crecen como se dibujan y hieren al llegar a cada cuerpo, sin atravesar paredes. */
+  private updatePulses() {
+    for (const q of this.s.pulses!) {
+      q.age += DT;
+      const radius = slamRadius(q.radius, Math.min(1, q.age / q.time));
+      for (const e of [...this.s.enemies]) {
+        if (q.hits.includes(e.uid)) continue;
+        const at = touchCircle(q, radius, e, this.hurtRadius(e));
+        if (!at || !this.clearPath(q, at)) continue;
+        q.hits.push(e.uid);
+        this.damage(e, q.damage, false, unit(e.x - q.x, e.y - q.y));
+      }
+    }
+    this.s.pulses = this.s.pulses!.filter(q => q.age < q.time);
+  }
+
+  private pulse(at: Pos, kind: Pulse['kind'], radius: number, time: number, damage: number, hits: number[] = []) {
+    this.s.pulses!.push({ x: at.x, y: at.y, age: 0, time, radius, damage: Math.max(1, damage), kind, hits });
+    this.show('burst', at, { value: radius, id: kind });
+    if (kind === 'burst') this.events.push('burst');
+  }
+
+  /** Cada ataque o habilidad puede soltar una descarga en su primer impacto. */
+  private chargeArc() {
+    const p = this.s.player, level = this.effect('chain');
+    p.arc = (level < 0 ? 0 : EFFECTS.chain.targets[level]) + (p.relay ? PATCHES.relay : 0);
+    p.relay = false;
+  }
+
+  /** Golpe directo del jugador (arma, proyectil o habilidad): aplica críticos y descargas. */
+  private strike(e: Enemy, raw: number, pierce = false, push?: Pos, knock?: number, stun?: number, armor = 1) {
+    if (!this.s.enemies.includes(e)) return;
+    const p = this.s.player, boost = this.effect('failover');
+    let power = raw;
+    if (p.boost && boost >= 0) power = Math.round(power * EFFECTS.failover.power[boost]);
+    const crits = this.patch('crit'), critical = crits > 0 && random(this.s) < PATCHES.crit * crits;
+    if (critical) power = Math.round(power * PATCHES.critPower);
+    const jumps = p.arc ?? 0, from = { x: e.x, y: e.y };
+    p.arc = 0;
+    const open = Math.max(0, 1 - PATCHES.pierce * this.patch('pierce'));
+    this.damage(e, power, pierce, push, knock, stun, armor * open, true, critical);
+    if (jumps) this.arcFrom(from, e.uid, jumps, Math.max(1, Math.round(power * EFFECTS.chain.part)));
+  }
+
+  /** La descarga salta de uno en uno al enemigo más cercano que no tenga una pared en medio. */
+  private arcFrom(start: Pos, first: number, jumps: number, damage: number) {
+    const done = [first], path: Pos[] = [];
+    let from = start;
+    for (let i = 0; i < jumps; i++) {
+      const next = this.s.enemies.filter(e => !done.includes(e.uid) && dist(from, e) <= EFFECTS.chain.range && this.clearPath(from, e))
+        .sort((a, b) => dist(from, a) - dist(from, b))[0];
+      if (!next) break;
+      done.push(next.uid);
+      from = { x: next.x, y: next.y };
+      path.push(from);
+      this.damage(next, damage, true);
+    }
+    if (path.length) { this.show('chain', start, { targets: path }); this.events.push('chain'); }
+  }
+
+  private damage(e: Enemy, raw: number, pierce = false, push?: Pos, knock = 5, stun = 0.08, armor = 1, direct = false, critical = false) {
     if (!this.s.enemies.includes(e)) return;
     const d = this.enemyDef(e);
     const dmg = Math.max(1, raw + int(this.s, -1, 1) - (pierce ? 0 : Math.round(d.def * armor)));
     e.hp -= dmg; e.awake = true; e.flash = 0.12;
     if (push && d.behaviour !== 'boss') { e.kx = push.x * knock; e.ky = push.y * knock; e.stun = Math.max(e.stun, stun); }
     this.events.push('hit');
-    this.show('damage', e, { value: dmg });
+    this.show('damage', e, { value: dmg, id: critical ? 'crit' : undefined });
     this.show('impact', e, { id: d.id, angle: push ? Math.atan2(push.y, push.x) : undefined });
     if (e.hp > 0) return;
     this.show('die', e, { id: d.id });
@@ -359,7 +518,40 @@ export class Game {
     this.events.push('kill');
     this.log(this.theme.text.killed(d.name));
     this.gainXp(d.xp);
-    if (d.behaviour === 'boss') { this.s.status = 'won'; this.events.push('win'); }
+    this.reward(e, d.xp);
+    // Solo los golpes directos hacen estallar: así un estallido no encadena otro sin fin.
+    const burst = this.effect('burst');
+    if (direct && (burst >= 0 || (critical && this.patch('cascade')))) {
+      const level = Math.max(0, burst);
+      this.pulse(e, 'burst', EFFECTS.burst.radius[level], EFFECTS.burst.time, Math.round(this.attackPower * EFFECTS.burst.part), [e.uid]);
+    }
+    if (d.behaviour === 'boss') { this.s.shards! += SHARDS_FOR_BOSS; this.s.status = 'won'; this.events.push('win'); }
+  }
+
+  /** Lo que ganas al eliminar a un enemigo. */
+  private reward(e: Enemy, xp: number) {
+    const s = this.s, p = s.player, coins = Math.max(1, Math.round(xp / 3));
+    s.coins! += coins;
+    this.show('coins', e, { value: coins });
+    const leech = this.effect('leech'), siphon = this.effect('siphon');
+    const heal = (leech < 0 ? 0 : EFFECTS.leech.heal[leech]) + PATCHES.vampire * this.patch('vampire');
+    if (heal && p.hp > 0) p.hp = Math.min(p.maxHp, p.hp + heal);
+    if (siphon >= 0) p.cpu = Math.min(p.maxCpu, p.cpu + EFFECTS.siphon.energy[siphon]);
+    if (random(s) < DROP_CHANCE && this.isFloor(e.x, e.y)) s.loot!.push({ x: e.x, y: e.y, gear: rollGear(this.theme, s, this.cls) });
+  }
+
+  private openChests() {
+    const s = this.s;
+    for (const c of s.chests!) {
+      if (c.open || dist(s.player, c) > CHEST_REACH) continue;
+      c.open = true;
+      const coins = int(s, 6, 10) + s.floor * 2;
+      s.coins! += coins;
+      s.loot!.push({ x: c.x, y: c.y, gear: rollGear(this.theme, s, this.cls, 12) });
+      this.log(this.theme.text.chest(coins));
+      this.show('chest', c, { value: coins });
+      this.events.push('chest');
+    }
   }
 
   private gainXp(n: number) {
@@ -381,32 +573,190 @@ export class Game {
       if (dist(p, this.s.items[i]) > 0.6) continue;
       const d = this.itemDef(this.s.items[i].def);
       if (d.kind === 'armor' || d.kind === 'weapon') {
-        const current = p[d.kind];
-        if (current && this.itemDef(current).power >= d.power) { this.log(this.theme.text.notBetter(d.name)); continue; }
-        p[d.kind] = d.id;
-        this.log(this.theme.text.equipped(d.name, d.power, d.kind));
-        this.show('text', p, { text: `${d.name} +${d.power}` });
+        // Piezas sueltas de partidas anteriores: pasan a ser equipo normal.
+        const gear: Gear = d.kind === 'armor' ? { uid: this.s.nextUid, slot: 'armor', base: d.id, rarity: 0, bonus: 0 }
+          : { uid: this.s.nextUid, slot: 'weapon', base: this.gear.weapon.base, rarity: 0, bonus: d.power };
+        if (!this.collect(gear)) continue;
+        this.s.nextUid++;
       } else {
-        if (p.inventory.length >= INVENTORY) { this.log(this.theme.text.inventoryFull); continue; }
-        p.inventory.push(d.id);
+        if (!hasRoom(p.inventory, d.id)) { this.log(this.theme.text.inventoryFull); continue; }
+        this.stow(d.id);
         this.log(this.theme.text.picked(d.name));
         this.show('text', p, { text: d.name });
+        this.events.push('pickup');
       }
       this.s.items.splice(i, 1);
-      this.events.push('pickup');
     }
+    for (let i = this.s.loot!.length - 1; i >= 0; i--) {
+      const drop = this.s.loot![i];
+      if (dist(p, drop) <= 0.6 && this.collect(drop.gear)) this.s.loot!.splice(i, 1);
+    }
+  }
+
+  /** Mete un consumible junto a los iguales, para que las pilas no cambien de sitio. */
+  private stow(id: string) {
+    const inv = this.s.player.inventory, last = inv.lastIndexOf(id);
+    inv.splice(last < 0 ? inv.length : last + 1, 0, id);
+  }
+
+  /**
+   * Recoge una pieza: se pone sola si ese hueco está vacío; si no, va a la mochila. Nunca sustituye nada
+   * por su cuenta. Si no cabe, se queda donde está.
+   */
+  private collect(g: Gear): boolean {
+    const gear = this.gear, name = this.gearName(g);
+    const free = g.slot === 'module' ? gear.modules.findIndex((m, i) => !m && i < MODULE_SLOTS) : g.slot === 'armor' && !gear.armor ? 0 : -1;
+    // Dos módulos iguales no suman: el repetido va a la mochila.
+    const repeated = g.slot === 'module' && gear.modules.some(m => m?.effect === g.effect);
+    if (free >= 0 && !repeated) {
+      if (g.slot === 'module') gear.modules[free] = g; else gear.armor = g;
+      this.mirror();
+      this.log(this.theme.text.wears(name));
+    } else if (this.bag.length < BAG) {
+      this.bag.push(g);
+      this.log(this.theme.text.stored(name));
+    } else { this.log(this.theme.text.bagFull); return false; }
+    this.show('text', this.s.player, { text: name, value: g.rarity, id: 'gear' });
+    this.events.push('pickup');
+    return true;
+  }
+
+  /** Se pone una pieza de la mochila. La que llevabas pasa a ocupar su sitio. */
+  equip(index: number, moduleSlot?: number): boolean {
+    const g = this.bag[index], gear = this.gear;
+    if (!g || this.s.status !== 'playing') return false;
+    let old: Gear | null;
+    if (g.slot === 'weapon') {
+      old = gear.weapon; gear.weapon = g;
+      // Cambiar de arma corta el golpe en curso y no sirve para saltarse la espera.
+      if (this.s.player.swing) this.s.player.swing.age = SWING_DONE;
+    } else if (g.slot === 'armor') { old = gear.armor; gear.armor = g; }
+    else {
+      const twin = gear.modules.findIndex(m => m?.effect === g.effect), empty = gear.modules.findIndex(m => !m);
+      const at = twin >= 0 ? twin : moduleSlot ?? Math.max(0, empty);
+      if (at < 0 || at >= MODULE_SLOTS) return false;
+      old = gear.modules[at]; gear.modules[at] = g;
+    }
+    if (old) this.bag[index] = old; else this.bag.splice(index, 1);
+    this.mirror();
+    if (g.slot === 'weapon') this.s.player.attackCd = Math.max(this.s.player.attackCd, this.weapon.cooldown);
+    this.log(this.theme.text.wears(this.gearName(g)));
+    this.events.push('equip');
+    return true;
+  }
+
+  /** Guarda en la mochila la armadura o un módulo. El arma siempre va puesta. */
+  unequip(slot: 'armor' | number): boolean {
+    const gear = this.gear, g = slot === 'armor' ? gear.armor : gear.modules[slot];
+    if (!g || this.s.status !== 'playing') return false;
+    if (this.bag.length >= BAG) return this.deny(this.theme.text.bagFull);
+    this.bag.push(g);
+    if (slot === 'armor') gear.armor = null; else gear.modules[slot] = null;
+    this.mirror();
+    this.events.push('equip');
+    return true;
+  }
+
+  /** Cambia de sitio dos huecos del inventario: los primeros son los accesos rápidos 1, 2, 3… */
+  moveStack(from: number, to: number): boolean {
+    const stacks = this.stacks;
+    if (!stacks[from] || !stacks[to] || from === to) return false;
+    // Los huecos de un mismo objeto van juntos: se mueve el grupo entero.
+    const order = [...new Set(stacks.map(k => k.id))], a = order.indexOf(stacks[from].id), b = order.indexOf(stacks[to].id);
+    if (a === b) return false;
+    order.splice(b, 0, ...order.splice(a, 1));
+    const inv = this.s.player.inventory;
+    this.s.player.inventory = order.flatMap(id => inv.filter(x => x === id));
+    return true;
+  }
+
+  /** Ordena los consumibles: curación, CPU y antivirus. */
+  sortInventory() {
+    const rank = ['heal', 'energy', 'cleanse', 'armor', 'weapon'];
+    const of = (id: string) => rank.indexOf(this.itemDef(id).kind);
+    this.s.player.inventory.sort((a, b) => of(a) - of(b) || a.localeCompare(b));
+  }
+
+  private stockShop() {
+    const s = this.s;
+    const goods = this.theme.items.filter(i => i.kind === 'heal' || i.kind === 'energy' || i.kind === 'cleanse');
+    const heal = goods.find(i => i.kind === 'heal')!;
+    const stock = [heal, heal, pick(s, goods.filter(i => i !== heal))].map(i => ({ item: i.id, price: itemPrice(this.theme, i.id) }));
+    const pieces = [rollGear(this.theme, s, this.cls, 8, 'weapon'), rollGear(this.theme, s, this.cls, 8, random(s) < 0.5 ? 'armor' : 'module')];
+    return [...stock, ...pieces.map(gear => ({ gear, price: gearPrice(gear) }))];
+  }
+
+  buy(index: number): boolean {
+    const s = this.s, entry = s.shop?.stock[index], t = this.theme.text;
+    if (!entry || entry.sold || s.status !== 'playing' || this.choosing) return false;
+    if (!this.nearShop) return this.deny(t.noShop);
+    if (s.coins! < entry.price) return this.deny(t.noCoins);
+    if (entry.item) {
+      if (!hasRoom(s.player.inventory, entry.item)) return this.deny(t.inventoryFull);
+      this.stow(entry.item);
+    } else {
+      if (this.bag.length >= BAG) return this.deny(t.bagFull);
+      this.bag.push(entry.gear!);
+    }
+    s.coins! -= entry.price; entry.sold = true;
+    this.log(t.bought(entry.item ? this.itemDef(entry.item).name : this.gearName(entry.gear!), entry.price));
+    this.events.push('buy');
+    return true;
+  }
+
+  /** Lo que te pagan por un hueco del inventario (una unidad) o por una pieza de la mochila. */
+  sellValue(from: 'item' | 'gear', index: number): number {
+    if (from === 'item') { const k = this.stacks[index]; return k ? sellPrice(itemPrice(this.theme, k.id)) : 0; }
+    const g = this.bag[index];
+    return g ? sellPrice(gearPrice(g)) : 0;
+  }
+
+  /** Solo en la tienda. La interfaz pide confirmación antes de llamar. */
+  sell(from: 'item' | 'gear', index: number): boolean {
+    const s = this.s, price = this.sellValue(from, index);
+    if (!price || s.status !== 'playing' || this.choosing) return false;
+    if (!this.nearShop) return this.deny(this.theme.text.noShop);
+    let name: string;
+    if (from === 'item') {
+      const id = this.stacks[index].id;
+      s.player.inventory.splice(s.player.inventory.lastIndexOf(id), 1);
+      name = this.itemDef(id).name;
+    } else name = this.gearName(this.bag.splice(index, 1)[0]);
+    s.coins! += price;
+    this.log(this.theme.text.sold(name, price));
+    this.events.push('sell');
+    return true;
+  }
+
+  /** Elige uno de los parches ofrecidos y la partida continúa. */
+  choose(index: number): boolean {
+    const s = this.s, p = s.player, id = s.offer?.[index];
+    if (!id || s.status !== 'playing') return false;
+    const d = this.patchDef(id);
+    p.patches!.push(id);
+    if (d.kind === 'vigor') { p.maxHp += PATCHES.vigor; p.hp = Math.min(p.maxHp, p.hp + PATCHES.vigor); }
+    if (d.kind === 'energy') { p.maxCpu += PATCHES.energy; p.cpu = p.maxCpu; }
+    s.offer = null;
+    // Que nada golpee justo al volver.
+    p.invuln = Math.max(p.invuln, 1);
+    this.log(this.theme.text.patched(d.name));
+    this.events.push('patch');
+    return true;
   }
 
   private deny(message: string) { this.log(message); this.events.push('deny'); return false; }
 
   descend(): boolean {
     const s = this.s, p = s.player;
-    if (s.status !== 'playing') return false;
+    if (s.status !== 'playing' || this.choosing) return false;
     if (!this.onStairs) return this.deny(this.theme.text.noStairs);
     s.floor++;
+    s.shards! += s.floor - 1;
     p.hp = Math.min(p.maxHp, p.hp + Math.ceil(p.maxHp * 0.2));
     p.cpu = p.maxCpu;
     this.buildFloor();
+    const offer = offerPatches(this.theme, s);
+    s.offer = offer.length ? offer : null;
     this.log(s.floor === this.theme.floors ? this.theme.text.lastFloor : this.theme.text.floorDown(s.floor));
     this.events.push('stairs');
     return true;
@@ -414,8 +764,9 @@ export class Game {
 
   skill(slot: 0 | 1, aim: Pos | null = null): boolean {
     const p = this.s.player, k = this.cls.skills[slot];
-    if (this.s.status !== 'playing' || p.skillCd > 0) return false;
-    if (p.cpu < k.cost) return this.deny(this.theme.text.noEnergy);
+    if (this.s.status !== 'playing' || this.choosing || p.skillCd > 0) return false;
+    const cost = this.skillCost(slot);
+    if (p.cpu < cost) return this.deny(this.theme.text.noEnergy);
     let struck: Pos[] = [], angle: number | undefined;
     switch (k.kind) {
       case 'strike': {
@@ -425,18 +776,21 @@ export class Game {
         if (!t) return this.deny(this.theme.text.noTargetReach);
         struck = [{ x: t.x, y: t.y }];
         angle = Math.atan2(t.y - p.y, t.x - p.x);
-        this.damage(t, Math.round(this.attackPower * k.power), false, unit(t.x - p.x, t.y - p.y));
+        this.chargeArc();
+        this.strike(t, Math.round(this.attackPower * k.power), false, unit(t.x - p.x, t.y - p.y));
         break;
       }
       case 'pierce': {
         const dir = aim ? unit(aim.x, aim.y) : this.autoAim(8);
         angle = Math.atan2(dir.y, dir.x);
+        this.chargeArc();
         this.shoot(p, dir, 14, 0.6, Math.round(this.attackPower * k.power), true, k.name, true);
         break;
       }
       case 'nova': {
         const reachable = this.s.enemies.some(e => { const at = touchCircle(p, NOVA_REACH, e, this.hurtRadius(e)); return !!at && this.clearPath(p, at); });
         if (!reachable) return this.deny(this.theme.text.noTargetNear);
+        this.chargeArc();
         this.s.wave = { x: p.x, y: p.y, age: 0, damage: Math.round(this.attackPower * k.power), hits: [] };
         break;
       }
@@ -447,7 +801,7 @@ export class Game {
         p.hp = Math.min(p.maxHp, p.hp + Math.ceil(p.maxHp * k.power));
         break;
     }
-    p.cpu -= k.cost; p.skillCd = 0.5;
+    p.cpu -= cost; p.skillCd = 0.5;
     this.log(this.theme.text.cast(k.name));
     this.show('skill', p, { id: k.kind, text: k.name, targets: struck, angle });
     this.events.push('skill');
@@ -464,8 +818,8 @@ export class Game {
   }
 
   use(slot: number): boolean {
-    const p = this.s.player, id = p.inventory[slot];
-    if (!id || this.s.status !== 'playing') return false;
+    const p = this.s.player, id = this.stacks[slot]?.id;
+    if (!id || this.s.status !== 'playing' || this.choosing) return false;
     const d = this.itemDef(id);
     if (d.kind === 'heal') {
       if (p.hp >= p.maxHp) return this.deny(this.theme.text.maxed);
@@ -479,7 +833,7 @@ export class Game {
       for (const t of threats) this.damage(t, 6, true);
     } else return false; // Armas y armaduras se equipan al recogerlas: no se consumen.
     this.show('item', p, { id: d.kind, value: d.power });
-    p.inventory.splice(slot, 1);
+    p.inventory.splice(p.inventory.lastIndexOf(id), 1);
     this.log(this.theme.text.used(d.name));
     this.events.push('use');
     return true;
@@ -494,7 +848,10 @@ export class Game {
     this.log(this.theme.text.hurtBy(source, dmg));
     if (this.s.player.hp <= 0) {
       this.s.player.hp = 0; this.s.status = 'dead'; this.s.cause = source; this.events.push('death');
+      return;
     }
+    const thorns = ignoreDefense ? -1 : this.effect('thorns');
+    if (thorns >= 0) this.pulse(this.s.player, 'thorns', EFFECTS.thorns.radius[thorns], EFFECTS.thorns.time, Math.round(this.attackPower * EFFECTS.thorns.part[thorns]));
   }
 
   /** Golpe de un enemigo: tras recibirlo hay un instante de invulnerabilidad. */
@@ -506,7 +863,7 @@ export class Game {
     this.hurt(raw, source);
     return true;
   }
-  private enemyPower(atk: number) { return atk + int(this.s, -1, 1) + Math.floor((this.s.floor - 1) / 2); }
+  private enemyPower(atk: number) { return atk + int(this.s, -1, 1) + Math.floor((this.s.floor - 1) * FLOOR_DAMAGE); }
 
   private updateProjectiles() {
     const s = this.s, keep: Projectile[] = [];
@@ -519,7 +876,7 @@ export class Game {
         const e = s.enemies.find(o => !b.hits.includes(o.uid) && dist(o, b) < this.hurtRadius(o) + radiusOf(b) && this.clearPath(b, o));
         if (e) {
           b.hits.push(e.uid);
-          this.damage(e, b.damage, b.pierce, unit(b.vx, b.vy), b.knock, b.stun, b.armor);
+          this.strike(e, b.damage, b.pierce, unit(b.vx, b.vy), b.knock, b.stun, b.armor);
           if (!b.pierce) continue;
         }
       } else if (dist(s.player, b) < PLAYER_R + 0.12) {

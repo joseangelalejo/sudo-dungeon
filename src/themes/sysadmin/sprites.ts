@@ -68,6 +68,18 @@ export const sprites: Record<string, string[][]> = {
   armor: [mirror(['........', '........', '..aaa...', '.aaaaa..', '.aAaaaaa', '.AAaaawa', '..Aaaawa', '..Aaoooo', '..Aaaawa', '..AaAAaa', '..AAaaaa', '...AAAAA', '........', '........', '........', '........'])],
   weapon: [full(['', '..........aaa', '.........aa..a', '.........a...a', '.........aa.aa', '........aaaaa', '.......aaa', '......aaa', '.....aaa', '....oOo', '...oOo', '..oOo', '.oOo', '.OO'])],
 
+  // Módulo: un chip con sus patillas.
+  module: [mirror(['........', '........', '....y.y.', '....y.y.', '..yAAAAA', '...AkkkP', '..yAkpPP', '...AkPcc', '..yAkPcw', '...AkpPP', '..yAkkkP', '....AAAA', '....y.y.', '....y.y.', '........', '........'])],
+  // Caja de repuestos: cerrada, y abierta con la tapa levantada.
+  chest: [mirror(['........', '........', '........', '..NNNNNN', '.NnnnnnA', '.NnnnnnA', '.NNNNNNA', '.AAAAAAy', '.NnnnnAk', '.NnnnnAy', '.NnnnnnA', '.NnnnnnA', '.NNNNNNA', '..kk....'])],
+  chest_open: [mirror(['..NNNNNN', '.NnnnnnA', '.NNNNNNA', '..kkkkkk', '..kkkkkk', '........', '.AAAAAAA', '.Akkkkkk', '.NAAAAAA', '.NnnnnAk', '.NnnnnnA', '.NnnnnnA', '.NNNNNNA', '..kk....'])],
+  // Máquina expendedora: escaparate con latas, ranura y cajón.
+  vending: [0, 1].map(f => full([
+    '.rrrrrrrrrrrrrr', f ? '.rwrrwwrrwwrrwr' : '.rwwrrwwrrwwrwr', '.rkkkkkkkkkkRRr',
+    '.rkbbkyykggkRaR', '.rkbbkyykggkRaR', '.rAAAAAAAAAARRr', '.rkmmkcckookRkR', f ? '.rkmmkcckookRyR' : '.rkmmkcckookRgR', '.rAAAAAAAAAARRr',
+    '.rkyykmmkbbkRkR', '.rAAAAAAAAAARRr', '.rrrrrrrrrrrrRr', '.rrkkkkkkkkrrRr', '.rrkAAAAAAkrrRr', '.RRRRRRRRRRRRRR', '..kk........kk',
+  ])),
+
   // Lo que cada clase lleva en la mano, apuntando a la derecha.
   held_sysadmin: [['..aaaaaaaaaa', 'NNawawawawaa', 'NNaaaaaaaaaa', '..awawwwwawa', '..aaaaaaaaaa', '..AAAAAAAAAA']],
   held_devops: [['.........aaa.', '........aaA..', '.oOoOaaaaa...', '.oOoOaaaaa...', '........aaA..', '.........aaa.']],

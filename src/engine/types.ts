@@ -1,3 +1,4 @@
+import type { EffectKind, PatchKind } from './gear';
 export interface Pos { x: number; y: number }
 export type ClassId = string;
 export type SkillKind = 'strike' | 'shield' | 'pierce' | 'reveal' | 'heal' | 'nova';
@@ -52,24 +53,50 @@ export interface EnemyDef {
 export type ItemKind = 'heal' | 'energy' | 'cleanse' | 'armor' | 'weapon';
 export interface ItemDef { id: string; name: string; sprite: string; kind: ItemKind; power: number; minFloor: number }
 /** Textos del motor que dependen de la ambientación. */
+export type Slot = 'weapon' | 'armor' | 'module';
+/** 0 común, 1 raro, 2 épico. */
+export type Rarity = 0 | 1 | 2;
+/**
+ * Una pieza de equipo. `base` es el id del arma de la clase, de la armadura o, en un módulo, de su efecto.
+ * `bonus` es el ataque que suma un arma.
+ */
+export interface Gear { uid: number; slot: Slot; base: string; rarity: Rarity; bonus: number; effect?: string }
+export interface Equipment { weapon: Gear; armor: Gear | null; modules: (Gear | null)[] }
+/** Efecto de una pieza. Las reglas dependen de `kind`; nombre y texto (raro y épico) son de la ambientación. */
+export interface EffectDef { id: string; kind: EffectKind; slot: Slot; name: string; desc: [string, string] }
+/** Mejora de un solo intento. */
+export interface PatchDef { id: string; kind: PatchKind; name: string; desc: string; max: number; requires?: string }
+export interface ShopEntry { price: number; item?: string; gear?: Gear; sold?: boolean }
+export interface Shop extends Pos { stock: ShopEntry[] }
+export interface Chest extends Pos { open: boolean }
+export interface Loot extends Pos { gear: Gear }
+/** Estallido que crece desde un punto y hiere al llegar a cada cuerpo. */
+export interface Pulse extends Pos { age: number; time: number; radius: number; damage: number; kind: 'burst' | 'thorns'; hits: number[] }
 export interface ThemeText {
   start: string; stairsFound: string; noStairs: string; lastFloor: string; floorDown: (floor: number) => string;
   killed: (name: string) => string; levelUp: (level: number) => string; summons: (name: string) => string;
   picked: (name: string) => string; used: (name: string) => string; cast: (name: string) => string;
-  equipped: (name: string, power: number, kind: 'armor' | 'weapon') => string; notBetter: (name: string) => string;
   inventoryFull: string; maxed: string; noEnergy: string; noTargetReach: string; noTargetNear: string; nothingToClean: string;
   hurtBy: (source: string, damage: number) => string;
+  bagFull: string; wears: (name: string) => string; stored: (name: string) => string;
+  chest: (coins: number) => string; patched: (name: string) => string;
+  bought: (name: string, price: number) => string; sold: (name: string, price: number) => string;
+  noCoins: string; noShop: string; shopFound: string;
 }
 export interface RunReport { className: string; floor: number; level: number; seconds: number; kills: number; cause: string; seed: number }
 /** Textos de la interfaz propios de la ambientación. */
 export interface ThemeUi {
   tagline: string; helpNote: string; levelUpShout: string; evadeShout: string; interruptShout: string;
   deathReport: (r: RunReport) => string; winReport: (r: RunReport) => string;
+  rarities: [string, string, string]; slots: Record<Slot, string>;
+  coins: string; shards: string; shop: string; shopGreeting: string;
+  patchTitle: string; patchHint: string;
 }
 export interface Theme {
   id: string; text: ThemeText; ui: ThemeUi;
   title: string; floors: number; bossId: string; minionId: string;
   classes: ClassDef[]; enemies: EnemyDef[]; items: ItemDef[];
+  effects: EffectDef[]; patches: PatchDef[];
   words: { hp: string; energy: string; hazard: string; stairs: string };
 }
 /** Posiciones en casillas, con decimales. El centro de la casilla (3,4) es (3.5,4.5). */
@@ -89,7 +116,11 @@ export interface Projectile extends Pos {
 /** Golpe cuerpo a cuerpo en curso. `at` es donde ha caído un golpe pesado. */
 export interface Swing { angle: number; side: 1 | -1; age: number; hits: number[]; at?: Pos | null }
 /** Esquiva en curso (o la última, ya terminada). `saved` indica que ya ha evitado algo. */
-export interface Dash { x: number; y: number; age: number; saved?: boolean }
+export interface Dash {
+  x: number; y: number; age: number; saved?: boolean;
+  /** Desde dónde salió y a quién ha herido ya (esquivas que hacen daño). */
+  from?: Pos; hits?: number[];
+}
 /** Onda de área en curso. */
 export interface Wave extends Pos { age: number; damage: number; hits: number[] }
 export interface Input { mx: number; my: number; aim: Pos | null; attack: boolean; /** Se ha pulsado esquivar. */ dodge?: boolean }
@@ -104,14 +135,31 @@ export interface Player extends Pos {
   /** Arma elegida al empezar el intento. */
   arm?: string;
   dash?: Dash | null; dashCd?: number; dashBuffer?: number;
+  /**
+   * Equipo, mochila y parches. Opcionales: las partidas anteriores no los tienen y al cargarlas se crean.
+   * `arm`, `weapon` y `armor` se mantienen al día para que una versión anterior pueda seguir la partida.
+   */
+  gear?: Equipment; bag?: Gear[]; patches?: string[];
+  /** Segundos que quedan pegando más fuerte, y si el siguiente ataque salta a más enemigos. */
+  boost?: number; relay?: boolean;
+  /** El ataque en curso aún puede soltar su descarga: a cuántos. */
+  arc?: number;
 }
 export type GameEvent = 'shoot' | 'swing' | 'hit' | 'hurt' | 'kill' | 'pickup' | 'use' | 'skill' | 'stairs' | 'levelup' | 'death' | 'win' | 'deny'
-  | 'whip' | 'heavy' | 'blast' | 'spread' | 'dodge' | 'evade' | 'warn' | 'bite' | 'quake' | 'lunge';
+  | 'whip' | 'heavy' | 'blast' | 'spread' | 'dodge' | 'evade' | 'warn' | 'bite' | 'quake' | 'lunge'
+  | 'chain' | 'burst' | 'chest' | 'equip' | 'patch' | 'buy' | 'sell';
 export interface GameState {
   version: 2; seed: number; rng: number; floor: number; ticks: number; kills: number; nextUid: number;
   w: number; h: number; tiles: number[]; seen: number[]; hazard: number[];
   stairs: Pos | null; player: Player; enemies: Enemy[]; items: GroundItem[]; projectiles: Projectile[];
   /** Opcional: las partidas guardadas antes no lo tienen. */
   wave?: Wave | null;
+  /** Monedas del intento y moneda permanente ganada en él (`banked`: la parte ya sumada al perfil). */
+  coins?: number; shards?: number; banked?: number;
+  chests?: Chest[]; loot?: Loot[]; shop?: Shop | null; pulses?: Pulse[];
+  /** Piso para el que se crearon las cajas y la tienda. */
+  built?: number;
+  /** Parches entre los que hay que elegir; mientras tanto la partida no avanza. */
+  offer?: string[] | null;
   log: string[]; status: 'playing' | 'dead' | 'won'; cause: string;
 }

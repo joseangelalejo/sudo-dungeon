@@ -29,6 +29,8 @@ describe('separación entre motor y ambientación', () => {
       classes: sysadmin.classes.map(c => ({ ...c, id: id(c.id), name: 'Héroe', skills: c.skills.map(k => ({ ...k, name: 'Hechizo' })) as typeof c.skills, weapons: c.weapons.map(w => ({ ...w, id: id(w.id), name: 'Arma' })) as typeof c.weapons })),
       enemies: sysadmin.enemies.map(e => ({ ...e, id: id(e.id), name: 'Monstruo' })),
       items: sysadmin.items.map(i => ({ ...i, id: id(i.id), name: 'Objeto' })),
+      effects: sysadmin.effects.map(e => ({ ...e, id: id(e.id), name: 'Encantamiento' })),
+      patches: sysadmin.patches.map(d => ({ ...d, id: id(d.id), name: 'Bendición', requires: d.requires && id(d.requires) })),
     };
     for (const c of other.classes) for (const w of c.weapons) {
       const g = Game.create(other, c.id, 5, w.id);
@@ -36,7 +38,7 @@ describe('separación entre motor y ambientación', () => {
         g.s.floor = floor; g.buildFloor(); g.s.player.hp = g.s.player.maxHp = 9999;
         for (let t = 0; t < 400; t++) {
           g.step({ ...IDLE, mx: Math.sin(t / 40) > 0 ? 1 : -1, my: Math.cos(t / 55) > 0 ? 1 : -1, attack: true, dodge: t % 90 === 0 });
-          if (t % 100 === 0) { g.skill(0); g.skill(1); g.use(0); g.descend(); }
+          if (t % 100 === 0) { g.choose(0); g.skill(0); g.skill(1); g.use(0); g.descend(); g.equip(0); g.sell('gear', 0); g.buy(0); }
         }
       }
       expect(g.s.log.join(' ')).not.toMatch(/bug|ransomware|CPU|integridad|backup|infección/i);

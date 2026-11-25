@@ -4,6 +4,7 @@
  * Solo se añaden campos: `meta` y `run` siguen donde estaban, así una versión antigua del juego (por
  * ejemplo un ZIP viejo en itch.io) puede leer el guardado, y al reescribirlo conserva lo que no entiende.
  */
+import { validGear } from './gear';
 import type { ClassId, GameState, Theme } from './types';
 
 export const SAVE_VERSION = 2;
@@ -14,6 +15,8 @@ export interface Meta { runs: number; wins: number; kills: number; bestFloor: nu
 export interface Profile {
   /** Arma elegida para cada clase. */
   loadout: Record<ClassId, string>;
+  /** Moneda permanente. Se gana en los intentos y se gastará en la base. */
+  shards?: number;
 }
 export interface SaveData { version: number; updatedAt: number; meta: Meta; profile: Profile; run: GameState | null }
 
@@ -46,7 +49,36 @@ export function validRun(run: unknown, theme: Theme): run is GameState {
     && run.enemies.every((e: any) => theme.enemies.some(d => d.id === e?.def))
     && run.items.every((o: any) => item(o?.def))
     && run.player.inventory.every(item)
-    && [run.player.armor, run.player.weapon].every(id => id === null || item(id));
+    && [run.player.armor, run.player.weapon].every(id => id === null || item(id))
+    && validExtras(run, theme);
+}
+
+/** Lo añadido con el equipo es opcional, pero si está tiene que existir en esta ambientación. */
+function validExtras(run: Record<string, any>, theme: Theme): boolean {
+  const p = run.player, cls = theme.classes.find(c => c.id === p.cls);
+  if (!cls) return false;
+  const list = (v: unknown, ok: (x: any) => boolean) => v === undefined || (Array.isArray(v) && v.every(ok));
+  const gear = (g: unknown) => validGear(theme, cls, g);
+  const patch = (id: unknown) => theme.patches.some(d => d.id === id);
+  const equipped = p.gear === undefined || (isObject(p.gear) && gear(p.gear.weapon) && (p.gear.armor === null || gear(p.gear.armor))
+    && Array.isArray(p.gear.modules) && p.gear.modules.every((m: unknown) => m === null || gear(m)));
+  return equipped && list(p.bag, gear) && list(p.patches, patch)
+    && (run.offer === null || list(run.offer, patch))
+    && list(run.chests, c => isObject(c))
+    && list(run.loot, l => isObject(l) && gear(l.gear))
+    && list(run.pulses, q => isObject(q) && Array.isArray(q.hits))
+    && (run.shop === undefined || run.shop === null || (isObject(run.shop) && list(run.shop.stock, e => isObject(e) && (e.item ? theme.items.some(i => i.id === e.item) : gear(e.gear)))));
+}
+
+/**
+ * Pasa al perfil la moneda permanente de un intento que termina o se abandona.
+ * Se puede llamar varias veces: solo suma lo que aún no se había sumado.
+ */
+export function bankRun(save: SaveData, run: GameState): number {
+  const gained = Math.max(0, (run.shards ?? 0) - (run.banked ?? 0));
+  save.profile.shards = (save.profile.shards ?? 0) + gained;
+  run.banked = (run.banked ?? 0) + gained;
+  return gained;
 }
 
 /** Convierte cualquier guardado (de este navegador o de la nube) al formato actual. Nunca lanza. */
@@ -66,7 +98,7 @@ export function loadSave(raw: unknown, theme: Theme): Loaded {
       version: SAVE_VERSION,
       updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
       meta: { ...meta, runs: count(meta.runs), wins: count(meta.wins), kills: count(meta.kills), bestFloor: count(meta.bestFloor) },
-      profile: { ...profile, loadout: isObject(profile.loadout) ? profile.loadout as Record<string, string> : {} },
+      profile: { ...profile, loadout: isObject(profile.loadout) ? profile.loadout as Record<string, string> : {}, ...(profile.shards !== undefined && { shards: count(profile.shards) }) },
       run,
     },
     newer: false,
