@@ -1,0 +1,29 @@
+{
+  "name": "sudo-dungeon",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:itch": "tsc --noEmit && vite build --base=./ && cd dist && zip -qr ../sudo-dungeon-web.zip .",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "local": "npm run build && tsx tests/dev-api.ts",
+    "balance": "tsx tests/balance.ts"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.0",
+    "@types/node": "^26.6.10",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.2"
+  }
+}
