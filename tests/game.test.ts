@@ -99,8 +99,13 @@ describe('partida en tiempo real', () => {
   });
 });
 describe('sprites', () => {
-  it('son 12x12, usan la paleta y existen todos', () => {
-    for (const rows of Object.values(sprites)) { expect(rows).toHaveLength(12); for (const r of rows) { expect(r).toHaveLength(12); for (const c of r) if (c !== '.') expect(palette[c]).toBeDefined(); } }
+  it('usan la paleta, tienen filas regulares y existen todos', () => {
+    for (const [name, list] of Object.entries(sprites)) for (const rows of list) {
+      const size = name === 'ransomware' ? [24, 22] : name.startsWith('held_') ? [rows[0].length, 6] : [16, rows.length];
+      expect(rows.length, name).toBeLessThanOrEqual(name === 'ransomware' ? 22 : 16);
+      for (const r of rows) { expect(r.length, `${name}: "${r}"`).toBe(size[0]); for (const c of r) if (c !== '.') expect(palette[c], `${name}: ${c}`).toBeDefined(); }
+    }
+    for (const c of sysadmin.classes) expect(sprites[`held_${c.id}`]).toBeDefined();
     for (const d of [...sysadmin.classes, ...sysadmin.enemies, ...sysadmin.items]) expect(sprites[d.sprite]).toBeDefined();
   });
 });

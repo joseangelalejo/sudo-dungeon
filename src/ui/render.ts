@@ -1,21 +1,16 @@
 import { canSee } from '../engine/fov';
-import { MELEE_REACH, TICK_RATE, type Game } from '../engine/game';
-import { WALL } from '../engine/map';
+import type { Game } from '../engine/game';
 import type { Pos } from '../engine/types';
-import { palette, sprites } from '../themes/sysadmin/sprites';
+import { disc, frames, line, makeCanvas, noise, ring, sprite } from './art';
+import * as fx from './fx';
+import { ART, ledAt, scenery } from './scenery';
 
-export const TILE = 36, VIEW_W = 17, VIEW_H = 13;
-const cache = new Map<string, HTMLCanvasElement>();
-export function sprite(name: string): HTMLCanvasElement {
-  let c = cache.get(name);
-  if (!c) {
-    c = document.createElement('canvas'); c.width = c.height = 12;
-    const g = c.getContext('2d')!;
-    sprites[name].forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') { g.fillStyle = palette[ch]; g.fillRect(x, y, 1, 1); } }));
-    cache.set(name, c);
-  }
-  return c;
-}
+export { sprite };
+/** Se dibuja a baja resolución y se amplía ×3: todo, efectos incluidos, es píxel. */
+const SCALE = 3;
+export const TILE = ART * SCALE, VIEW_W = 15, VIEW_H = 11;
+const BW = (VIEW_W + 1) * ART, BH = (VIEW_H + 1) * ART;
+let buffer: HTMLCanvasElement, fog: HTMLCanvasElement, light: HTMLCanvasElement;
 
 /** Posiciones del tick anterior, para interpolar en pantallas de más de 60 Hz. */
 const previous = new Map<string, Pos>();
@@ -32,75 +27,172 @@ function lerp(key: string, now: Pos, a: number): Pos {
   return old && Math.abs(old.x - now.x) < 1 && Math.abs(old.y - now.y) < 1 ? { x: old.x + (now.x - old.x) * a, y: old.y + (now.y - old.y) * a } : now;
 }
 
+const facings = new Map<number, number>();
+
+/** La infección crece como un hongo: manchas que laten, unidas por filamentos, con esporas. */
+function infection(g: CanvasRenderingContext2D, game: Game, x0: number, y0: number, cx: number, cy: number, now: number) {
+  const s = game.s, has = (x: number, y: number) => s.seen[y * s.w + x] && s.hazard[y * s.w + x];
+  const tiles: { x: number; y: number; px: number; py: number }[] = [];
+  for (let y = y0; y < Math.min(s.h, y0 + VIEW_H + 2); y++) for (let x = x0; x < Math.min(s.w, x0 + VIEW_W + 2); x++)
+    if (has(x, y)) tiles.push({ x, y, px: x * ART - cx + 8, py: y * ART - cy + 8 });
+  const layers: [number, string][] = [[1.6, '#4a1740'], [0, '#8c2468'], [-2.5, '#c93a86']];
+  for (const [grow, color] of layers) for (const t of tiles) {
+    for (let i = 0; i < 4; i++) {
+      const wob = Math.sin(now / 420 + noise(t.x, t.y, i) * 9);
+      disc(g, t.px + (noise(t.x, t.y, i + 3) - 0.5) * 10, t.py + (noise(t.y, t.x, i + 3) - 0.5) * 10, 3.4 + noise(t.x, t.y, i + 9) * 2.6 + grow + wob * 0.7, color, 0.8);
+    }
+    for (const [dx, dy] of [[1, 0], [0, 1]]) if (has(t.x + dx, t.y + dy)) line(g, t.px, t.py, t.px + dx * ART, t.py + dy * ART, color, Math.max(1, 5 + Math.round(grow)));
+  }
+  for (const t of tiles) {
+    for (let i = 0; i < 3; i++) { // filamentos
+      const a = noise(t.x, t.y, i + 20) * 6.28, len = 7 + noise(t.x, t.y, i + 21) * 5, sway = Math.sin(now / 600 + i + t.x) * 2;
+      const mx = t.px + Math.cos(a) * len * 0.6, my = t.py + Math.sin(a) * len * 0.5;
+      line(g, t.px, t.py, mx, my, '#c93a86'); line(g, mx, my, t.px + Math.cos(a) * len + sway, t.py + Math.sin(a) * len * 0.8, '#8c2468');
+    }
+    const pop = (now / 900 + noise(t.x, t.y, 30)) % 1; // espora que sube
+    disc(g, t.px + (noise(t.x, t.y, 31) - 0.5) * 8, t.py + 2 - pop * 9, 1, `rgba(255,190,222,${1 - pop})`);
+    disc(g, t.px - 3, t.py - 2, 1, '#ffbede');
+  }
+}
+
 export interface View { camX: number; camY: number }
 export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: number, moving: boolean): View {
-  const ctx = canvas.getContext('2d')!, s = game.s, p = s.player;
+  const s = game.s, p = s.player;
+  buffer ??= makeCanvas(BW, BH); fog ??= makeCanvas(s.w, s.h); light ??= makeCanvas(BW, BH);
+  const g = buffer.getContext('2d')!;
+  g.imageSmoothingEnabled = false;
   const me = lerp('p', p, alpha);
-  ctx.imageSmoothingEnabled = false;
-  ctx.fillStyle = '#05080b'; ctx.fillRect(0, 0, canvas.width, canvas.height);
   const camX = Math.max(0, Math.min(s.w - VIEW_W, me.x - VIEW_W / 2));
   const camY = Math.max(0, Math.min(s.h - VIEW_H, me.y - VIEW_H / 2));
-  const sx = (x: number) => Math.round((x - camX) * TILE), sy = (y: number) => Math.round((y - camY) * TILE);
-  const put = (name: string, x: number, y: number, size = TILE, bob = 0) =>
-    ctx.drawImage(sprite(name), sx(x) - size / 2, sy(y) - size / 2 - bob, size, size);
-  const pulse = 0.35 + Math.sin(now / 260) * 0.12;
-  const x0 = Math.floor(camX), y0 = Math.floor(camY);
-  for (let y = y0; y <= Math.min(s.h - 1, y0 + VIEW_H); y++) for (let x = x0; x <= Math.min(s.w - 1, x0 + VIEW_W); x++) {
-    const i = y * s.w + x;
-    if (!s.seen[i]) continue;
-    const px = sx(x), py = sy(y), lit = canSee(s, { x, y });
-    if (s.tiles[i] === WALL) {
-      // Racks de servidores con LEDs
-      ctx.fillStyle = '#1b2733'; ctx.fillRect(px, py, TILE, TILE);
-      ctx.fillStyle = '#0e161e'; for (let r = 5; r < TILE; r += 10) ctx.fillRect(px + 3, py + r, TILE - 6, 4);
-      if (lit && (x * 7 + y * 13) % 5 === 0) { ctx.fillStyle = Math.floor(now / 500 + x + y) % 2 ? '#39d98a' : '#1f8a58'; ctx.fillRect(px + TILE - 9, py + 6, 3, 3); }
-    } else {
-      ctx.fillStyle = (x + y) % 2 ? '#10161d' : '#121a22'; ctx.fillRect(px, py, TILE, TILE);
-      if (s.hazard[i]) {
-        ctx.fillStyle = `rgba(176,60,255,${pulse})`; ctx.fillRect(px, py, TILE, TILE);
-        ctx.fillStyle = '#d9a6ff'; for (let k = 0; k < 4; k++) ctx.fillRect(px + ((x * 11 + k * 13) % 30) + 2, py + ((y * 17 + k * 7) % 30) + 2, 3, 3);
-      }
-    }
-    if (!lit) { ctx.fillStyle = 'rgba(3,5,8,.62)'; ctx.fillRect(px, py, TILE, TILE); }
+  const shake = fx.offset(now);
+  const exactX = camX * ART + shake.x, exactY = camY * ART + shake.y;
+  const cx = Math.floor(exactX), cy = Math.floor(exactY);
+  const x0 = Math.max(0, Math.floor(cx / ART)), y0 = Math.max(0, Math.floor(cy / ART));
+  g.fillStyle = '#120b0c'; g.fillRect(0, 0, BW, BH);
+  g.drawImage(scenery(s), -cx, -cy);
+  for (let y = y0; y < Math.min(s.h, y0 + VIEW_H + 2); y++) for (let x = x0; x < Math.min(s.w, x0 + VIEW_W + 2); x++)
+    for (const led of ledAt(s, x, y, now)) { g.fillStyle = led.color; g.fillRect(led.x - cx, led.y - cy, 2, 1); }
+  infection(g, game, x0, y0, cx, cy, now);
+
+  if (s.stairs && s.seen[s.stairs.y * s.w + s.stairs.x]) { // trampilla abierta al siguiente nivel
+    const px = s.stairs.x * ART - cx, py = s.stairs.y * ART - cy;
+    g.fillStyle = '#160d10'; g.fillRect(px + 1, py + 1, 14, 14);
+    for (let i = 0; i < 4; i++) { g.fillStyle = ['#8b6a52', '#6d5040', '#4f392e', '#35251f'][i]; g.fillRect(px + 3, py + 3 + i * 3, 10 - i, 2); }
+    ring(g, px + 8, py + 8, 10 + Math.sin(now / 300) * 1.5, '#fbd34a');
   }
-  if (s.stairs && s.seen[s.stairs.y * s.w + s.stairs.x]) {
-    const px = sx(s.stairs.x), py = sy(s.stairs.y);
-    ctx.fillStyle = '#06251a'; ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
-    ctx.strokeStyle = '#39d98a'; ctx.lineWidth = 2; ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
-    ctx.fillStyle = '#39d98a'; ctx.font = 'bold 22px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('>', px + TILE / 2, py + TILE / 2 + 1);
+
+  const shadow = (x: number, y: number, r: number) => disc(g, x, y, r, 'rgba(18,9,6,.38)', 0.42);
+  /** Dibuja apoyado en el suelo (base en y), mirando a un lado u otro. */
+  const stand = (img: HTMLCanvasElement, x: number, y: number, facing = 1, sx = 1, sy = 1) => {
+    g.save(); g.translate(Math.round(x), Math.round(y)); g.scale(facing * sx, sy);
+    g.drawImage(img, -Math.floor(img.width / 2), -img.height); g.restore();
+  };
+  const bodies: { y: number; draw: () => void }[] = [];
+  for (const o of s.items) if (canSee(s, o)) {
+    const x = o.x * ART - cx, y = o.y * ART - cy;
+    bodies.push({ y: y - 4, draw: () => {
+      shadow(x, y + 6, 5);
+      const bob = Math.round(Math.sin(now / 300 + o.x * 3) * 1.5);
+      stand(sprite(game.itemDef(o.def).sprite, Math.floor(now / 400)), x, y + 5 + bob);
+      if ((now / 700 + o.x * 0.37) % 1 < 0.18) { g.fillStyle = '#fff3da'; g.fillRect(Math.round(x) + 5, Math.round(y) - 8 + bob, 1, 3); g.fillRect(Math.round(x) + 4, Math.round(y) - 7 + bob, 3, 1); }
+    } });
   }
-  for (const o of s.items) if (canSee(s, o)) put(game.itemDef(o.def).sprite, o.x, o.y, TILE * 0.85, Math.sin(now / 300 + o.x) * 2);
   for (const e of s.enemies) {
     if (!canSee(s, e)) continue;
-    const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha);
-    if (d.behaviour === 'ambush' && !e.awake) { put('backup', at.x, at.y, TILE * 0.85, Math.sin(now / 300 + Math.floor(at.x)) * 2); continue; }
-    const size = d.behaviour === 'boss' ? TILE * 1.4 : TILE * 0.95;
-    const bob = e.awake ? Math.abs(Math.sin(now / 110 + e.uid)) * 3 : 0;
-    ctx.globalAlpha = e.flash > 0 ? 0.4 : 1;
-    put(d.sprite, at.x, at.y, size, bob);
-    ctx.globalAlpha = 1;
-    if (e.hp < e.maxHp) {
-      const left = sx(at.x) - size / 2 + 3, top = sy(at.y) - size / 2 - 5;
-      ctx.fillStyle = '#000'; ctx.fillRect(left, top, size - 6, 4);
-      ctx.fillStyle = '#ff4d5e'; ctx.fillRect(left, top, (size - 6) * (e.hp / e.maxHp), 4);
+    const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha), x = at.x * ART - cx, y = at.y * ART - cy;
+    if (d.behaviour === 'ambush' && !e.awake) { bodies.push({ y, draw: () => { shadow(x, y + 6, 5); stand(sprite('backup'), x, y + 5 + Math.round(Math.sin(now / 300 + Math.floor(at.x) * 3) * 1.5)); } }); continue; }
+    bodies.push({ y, draw: () => {
+      const boss = d.behaviour === 'boss', flying = d.behaviour === 'shooter';
+      if (Math.abs(p.x - e.x) > 0.2) facings.set(e.uid, p.x > e.x ? 1 : -1);
+      const t = now + e.uid * 137, frame = e.awake ? Math.floor(t / (boss ? 300 : 150)) : 0;
+      const hover = flying ? 4 + Math.sin(t / 220) * 2 : 0;
+      const breathe = 1 + Math.sin(t / (e.awake ? 90 : 420)) * 0.05;
+      shadow(x, y + 6, boss ? 11 : 6);
+      stand(sprite(d.sprite, frames(d.sprite) > 1 ? frame : 0, e.flash > 0), x, y + 7 - hover, d.sprite === 'worm' || d.sprite === 'trojan' ? facings.get(e.uid) ?? 1 : 1, 2 - breathe, breathe);
+      // Aviso antes de disparar: el ojo se carga
+      if (flying && e.awake && e.cooldown > 0 && e.cooldown < 0.45) ring(g, x, y - 5 - hover, 3 + e.cooldown * 18, '#f2599f');
+      if (boss && e.awake && e.special < 0.8) ring(g, x, y - 4, 10 + e.special * 28, Math.floor(now / 80) % 2 ? '#f2599f' : '#fbd34a', 2);
+      if (e.hp < e.maxHp) {
+        const w = boss ? 24 : 12, top = Math.round(y - (boss ? 22 : 15) - hover), left = Math.round(x - w / 2);
+        g.fillStyle = '#160d10'; g.fillRect(left - 1, top - 1, w + 2, 4);
+        g.fillStyle = '#e4533f'; g.fillRect(left, top, Math.ceil(w * (e.hp / e.maxHp)), 2);
+      }
+    } });
+  }
+  const px = me.x * ART - cx, py = me.y * ART - cy;
+  const facing = fx.attack.age < 0.35 ? (Math.cos(fx.attack.angle) < -0.1 ? -1 : 1) : p.dirX < -0.1 ? -1 : 1;
+  bodies.push({ y: py, draw: () => {
+    // Al atacar, el cuerpo se lanza hacia delante (o retrocede si dispara)
+    const push = fx.attack.age < 0.16 ? Math.sin((fx.attack.age / 0.16) * Math.PI) * (p.cls === 'pentester' ? -2 : 4) : 0;
+    const bx = px + Math.cos(fx.attack.angle) * push, by = py + Math.sin(fx.attack.angle) * push;
+    const frame = moving ? [1, 0, 2, 0][Math.floor(now / 100) % 4] : 0;
+    const bob = moving ? (Math.floor(now / 100) % 2 ? 1 : 0) : Math.sin(now / 450) > 0.5 ? 1 : 0;
+    const behind = fx.attack.age < 0.5 && Math.sin(fx.attack.angle) < -0.4;
+    shadow(px, py + 6, 6);
+    g.globalAlpha = p.invuln > 0 && Math.floor(now / 80) % 2 ? 0.35 : 1;
+    if (behind) fx.weapon(g, p.cls, bx, by - 3, facing);
+    stand(sprite(game.cls.sprite, frame), bx, by + 7 - bob, facing);
+    if (!behind) fx.weapon(g, p.cls, bx, by - 3 - bob, facing);
+    g.globalAlpha = 1;
+    if (p.shield) { // cortafuegos: ladrillos en llamas girando
+      const blink = p.shieldTurns > 1.2 || Math.floor(now / 100) % 2;
+      for (let i = 0; i < 8 && blink; i++) {
+        const a = now / 380 + (i / 8) * Math.PI * 2, rx = Math.round(px + Math.cos(a) * 14), ry = Math.round(py - 3 + Math.sin(a) * 9);
+        g.fillStyle = '#160d10'; g.fillRect(rx - 3, ry - 3, 7, 6); g.fillStyle = '#c4512a'; g.fillRect(rx - 2, ry - 2, 5, 4);
+        g.fillStyle = '#fbd34a'; g.fillRect(rx - 1 + (Math.floor(now / 90 + i) % 3 - 1), ry - 5, 2, 3);
+      }
     }
-  }
-  const swing = game.swing;
-  if (swing && s.ticks - swing.tick < TICK_RATE * 0.14) {
-    const t = (s.ticks - swing.tick) / (TICK_RATE * 0.14);
-    ctx.strokeStyle = `rgba(232,240,242,${1 - t})`; ctx.lineWidth = 6; ctx.beginPath();
-    ctx.arc(sx(me.x), sy(me.y), TILE * MELEE_REACH * 0.8, swing.angle - 1.3, swing.angle - 1.3 + 2.6 * Math.min(1, t + 0.4)); ctx.stroke();
-  }
-  // Parpadeo mientras dura la invulnerabilidad.
-  ctx.globalAlpha = p.invuln > 0 && Math.floor(now / 80) % 2 ? 0.35 : 1;
-  put(game.cls.sprite, me.x, me.y, TILE * 0.95, moving ? Math.abs(Math.sin(now / 90)) * 3 : 0);
-  ctx.globalAlpha = 1;
-  if (p.shield) { ctx.strokeStyle = '#4ea8ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx(me.x), sy(me.y), TILE * 0.6, 0, Math.PI * 2); ctx.stroke(); }
+  } });
+  bodies.sort((a, b) => a.y - b.y).forEach(b => b.draw());
+
   for (const b of s.projectiles) {
-    const at = lerp(`b${b.uid}`, b, alpha), r = b.pierce ? 6 : 4;
-    ctx.fillStyle = b.friendly ? (b.pierce ? '#ffd166' : '#39d98a') : '#ff4d5e';
-    ctx.fillRect(sx(at.x) - r, sy(at.y) - r, r * 2, r * 2);
-    ctx.fillStyle = '#fff'; ctx.fillRect(sx(at.x) - 1, sy(at.y) - 1, 3, 3);
+    const at = lerp(`b${b.uid}`, b, alpha), x = at.x * ART - cx, y = at.y * ART - cy - 5;
+    const speed = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / speed, uy = b.vy / speed;
+    const [outer, mid] = !b.friendly ? ['#8c2468', '#f2599f'] : b.pierce ? ['#a9561b', '#fbd34a'] : ['#4e8f2e', '#a8ec5a'];
+    const r = b.pierce ? 4 : 2.6;
+    shadow(x, y + 11, r);
+    for (let i = 4; i >= 1; i--) disc(g, x - ux * i * (b.pierce ? 5 : 3), y - uy * i * (b.pierce ? 5 : 3), Math.max(0.6, r - i * 0.6), outer);
+    disc(g, x, y, r + 1, outer); disc(g, x, y, r, mid); disc(g, x, y, r - 1.8, '#fff3da');
   }
+  fx.render(g, cx, cy, px, py - 3);
+
+  // Niebla suave: un píxel por casilla, ampliado con suavizado
+  const f = fog.getContext('2d')!, mask = f.createImageData(s.w, s.h);
+  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
+    const i = y * s.w + x, near = Math.abs(x - p.x) < 10 && Math.abs(y - p.y) < 9;
+    mask.data.set([18, 11, 12, !s.seen[i] ? 255 : near && canSee(s, { x, y }) ? 0 : 150], i * 4);
+  }
+  f.putImageData(mask, 0, 0);
+  g.imageSmoothingEnabled = true;
+  g.drawImage(fog, -cx, -cy, s.w * ART, s.h * ART);
+  g.imageSmoothingEnabled = false;
+  // Luz cálida de linterna con un leve parpadeo
+  const l = light.getContext('2d')!, flicker = fx.reducedMotion() ? 0 : Math.sin(now / 130) * 2 + Math.sin(now / 47);
+  l.clearRect(0, 0, BW, BH);
+  const dark = l.createRadialGradient(px, py - 4, 26, px, py - 4, 140 + flicker);
+  dark.addColorStop(0, 'rgba(255,176,84,.10)'); dark.addColorStop(0.35, 'rgba(120,56,20,.08)'); dark.addColorStop(1, 'rgba(14,6,10,.62)');
+  l.fillStyle = dark; l.fillRect(0, 0, BW, BH);
+  g.drawImage(light, 0, 0);
+  const tint = fx.damageTint();
+  if (tint > 0) {
+    const v = g.createRadialGradient(BW / 2, BH / 2, 60, BW / 2, BH / 2, 190);
+    v.addColorStop(0, 'rgba(228,60,40,0)'); v.addColorStop(1, `rgba(228,60,40,${tint})`);
+    g.fillStyle = v; g.fillRect(0, 0, BW, BH);
+  }
+
+  const out = canvas.getContext('2d')!;
+  out.imageSmoothingEnabled = false;
+  out.drawImage(buffer, -Math.round((exactX - cx) * SCALE), -Math.round((exactY - cy) * SCALE), BW * SCALE, BH * SCALE);
+  // Textos a resolución completa para que se lean
+  out.textAlign = 'center'; out.textBaseline = 'middle'; out.lineJoin = 'round';
+  for (const t of fx.labels) {
+    const k = t.age / t.life, size = 22 * t.size * (k < 0.12 ? 0.7 + k * 4 : 1);
+    const x = (t.x - exactX) * SCALE, y = (t.y - exactY) * SCALE - Math.min(1, k * 2) * 18;
+    out.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
+    out.font = `700 ${Math.round(size)}px 'Pixelify Sans', monospace`;
+    out.lineWidth = 6; out.strokeStyle = '#160d10'; out.strokeText(t.text, x, y);
+    out.fillStyle = t.color; out.fillText(t.text, x, y);
+  }
+  out.globalAlpha = 1;
   return { camX, camY };
 }

@@ -16,12 +16,15 @@ const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const unit = (x: number, y: number): Pos => { const l = Math.hypot(x, y); return l ? { x: x / l, y: y / l } : { x: 0, y: 0 }; };
 const mid = (p: Pos): Pos => ({ x: p.x + 0.5, y: p.y + 0.5 });
 
-export interface Swing { x: number; y: number; angle: number; tick: number }
+/** Aviso visual para la interfaz. No forma parte del guardado ni afecta a las reglas. */
+export interface Fx {
+  kind: 'slash' | 'muzzle' | 'impact' | 'damage' | 'die' | 'hurt' | 'wake' | 'enemyshot' | 'nova' | 'skill' | 'item' | 'text' | 'levelup' | 'wall';
+  x: number; y: number; angle?: number; value?: number; text?: string; id?: string; targets?: Pos[];
+}
 
 export class Game {
   events: GameEvent[] = [];
-  /** Solo para dibujar el último golpe cuerpo a cuerpo; no forma parte del guardado. */
-  swing: Swing | null = null;
+  fx: Fx[] = [];
   private flow: { key: string; cost: Int16Array } | null = null;
   constructor(public theme: Theme, public s: GameState) {}
 
@@ -43,6 +46,10 @@ export class Game {
     return g;
   }
 
+  private show(kind: Fx['kind'], at: Pos, extra: Partial<Fx> = {}) {
+    this.fx.push({ ...extra, kind, x: at.x, y: at.y });
+    if (this.fx.length > 120) this.fx.shift();
+  }
   get cls() { return this.theme.classes.find(c => c.id === this.s.player.cls)!; }
   enemyDef(e: Enemy) { return this.theme.enemies.find(d => d.id === e.def)!; }
   itemDef(id: string) { return this.theme.items.find(d => d.id === id)!; }
@@ -162,11 +169,12 @@ export class Game {
     if (ranged) {
       p.attackCd = 0.42;
       this.shoot(p, dir, 11, this.cls.range / 11 + 0.05, this.attackPower, true, this.cls.name);
+      this.show('muzzle', p, { angle: Math.atan2(dir.y, dir.x) });
       this.events.push('shoot');
       return;
     }
     p.attackCd = 0.45;
-    this.swing = { x: p.x, y: p.y, angle: Math.atan2(dir.y, dir.x), tick: this.s.ticks };
+    this.show('slash', p, { angle: Math.atan2(dir.y, dir.x) });
     this.events.push('swing');
     for (const e of this.targets(MELEE_REACH + BOSS_R)) {
       const d = dist(p, e);
@@ -184,7 +192,10 @@ export class Game {
     e.hp -= dmg; e.awake = true; e.flash = 0.12;
     if (push && d.behaviour !== 'boss') { e.kx = push.x * 5; e.ky = push.y * 5; e.stun = 0.08; }
     this.events.push('hit');
+    this.show('damage', e, { value: dmg });
+    this.show('impact', e, { id: d.id, angle: push ? Math.atan2(push.y, push.x) : undefined });
     if (e.hp > 0) return;
+    this.show('die', e, { id: d.id });
     this.s.enemies = this.s.enemies.filter(o => o !== e);
     this.s.kills++;
     this.events.push('kill');
@@ -202,6 +213,7 @@ export class Game {
       p.hp = Math.min(p.maxHp, p.hp + 10);
       this.log(`¡Subes a nivel ${p.level}!`);
       this.events.push('levelup');
+      this.show('levelup', p);
     }
   }
 
@@ -215,10 +227,12 @@ export class Game {
         if (current && this.itemDef(current).power >= d.power) { this.log(`${d.name}: lo que llevas es igual o mejor.`); continue; }
         p[d.kind] = d.id;
         this.log(`Equipas ${d.name} (+${d.power} ${d.kind === 'armor' ? 'defensa' : 'ataque'}).`);
+        this.show('text', p, { text: `${d.name} +${d.power}` });
       } else {
         if (p.inventory.length >= INVENTORY) { this.log('Inventario lleno.'); continue; }
         p.inventory.push(d.id);
         this.log(`Recoges ${d.name}.`);
+        this.show('text', p, { text: d.name });
       }
       this.s.items.splice(i, 1);
       this.events.push('pickup');
@@ -244,21 +258,25 @@ export class Game {
     const p = this.s.player, k = this.cls.skills[slot];
     if (this.s.status !== 'playing' || p.skillCd > 0) return false;
     if (p.cpu < k.cost) return this.deny(`No tienes suficiente ${this.theme.words.energy}.`);
+    let struck: Pos[] = [], angle: number | undefined;
     switch (k.kind) {
       case 'strike': {
         const t = this.targets(1.9)[0];
         if (!t) return this.deny('No hay objetivos a tu alcance.');
+        struck = [{ x: t.x, y: t.y }];
         this.damage(t, Math.round(this.attackPower * k.power), false, unit(t.x - p.x, t.y - p.y));
         break;
       }
       case 'pierce': {
         const dir = aim ? unit(aim.x, aim.y) : this.autoAim(8);
+        angle = Math.atan2(dir.y, dir.x);
         this.shoot(p, dir, 14, 0.6, Math.round(this.attackPower * k.power), true, k.name, true);
         break;
       }
       case 'nova': {
         const ts = this.targets(2.6);
         if (!ts.length) return this.deny('No hay objetivos cerca.');
+        struck = ts.map(t => ({ x: t.x, y: t.y }));
         for (const t of ts) this.damage(t, Math.round(this.attackPower * k.power), false, unit(t.x - p.x, t.y - p.y));
         break;
       }
@@ -271,6 +289,7 @@ export class Game {
     }
     p.cpu -= k.cost; p.skillCd = 0.5;
     this.log(`Ejecutas ${k.name}.`);
+    this.show('skill', p, { id: k.kind, text: k.name, targets: struck, angle });
     this.events.push('skill');
     return true;
   }
@@ -295,6 +314,7 @@ export class Game {
       this.cleanse(d.power);
       for (const t of this.targets(d.power)) this.damage(t, 6, true);
     }
+    this.show('item', p, { id: d.kind, value: d.power });
     p.inventory.splice(slot, 1);
     this.log(`Usas ${d.name}.`);
     this.events.push('use');
@@ -311,6 +331,7 @@ export class Game {
     const dmg = Math.max(1, raw - (ignoreDefense ? 0 : this.defense));
     this.s.player.hp -= dmg;
     this.events.push('hurt');
+    this.show('hurt', this.s.player, { value: dmg });
     this.log(`${source} te hace ${dmg} de daño.`);
     if (this.s.player.hp <= 0) {
       this.s.player.hp = 0; this.s.status = 'dead'; this.s.cause = source; this.events.push('death');
@@ -331,7 +352,8 @@ export class Game {
     const s = this.s, keep: Projectile[] = [];
     for (const b of s.projectiles) {
       b.ttl -= DT; b.x += b.vx * DT; b.y += b.vy * DT;
-      if (b.ttl <= 0 || !this.isFloor(b.x, b.y)) continue;
+      if (!this.isFloor(b.x, b.y)) { this.show('wall', { x: b.x - b.vx * DT, y: b.y - b.vy * DT }, { id: b.friendly ? 'friendly' : 'enemy' }); continue; }
+      if (b.ttl <= 0) continue;
       if (b.friendly) {
         const e = s.enemies.find(o => !b.hits.includes(o.uid) && dist(o, b) < this.radius(o) + 0.15);
         if (e) {
@@ -355,7 +377,7 @@ export class Game {
     if (!e.awake) {
       // El emboscador se hace pasar por un objeto hasta que te acercas.
       const wakes = d.behaviour === 'ambush' ? dist(e, p) <= 2 && lineOfSight(s, e, p) : dist(e, p) <= 6.5 && canSee(s, e);
-      if (wakes) { e.awake = true; e.stun = 0.3; }
+      if (wakes) { e.awake = true; e.stun = 0.3; this.show('wake', e); }
       return;
     }
     if (e.stun > 0) {
@@ -380,6 +402,7 @@ export class Game {
         if (s.enemies.length < 18) { this.spawn(this.theme.minionId, e); this.log(`${d.name} lanza un proceso hijo.`); }
         s.hazard[this.idx(e)] = 1;
         this.events.push('shoot');
+        this.show('nova', e);
       }
     }
 
@@ -393,7 +416,7 @@ export class Game {
 
     let dir: Pos | null = null;
     if (d.behaviour === 'shooter' && sight && range <= 6) {
-      if (!e.cooldown) { e.cooldown = 1.8; this.shoot(e, toPlayer, 6, 1.4, this.enemyPower(d.atk), false, d.name); this.events.push('shoot'); }
+      if (!e.cooldown) { e.cooldown = 1.8; this.shoot(e, toPlayer, 6, 1.4, this.enemyPower(d.atk), false, d.name); this.events.push('shoot'); this.show('enemyshot', e, { angle: Math.atan2(toPlayer.y, toPlayer.x) }); }
       if (range < 3) dir = { x: -toPlayer.x, y: -toPlayer.y };
     } else {
       dir = this.pathTo(e, r);

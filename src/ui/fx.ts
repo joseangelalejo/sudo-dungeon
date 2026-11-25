@@ -1,0 +1,221 @@
+/** Animaciones de combate: armas, ondas, partículas, textos y sacudidas. Solo visual. */
+import { MELEE_REACH, type Fx, type Game } from '../engine/game';
+import { disc, line, ring, sprite } from './art';
+import { ART } from './scenery';
+
+type G = CanvasRenderingContext2D;
+/** Un efecto se dibuja según su progreso t (0..1). Coordenadas en píxeles de arte del mundo. */
+interface Anim { age: number; life: number; follow?: boolean; draw: (g: G, t: number, ox: number, oy: number) => void }
+interface Particle { x: number; y: number; vx: number; vy: number; age: number; life: number; color: string; size: number; gravity: number }
+export interface Label { x: number; y: number; text: string; color: string; age: number; life: number; size: number }
+
+const BLOOD: Record<string, string[]> = {
+  bug: ['#e4533f', '#8f2a24'], worm: ['#9ad94f', '#4e8f2e'], trojan: ['#8a5230', '#fbd34a'], spyware: ['#fff3da', '#86f3e6'], miner: ['#fbd34a', '#a9a294'], ransomware: ['#e4533f', '#f2599f', '#fbd34a'],
+};
+let anims: Anim[] = [], particles: Particle[] = [];
+export let labels: Label[] = [];
+let shake = 0, redness = 0;
+/** Dirección y momento del último ataque, para animar el cuerpo y el arma. */
+export const attack = { angle: 0, age: 9, side: 1 };
+export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export function clear() { anims = []; particles = []; labels = []; shake = 0; redness = 0; attack.age = 9; }
+export const offset = (now: number) => (shake > 0.05 && !reducedMotion() ? { x: Math.round(Math.sin(now / 17) * shake), y: Math.round(Math.cos(now / 13) * shake) } : { x: 0, y: 0 });
+export const damageTint = () => redness;
+
+const add = (life: number, draw: Anim['draw'], follow = false) => anims.push({ age: 0, life, draw, follow });
+function burst(x: number, y: number, n: number, colors: string[], speed: number, life = 0.45, gravity = 90, angle?: number, spread = Math.PI * 2) {
+  for (let i = 0; i < n; i++) {
+    const a = angle === undefined ? Math.random() * Math.PI * 2 : angle + (Math.random() - 0.5) * spread;
+    const v = speed * (0.4 + Math.random() * 0.6);
+    particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - gravity * 0.15, age: 0, life: life * (0.6 + Math.random() * 0.6), color: colors[i % colors.length], size: Math.random() < 0.35 ? 2 : 1, gravity });
+  }
+  if (particles.length > 500) particles.splice(0, particles.length - 500);
+}
+const label = (x: number, y: number, text: string, color: string, size = 1, life = 0.8) => labels.push({ x, y, text, color, size, life, age: 0 });
+const ease = (t: number) => 1 - (1 - t) ** 3;
+
+export function push(game: Game, list: Fx[]) {
+  const cls = game.s.player.cls;
+  for (const f of list) {
+    const x = f.x * ART, y = f.y * ART - 5, a = f.angle ?? 0;
+    switch (f.kind) {
+      case 'slash': {
+        attack.angle = a; attack.age = 0; attack.side = -attack.side;
+        const dir = attack.side, reach = MELEE_REACH * ART + 3;
+        const edge = cls === 'devops' ? ['#fff3da', '#fbd34a', '#f7922d'] : ['#fff3da', '#86f3e6', '#4796a0'];
+        add(0.26, (g, t, ox, oy) => {
+          // Media luna que barre el arco, gruesa delante y deshilachada detrás
+          const head = ease(Math.min(1, t * 1.7)) * 2.7, tail = Math.max(0, ease(Math.max(0, t * 1.5 - 0.5)) * 2.7);
+          for (let k = 0; k < 3; k++) {
+            const from = a + dir * (-1.35 + tail + k * 0.18), to = a + dir * (-1.35 + head);
+            if ((to - from) * dir > 0) ring(g, ox, oy, reach - k * 4, edge[k], 3 - k, from, to);
+          }
+        }, true);
+        burst(x + Math.cos(a) * 16, y + Math.sin(a) * 16, 5, edge, 60, 0.2, 0, a, 1.8);
+        break;
+      }
+      case 'muzzle':
+        attack.angle = a; attack.age = 0;
+        add(0.12, (g, t, ox, oy) => {
+          const mx = ox + Math.cos(a) * 13, my = oy + Math.sin(a) * 13;
+          disc(g, mx, my, 5 * (1 - t) + 1, '#9ad94f'); disc(g, mx, my, 3 * (1 - t), '#fff3da');
+          for (const s of [-0.7, 0, 0.7]) line(g, mx, my, mx + Math.cos(a + s) * 9, my + Math.sin(a + s) * 9, '#e9ffb0');
+        }, true);
+        break;
+      case 'damage':
+        label(x + (Math.random() - 0.5) * 8, y - 8, String(f.value), '#fff3da', 1.1, 0.6);
+        break;
+      case 'impact':
+        burst(x, y, 7, BLOOD[f.id!] ?? ['#fff3da'], 80, 0.35, 120, f.angle, 2.2);
+        add(0.14, g => { for (let i = 0; i < 4; i++) { const b = i * 1.571 + 0.78; line(g, x + Math.cos(b) * 3, y + Math.sin(b) * 3, x + Math.cos(b) * 8, y + Math.sin(b) * 8, '#fff3da'); } });
+        break;
+      case 'die':
+        burst(x, y, f.id === 'ransomware' ? 120 : 24, BLOOD[f.id!] ?? ['#fff3da'], f.id === 'ransomware' ? 170 : 100, 0.7, 160);
+        add(0.35, (g, t) => ring(g, x, y, 3 + ease(t) * 15, t < 0.5 ? '#fff3da' : '#c9a98a', t < 0.6 ? 2 : 1));
+        if (f.id === 'ransomware') shake = 7;
+        break;
+      case 'hurt':
+        label(x, y - 10, `-${f.value}`, '#ff7a5c', 1.2);
+        burst(x, y, 8, ['#e4533f', '#fff3da'], 70, 0.3);
+        shake = Math.max(shake, 2.5); redness = 0.45;
+        break;
+      case 'wake': label(x, y - 14, '!', '#fbd34a', 1.7, 0.55); break;
+      case 'enemyshot':
+        add(0.25, (g, t) => ring(g, x, y, 11 * (1 - t) + 2, '#f2599f'));
+        break;
+      case 'nova':
+        add(0.5, (g, t) => { ring(g, x, y, ease(t) * 46, '#f2599f', t < 0.5 ? 3 : 1); });
+        shake = Math.max(shake, 3);
+        break;
+      case 'wall': burst(x, y + 5, 5, f.id === 'enemy' ? ['#f2599f', '#fff3da'] : ['#9ad94f', '#fff3da'], 45, 0.25, 60); break;
+      case 'text': label(x, y - 12, f.text!, '#fbd34a', 0.85, 1); break;
+      case 'levelup':
+        label(x, y - 20, '¡Subes de nivel!', '#fbd34a', 1.2, 1.4);
+        add(0.8, (g, t, ox, oy) => { for (let i = 0; i < 7; i++) { const px = ox - 12 + i * 4, h = 18 * Math.sin(Math.min(1, t * 1.4 + i * 0.07) * Math.PI); line(g, px, oy + 10 - t * 12, px, oy + 10 - t * 12 - h, i % 2 ? '#fbd34a' : '#fff3da'); } }, true);
+        break;
+      case 'item': item(f, x, y); break;
+      case 'skill': skill(game, f, x, y); break;
+    }
+  }
+}
+
+function item(f: Fx, x: number, y: number) {
+  if (f.id === 'heal') { label(x, y - 12, `+${f.value}`, '#a8ec5a', 1.2); crosses(['#a8ec5a', '#fff3da']); }
+  else if (f.id === 'energy') {
+    label(x, y - 12, `+${f.value} CPU`, '#86f3e6', 1.1);
+    add(0.7, (g, t, ox, oy) => { for (let i = 0; i < 4; i++) { const h = ((t * 2 + i / 4) % 1) * 22, px = ox - 9 + i * 6; line(g, px, oy - h, px + 3, oy - h - 4, '#86f3e6'); line(g, px + 3, oy - h - 4, px, oy - h - 7, '#fff3da'); } }, true);
+  } else {
+    const r = (f.value ?? 4) * ART;
+    add(0.6, (g, t) => { ring(g, x, y + 5, ease(t) * r, '#86f3e6', t < 0.6 ? 3 : 1); ring(g, x, y + 5, ease(t) * r * 0.75, '#fff3da'); });
+    burst(x, y, 30, ['#86f3e6', '#fff3da'], 120, 0.6, 0);
+  }
+}
+const crosses = (colors: string[]) => add(0.8, (g, t, ox, oy) => {
+  for (let i = 0; i < 6; i++) {
+    const k = (t * 1.5 + i * 0.17) % 1, px = ox + Math.sin(i * 2.4) * 11, py = oy + 7 - k * 26;
+    line(g, px - 2, py, px + 2, py, colors[i % 2]); line(g, px, py - 2, px, py + 2, colors[i % 2]);
+  }
+}, true);
+
+function skill(game: Game, f: Fx, x: number, y: number) {
+  label(x, y - 22, f.id === 'strike' ? 'kill -9' : f.text!, f.id === 'strike' || f.id === 'nova' ? '#ff9a5c' : '#86f3e6', 1.35, 1);
+  switch (f.id) {
+    case 'strike': // dos tajos enormes en cruz sobre el objetivo
+      for (const t0 of f.targets ?? []) {
+        const tx = t0.x * ART, ty = t0.y * ART - 5;
+        add(0.45, (g, t) => {
+          for (const [i, s] of [1, -1].entries()) {
+            const k = Math.max(0, Math.min(1, t * 3.2 - i * 0.6));
+            if (!k || t > 0.8) continue;
+            line(g, tx - 14 * s, ty - 14, tx - 14 * s + 28 * s * k, ty - 14 + 28 * k, '#8f2a24', 5);
+            line(g, tx - 14 * s, ty - 14, tx - 14 * s + 28 * s * k, ty - 14 + 28 * k, i ? '#ff7a5c' : '#fff3da', 2);
+          }
+        });
+        burst(tx, ty, 26, ['#ff7a5c', '#fff3da', '#8f2a24'], 140, 0.5);
+      }
+      attack.age = 0;
+      shake = 5;
+      break;
+    case 'pierce':
+      attack.angle = f.angle ?? 0; attack.age = 0; shake = 3;
+      add(0.3, (g, t, ox, oy) => {
+        for (const s of [-0.35, 0, 0.35]) line(g, ox, oy, ox + Math.cos(attack.angle + s) * 30 * ease(t), oy + Math.sin(attack.angle + s) * 30 * ease(t), '#fbd34a', t < 0.5 ? 2 : 1);
+        ring(g, ox, oy, 5 + t * 10, '#fff3da');
+      }, true);
+      break;
+    case 'nova': { // docker prune: onda expansiva que lanza contenedores
+      const r = 2.6 * ART;
+      add(0.55, (g, t) => {
+        ring(g, x, y + 5, ease(t) * r, '#f7922d', t < 0.55 ? 4 : 2); ring(g, x, y + 5, ease(t) * r * 0.8, '#fbd34a', 2);
+        for (let i = 0; i < 8; i++) {
+          const b = (i / 8) * Math.PI * 2 + 0.3, d = ease(t) * r * 0.95, bx = Math.round(x + Math.cos(b) * d), by = Math.round(y + Math.sin(b) * d - Math.sin(t * Math.PI) * 10);
+          if (t > 0.85) continue;
+          g.fillStyle = '#160d10'; g.fillRect(bx - 4, by - 3, 9, 7); g.fillStyle = i % 2 ? '#4796a0' : '#f7922d'; g.fillRect(bx - 3, by - 2, 7, 5);
+          g.fillStyle = '#fff3da'; for (let k = -2; k < 4; k += 2) g.fillRect(bx + k, by - 1, 1, 3);
+        }
+      });
+      burst(x, y + 5, 40, ['#c9a98a', '#f7922d', '#fbd34a'], 150, 0.5, 40);
+      shake = 5;
+      break;
+    }
+    case 'shield': // el muro se levanta ladrillo a ladrillo; luego lo pinta el renderizador
+      add(0.45, (g, t, ox, oy) => { ring(g, ox, oy, 28 - ease(t) * 15, '#f7922d', 3); ring(g, ox, oy, 6 + ease(t) * 26, '#fbd34a'); }, true);
+      burst(x, y, 18, ['#f7922d', '#fbd34a'], 70, 0.5, -60);
+      break;
+    case 'reveal': // nmap: barrido de radar
+      add(1.1, (g, t) => {
+        const r = 8 + ease(t) * 130, a0 = t * 11;
+        ring(g, x, y, r, '#a8ec5a', t < 0.7 ? 2 : 1); ring(g, x, y, r * 0.6, '#4e8f2e');
+        for (let k = 0; k < 10; k++) line(g, x, y, x + Math.cos(a0 - k * 0.09) * r, y + Math.sin(a0 - k * 0.09) * r, `rgba(168,236,90,${(1 - k / 10) * (1 - t)})`);
+        for (const e of game.s.enemies) if (Math.hypot(e.x * ART - x, e.y * ART - y) < r && t < 0.9) ring(g, e.x * ART, e.y * ART - 5, 9, '#ff7a5c');
+      });
+      break;
+    case 'heal': // rollback: las flechas giran hacia atrás
+      add(0.9, (g, t, ox, oy) => {
+        for (let k = 0; k < 3; k++) {
+          const a0 = -t * 9 + k * 2.1, r = 24 - t * 12;
+          ring(g, ox, oy, r, '#86f3e6', 2, a0, a0 + 1.3);
+          const hx = ox + Math.cos(a0) * r, hy = oy + Math.sin(a0) * r;
+          for (const s of [0.7, 2.4]) line(g, hx, hy, hx + Math.cos(a0 + s) * 5, hy + Math.sin(a0 + s) * 5, '#fff3da');
+        }
+      }, true);
+      crosses(['#86f3e6', '#a8ec5a']);
+      break;
+  }
+}
+
+export function update(dt: number) {
+  attack.age += dt;
+  shake *= Math.pow(0.0015, dt); redness = Math.max(0, redness - dt * 1.6);
+  anims = anims.filter(a => (a.age += dt) < a.life);
+  labels = labels.filter(a => (a.age += dt) < a.life);
+  particles = particles.filter(p => {
+    p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.gravity * dt; p.vx *= Math.pow(0.1, dt);
+    return p.age < p.life;
+  });
+}
+/** px/py: posición en pantalla del jugador; cx/cy: cámara. */
+export function render(g: G, cx: number, cy: number, px: number, py: number) {
+  for (const a of anims) {
+    g.save();
+    if (a.follow) a.draw(g, a.age / a.life, px, py);
+    else { g.translate(-cx, -cy); a.draw(g, a.age / a.life, 0, 0); }
+    g.restore();
+  }
+  for (const p of particles) { g.fillStyle = p.color; g.fillRect(Math.round(p.x - cx), Math.round(p.y - cy), p.size, p.size); }
+}
+
+/** El arma en la mano: en reposo cuelga a un lado y al atacar barre el arco. */
+export function weapon(g: G, cls: string, x: number, y: number, facing: number) {
+  const img = sprite(`held_${cls}`), ranged = cls === 'pentester', swinging = attack.age < 0.26;
+  let angle = facing < 0 ? Math.PI - 0.7 : 0.7, reach = 4;
+  if (swinging && !ranged) { angle = attack.angle + attack.side * (-1.5 + ease(Math.min(1, attack.age / 0.15)) * 2.9); reach = 9; }
+  else if (ranged && attack.age < 0.5) { angle = attack.angle; reach = 6 - (attack.age < 0.1 ? 3 : 0); }
+  g.save();
+  g.translate(Math.round(x + Math.cos(angle) * reach), Math.round(y + Math.sin(angle) * reach * 0.8 + 1));
+  g.rotate(angle);
+  if (Math.cos(angle) < 0) g.scale(1, -1);
+  g.drawImage(img, -2, -img.height / 2);
+  g.restore();
+}

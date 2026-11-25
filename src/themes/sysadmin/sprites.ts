@@ -1,21 +1,75 @@
-/** Pixel art original 12x12. Cada letra es un color de la paleta; "." es transparente. */
+/**
+ * Pixel art original. Cada letra es un color de la paleta; "." es transparente.
+ * El contorno oscuro se añade al dibujar. Las figuras simétricas se escriben por la mitad.
+ */
 export const palette: Record<string, string> = {
-  k: '#0b0f14', w: '#e8f0f2', g: '#39d98a', G: '#1f8a58', r: '#ff4d5e', R: '#9e2433', y: '#ffd166',
-  o: '#f08a3c', b: '#4ea8ff', B: '#2456a6', p: '#b07cff', P: '#5e3a99', s: '#f2c29a', n: '#8a5a36', a: '#9aa8b4', A: '#566370',
+  k: '#1c1114', w: '#fff3da', a: '#b5ab98', A: '#655d55', s: '#edb48b', S: '#b97656', n: '#8a5230', N: '#54301f',
+  b: '#4796a0', B: '#25545f', r: '#e4533f', R: '#8f2a24', o: '#f7922d', O: '#a9561b', y: '#fbd34a', Y: '#b88c1c',
+  g: '#9ad94f', G: '#4e8f2e', p: '#8c6aa8', P: '#4b3563', m: '#f2599f', M: '#9c2866', c: '#86f3e6', C: '#2f9e9a',
 };
-export const sprites: Record<string, string[]> = {
-  sysadmin: ['....nnnn....','...nnnnnn...','...nssssn...','...skssks...','...ssssss...','....snns....','..BBBbbBBB..','.sBBbbbbBBs.','.sBBBBBBBBs.','...BBBBBB...','...AA..AA...','...kk..kk...'],
-  pentester: ['....kkkk....','...kkkkkk...','..kkAAAAkk..','..kAgAAgAk..','..kAAAAAAk..','...kkkkkk...','..kkkggkkk..','.skkkkkkkks.','.skkkkkkkks.','...kkkkkk...','...AA..AA...','...ww..ww...'],
-  devops: ['....yyyy....','...yyyyyy...','..yyyyyyyy..','...skssks...','...ssssss...','....ssss....','..PPpppPPP..','.sPPpwwpPPs.','.sPPPPPPPPs.','...PPPPPP...','...BB..BB...','...kk..kk...'],
-  bug: ['..k......k..','...k....k...','....rrrr....','...rwrrwr...','.k.rkrrkr.k.','..krrrrrrk..','...rRrrRr...','.kkrrRRrrkk.','...rrRRrr...','..krrrrrrk..','.k..rrrr..k.','............'],
-  worm: ['............','............','......ggg...','.....gwgwg..','.....gkgkg..','.....ggggg..','......GGG...','..ggg.ggg...','.gGGGgGGg...','.ggg.ggg....','............','............'],
-  trojan: ['.......nn...','......nnnn..','.....nnknn..','....nnnnnn..','...nnn.nnn..','.......nnn..','..nnnnnnnn..','.nnnnnnnnn..','.noonnnoon..','.nn.....nn..','.yy.....yy..','yyyyyyyyyyyy'],
-  spyware: ['............','............','....pppp....','..ppwwwwpp..','.pwwwbbwwwp.','pwwwbkkbwwwp','pwwwbkkbwwwp','.pwwwbbwwwp.','..ppwwwwpp..','....pppp....','...P.PP.P...','..P..PP..P..'],
-  miner: ['............','....yyyy....','..yyooooyy..','..yoyyyyoy..','.yoyykkyyoy.','.yoykyyyyoy.','.yoykyyyyoy.','.yoyykkyyoy.','..yoyyyyoy..','..yyooooyy..','..k.yyyy.k..','.kk......kk.'],
-  ransomware: ['...RRRRRR...','..RR....RR..','..R......R..','.rrrrrrrrrr.','rryyrrrryyrr','rrykrrrrkyrr','rrrrrrrrrrrr','rrrrkkkkrrrr','rrkwkwkwkwrr','rrkkkkkkkkrr','rrrrrrrrrrrr','.RRRRRRRRRR.'],
-  backup: ['............','..bbbbbbbb..','.bwwwwwwwwb.','.bbbbbbbbbb.','.BBBBBBBBgB.','.bbbbbbbbbb.','.BBBBBBBBgB.','.bbbbbbbbbb.','.BBBBBBBBgB.','..bbbbbbbb..','............','............'],
-  coffee: ['............','....a..a....','...a..a.....','....a..a....','............','..wwwwwww...','..wnnnnnwww.','..wwwwwww.w.','..wwwwwwwww.','...wwwww....','.aaaaaaaaa..','............'],
-  antivirus: ['............','..gggggggg..','..gGGGGGGg..','..gGGGGwGg..','..gGGGwwGg..','..gwGwwGGg..','..gwwwGGGg..','...gwGGGg...','....gGGg....','.....gg.....','............','............'],
-  armor: ['............','..aa....aa..','.aaaa..aaaa.','.aAaaaaaaAa.','.aAaawwaaAa.','..AaawwaaA..','..aaaaaaaa..','..aAaaaaAa..','..aaAAAAaa..','...aaaaaa...','............','............'],
-  weapon: ['..........w.','.........ww.','........wa..','.......wa...','......wa....','.....wa.....','..y.wa......','..yya.......','...yy.......','..n.yy......','.nn.........','.n..........'],
+const row = (r: string) => r.padEnd(16, '.');
+const full = (rows: string[]) => rows.map(row);
+const mirror = (half: string[]) => half.map(r => r + [...r].reverse().join(''));
+
+/** Fotogramas de una persona: quieto y dos pasos. */
+function walker(top: string[], leg: string, boot: string): string[][] {
+  const t = mirror(top);
+  const stand = mirror([`....${leg}${leg}..`, `....${leg}${leg}..`, `...${boot}${boot}${boot}..`]);
+  const left = full([`....${leg}${leg}....${leg}${leg}`, `...${boot}${boot}${boot}....${leg}${leg}`, `..........${boot}${boot}${boot}`]);
+  const right = left.map(r => [...r].reverse().join(''));
+  return [[...t, ...stand], [...t, ...left], [...t, ...right]];
+}
+
+export const sprites: Record<string, string[][]> = {
+  // Barba, gafas, cascos y sudadera.
+  sysadmin: walker(['........', '.....nnn', '....nnnn', '...Annss', '..AAkkkk', '..AAkwks', '...AsNNN', '....nnnn', '..BBbnnn', '.BBbbbnw', '.sBbbbbw', '.sBbbbyy', '...BBBBB'], 'A', 'N'),
+  // Capucha, ojos encendidos y bufanda.
+  pentester: walker(['......pp', '....pppp', '...ppPPP', '...pPkkk', '..ppkkkk', '..ppkcck', '..pPkkkk', '...pPkkk', '..PPmmmm', '.pPPPmmm', '.pPpPPPm', '.sPpPPPP', '..ppPPPk'], 'A', 'k'),
+  // Casco de obra, chaleco reflectante y cinturón de herramientas.
+  devops: walker(['........', '.....yyy', '....yyyw', '...yyyyw', '..YYYYYY', '...nssss', '...sskws', '...Sssss', '....SSkk', '..bboobb', '.bboowob', '.sboyyyy', '...nnNny'], 'B', 'N'),
+
+  bug: [
+    mirror(['........', '..k.....', '...k....', '....k...', '.....kkk', '.k..rrrr', '..krrwkr', '...rrrrk', 'kkkrmmrk', '...rrrrk', '..krrRrk', '.k.RrrRk', 'k...RRRk', '.....RRR', '........', '........']),
+    mirror(['........', '.k......', '..k.....', '....k...', '.....kkk', '....rrrr', 'kkkrrwkr', '...rrrrk', '..krmmrk', '.k.rrrrk', 'k..rrRrk', '..kRrrRk', '.k..RRRk', '.....RRR', '........', '........']),
+  ],
+  worm: [
+    full(['', '', '', '', '', '..........gggg', '.........gggggg', '.........gwkgwk', '.........ggggggg', '..........Gwrrw', '...gg..gg..gggg', '..gggg.gggggg', '.ggGgggGgGgg', '.GggGGggGGG', '..GG..GG']),
+    full(['', '', '', '', '', '', '..........gggg', '.....gg..gggggg', '....gggg.gwkgwk', '...ggGgg.ggggggg', '...gG..ggGwrrw', '..gg....gggggg', '.ggG....GGGG', '.GGG']),
+  ],
+  // El caballo de madera, con ruedas y algo dentro que mira.
+  trojan: [
+    full(['', '.........n..n', '.........nnnn', '........Nnnnnnn', '........Nnnrknnn', '........Nnnnnnnn', '.......Nnnn..NNn', '..N....Nnnn', '..NNnnnnnnnn', '..NnnNnnnnNn', '..nnnNkkkNnn', '..nnnNrkrNnn', '..NNNNNNNNNN', '.yyyyyyyyyyyyyy', '..AkA.....AkA', '..AAA.....AAA']),
+    full(['', '', '.........n..n', '.........nnnn', '........Nnnnnnn', '........Nnnrknnn', '.......Nnnnnnnnn', '.N.....Nnnn..NNn', '..NNnnnnnnnn', '..NnnNnnnnNn', '..nnnNkkkNnn', '..nnnNkrkNnn', '..NNNNNNNNNN', '.yyyyyyyyyyyyyy', '..kAk.....kAk', '..AAA.....AAA']),
+  ],
+  // Un ojo que flota.
+  spyware: [
+    mirror(['........', '........', '.....ppp', '...ppwww', '..pwwwww', '.pwwwwcc', '.pwwwcCk', '.pwwwcCk', '..pwwwcc', '..Pppwww', '....PPpp', '....P..P', '...P...P', '...P..P.', '........', '........']),
+    mirror(['........', '.....ppp', '...ppwww', '..pwwwww', '.pwwwwww', '.pwwwwcc', '.pwwwcCk', '..pwwcCk', '..Pppwcc', '....PPpp', '....P..P', '....P..P', '....P..P', '...P...P', '........', '........']),
+  ],
+  // Una gráfica minando: dos ventiladores y patas.
+  miner: [
+    mirror(['........', '........', '...y....', '..yy.yyy', '.AAAAAAA', '.AakkkaA', '.Akk.kkA', '.AkkyykA', '.AkkyykA', '.AakkkaA', '.AAAAAAA', '.GGGGGGG', '..y.y.yy', '..Y....Y', '.YY...YY', '........']).map(r => r.replace(/\.kk\.kk/g, '.kkakkk')),
+    mirror(['........', '........', '..y.....', '..yy.yyy', '.AAAAAAA', '.AakkkaA', '.AkkakkA', '.AkayyaA', '.AkkyykA', '.AakakaA', '.AAAAAAA', '.GGGGGGG', '..y.y.yy', '...Y..Y.', '..YY..YY', '........']),
+  ],
+  // El jefe: un candado con hambre. Mide 24 x 22.
+  ransomware: [0, 1].map(f => mirror([
+    '........yyyy', '......yyYYYY', '.....yYY....', '.....yY.....', '.....yY.....', '....ryYrrrrr', '..rrrrrrrrrr', '.rrrrrrrrrrr', '.rrkkkkrrrrr', '.rrrykkkrrrr', '.rrryykkrrrr', 'rrrrrrrrrrrr',
+    ...(f ? ['rrRkkkkkkkkk', 'rrRkwkkwkkww', 'rrRkkkkkkkkk', 'rrRkkkkkmmmm', 'rrRkkwkkwmmm', 'rrRRkkkkkkkk'] : ['rrrrrrrrrrrr', 'rrRkkkkkkkkk', 'rrRkwkkwkkww', 'rrRkkwkkwmmm', 'rrRRkkkkkkkk', 'rrrrrRRRRRRR']),
+    '.RRRRRRRRRRR', '.RRyRRRRRRRR', '..RRRRRRRRRR', '...kk...kk..',
+  ])),
+
+  // Objetos
+  backup: [full(['', '', '..bbbbbbbbbbb', '..bbaaaaaakbbb', '..bbaaaakaabbb', '..bbaaaakaabbb', '..bbaaaaaaabbb', '..bbbbbbbbbbbb', '..bwwwwwwwwwwb', '..bwrrrrrrrrwb', '..bwwwwwwwwwwb', '..bwaaaaaaaawb', '..bwwwwwwwwwwb', '..BBBBBBBBBBBB'])],
+  coffee: [
+    full(['', '.....a...a', '......a...a', '.....a...a', '', '...wwwwwwwww', '...wNNNNNNNwww', '...wwwwwwwww.w', '...wwwrrrwww.w', '...wwrrrrrwwww', '...wwwrrrwww', '...awwwwwwwa', '....aaaaaaa']),
+    full(['', '......a...a', '.....a...a', '......a...a', '', '...wwwwwwwww', '...wNNNNNNNwww', '...wwwwwwwww.w', '...wwwrrrwww.w', '...wwrrrrrwwww', '...wwwrrrwww', '...awwwwwwwa', '....aaaaaaa']),
+  ],
+  antivirus: [mirror(['........', '..cccccc', '..cCCCCC', '..cCCCww', '..cCCCww', '..cCwwww', '..cCwwww', '..cCCCww', '...cCCww', '...cCCCC', '....cCCC', '.....cCC', '......cc', '........', '........', '........'])],
+  armor: [mirror(['........', '........', '..aaa...', '.aaaaa..', '.aAaaaaa', '.AAaaawa', '..Aaaawa', '..Aaoooo', '..Aaaawa', '..AaAAaa', '..AAaaaa', '...AAAAA', '........', '........', '........', '........'])],
+  weapon: [full(['', '..........aaa', '.........aa..a', '.........a...a', '.........aa.aa', '........aaaaa', '.......aaa', '......aaa', '.....aaa', '....oOo', '...oOo', '..oOo', '.oOo', '.OO'])],
+
+  // Lo que cada clase lleva en la mano, apuntando a la derecha.
+  held_sysadmin: [['..aaaaaaaaaa', 'NNawawawawaa', 'NNaaaaaaaaaa', '..awawwwwawa', '..aaaaaaaaaa', '..AAAAAAAAAA']],
+  held_devops: [['.........aaa.', '........aaA..', '.oOoOaaaaa...', '.oOoOaaaaa...', '........aaA..', '.........aaa.']],
+  held_pentester: [['........c', '.......a.', '..AAAAAaa', '.AAcAAAkk', '..NAAA...', '..NN.....']],
 };
