@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:itch": "tsc --noEmit && vite build --base=./ && cd dist && zip -qr ../sudo-dungeon-web.zip .",
+    "build:itch": "tsc --noEmit && vite build --base=./ && rm -f sudo-dungeon-web.zip && cd dist && zip -qr ../sudo-dungeon-web.zip .",
     "preview": "vite preview",
     "test": "vitest run",
     "local": "npm run build && tsx tests/dev-api.ts",

@@ -53,7 +53,8 @@ describe('partida en tiempo real', () => {
   it('hay invulnerabilidad tras un golpe', () => {
     const g = Game.create(sysadmin, 'sysadmin', 11), p = g.s.player;
     g.s.enemies = []; p.invuln = 0; g.spawn('trojan', { x: p.x + 0.3, y: p.y }); g.spawn('trojan', { x: p.x - 0.3, y: p.y });
-    for (const e of g.s.enemies) e.awake = true;
+    // Los dos terminan de preparar el mordisco en el mismo instante.
+    for (const e of g.s.enemies) Object.assign(e, { awake: true, def: 'bug', act: { kind: 'melee', phase: 'wind', age: 5, dx: Math.sign(p.x - e.x), dy: 0 } });
     run(g, 1);
     const hp = p.hp; expect(hp).toBeLessThan(p.maxHp); run(g, 30); expect(p.hp).toBe(hp);
   });

@@ -1,9 +1,8 @@
 /** El sótano: hormigón, cables por el suelo y armarios de servidores con volumen. */
-import { WALL } from '../engine/map';
-import type { GameState } from '../engine/types';
-import { disc, line, makeCanvas, noise } from './art';
+import { WALL } from '../../engine/map';
+import type { GameState } from '../../engine/types';
+import { ART, disc, line, makeCanvas, noise } from '../../ui/pixel';
 
-export const ART = 16;
 const cache = new WeakMap<number[], HTMLCanvasElement>();
 const FLOORS = ['#5b4a3d', '#57463a', '#5f4d3f', '#544438'];
 

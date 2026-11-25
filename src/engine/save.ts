@@ -1,0 +1,76 @@
+/**
+ * Formato de guardado. Separa lo permanente (estadísticas y `profile`) del intento en curso (`run`).
+ *
+ * Solo se añaden campos: `meta` y `run` siguen donde estaban, así una versión antigua del juego (por
+ * ejemplo un ZIP viejo en itch.io) puede leer el guardado, y al reescribirlo conserva lo que no entiende.
+ */
+import type { ClassId, GameState, Theme } from './types';
+
+export const SAVE_VERSION = 2;
+export const RUN_VERSION = 2;
+
+export interface Meta { runs: number; wins: number; kills: number; bestFloor: number }
+/** Progreso permanente: sobrevive a la muerte y al empezar otro intento. */
+export interface Profile {
+  /** Arma elegida para cada clase. */
+  loadout: Record<ClassId, string>;
+}
+export interface SaveData { version: number; updatedAt: number; meta: Meta; profile: Profile; run: GameState | null }
+
+export const emptySave = (): SaveData => ({
+  version: SAVE_VERSION, updatedAt: 0, meta: { runs: 0, wins: 0, kills: 0, bestFloor: 0 }, profile: { loadout: {} }, run: null,
+});
+
+export interface Loaded {
+  save: SaveData;
+  /** Lo escribió una versión más nueva del juego: no se debe sobrescribir. */
+  newer: boolean;
+  /** Se ha convertido desde un formato anterior (conviene guardar una copia del original). */
+  converted: boolean;
+  /** Había un intento que no se puede continuar. */
+  dropped: boolean;
+}
+
+const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
+const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+/** ¿Se puede continuar este intento con el contenido de esta ambientación? */
+export function validRun(run: unknown, theme: Theme): run is GameState {
+  if (!isObject(run) || run.version !== RUN_VERSION || run.status !== 'playing' || !isObject(run.player)) return false;
+  const size = run.w * run.h;
+  if (![run.tiles, run.seen, run.hazard].every(a => Array.isArray(a) && a.length === size && size > 0)) return false;
+  if (![run.enemies, run.items, run.projectiles, run.log, run.player.inventory].every(Array.isArray)) return false;
+  if (![run.floor, run.rng, run.player.x, run.player.y, run.player.hp].every(Number.isFinite)) return false;
+  const item = (id: unknown) => theme.items.some(i => i.id === id);
+  return theme.classes.some(c => c.id === run.player.cls)
+    && run.enemies.every((e: any) => theme.enemies.some(d => d.id === e?.def))
+    && run.items.every((o: any) => item(o?.def))
+    && run.player.inventory.every(item)
+    && [run.player.armor, run.player.weapon].every(id => id === null || item(id));
+}
+
+/** Convierte cualquier guardado (de este navegador o de la nube) al formato actual. Nunca lanza. */
+export function loadSave(raw: unknown, theme: Theme): Loaded {
+  const base = emptySave(), result = { newer: false, converted: false, dropped: false };
+  if (!isObject(raw)) return { save: base, ...result };
+  if (count(raw.version) > SAVE_VERSION || count(raw.run?.version) > RUN_VERSION)
+    // Se devuelve tal cual para mostrar lo que se pueda, pero quien lo use no debe reescribirlo.
+    return { save: { ...base, ...raw, meta: { ...base.meta, ...raw.meta }, profile: { loadout: {} }, run: null } as SaveData, ...result, newer: true };
+
+  const meta = isObject(raw.meta) ? raw.meta : {};
+  const profile = isObject(raw.profile) ? raw.profile : {};
+  const run = validRun(raw.run, theme) ? raw.run : null;
+  return {
+    save: {
+      ...raw,
+      version: SAVE_VERSION,
+      updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
+      meta: { ...meta, runs: count(meta.runs), wins: count(meta.wins), kills: count(meta.kills), bestFloor: count(meta.bestFloor) },
+      profile: { ...profile, loadout: isObject(profile.loadout) ? profile.loadout as Record<string, string> : {} },
+      run,
+    },
+    newer: false,
+    converted: raw.version !== SAVE_VERSION,
+    dropped: !!raw.run && !run,
+  };
+}

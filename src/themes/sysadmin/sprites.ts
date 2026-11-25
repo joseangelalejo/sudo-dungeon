@@ -71,5 +71,11 @@ export const sprites: Record<string, string[][]> = {
   // Lo que cada clase lleva en la mano, apuntando a la derecha.
   held_sysadmin: [['..aaaaaaaaaa', 'NNawawawawaa', 'NNaaaaaaaaaa', '..awawwwwawa', '..aaaaaaaaaa', '..AAAAAAAAAA']],
   held_devops: [['.........aaa.', '........aaA..', '.oOoOaaaaa...', '.oOoOaaaaa...', '........aaA..', '.........aaa.']],
+  // Latiguillo enrollado con su conector.
+  held_rj45: [['....bbb.....', '..bb...bb...', 'NNb.....bcc.', 'NNb.....bcyy', '..bb...bbcc.', '....bbb.....']],
+  // Mazo de mango largo con cabeza de acero.
+  held_hammer: [['.........aaaa', '.........awaa', 'nnnnnnnnnaaoo', 'NNNNNNNNNaaoo', '.........aaaA', '.........AAAA']],
+  // Cuatro bocas de red en una empuñadura.
+  held_flood: [['.......mm', '.AAAAAAkk', '.AmAmAAmm', '.AAAAAAkk', '..NAA..mm', '..NN.....']],
   held_pentester: [['........c', '.......a.', '..AAAAAaa', '.AAcAAAkk', '..NAAA...', '..NN.....']],
 };

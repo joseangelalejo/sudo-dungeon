@@ -26,6 +26,22 @@ function schedule() {
     nextAt += beat; step++;
   }
 }
+let hiss: AudioBuffer | null = null;
+/** Ruido filtrado: golpes, latigazos y soplidos. */
+function noiseHit(dur: number, freq: number, vol: number, type: BiquadFilterType = 'bandpass', slideTo?: number, at = 0) {
+  if (!ctx) return;
+  if (!hiss) {
+    hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = hiss.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  const t = at || ctx.currentTime, src = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), g = ctx.createGain();
+  src.buffer = hiss; filter.type = type; filter.Q.value = 1.1;
+  filter.frequency.setValueAtTime(freq, t);
+  if (slideTo) filter.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  src.connect(filter).connect(g).connect(master); src.start(t, Math.random() * 0.5); src.stop(t + dur);
+}
 /** Los navegadores solo dejan sonar tras un gesto del usuario. */
 export function unlock() {
   if (!ctx) {
@@ -43,18 +59,47 @@ export function toggleMute() {
 export const setTense = (v: boolean) => { tense = v; };
 const arp = (notes: number[], gap: number, type: OscillatorType = 'square') =>
   ctx && notes.forEach((n, i) => tone(hz(n), gap * 1.8, type, 0.18, ctx!.currentTime + i * gap));
+/** Cada suceso tiene su propio sonido, para distinguirlos sin mirar. */
+const SOUNDS: Record<GameEvent, () => void> = {
+  shoot: () => tone(780, 0.07, 'square', 0.07, 0, 320),
+  spread: () => { noiseHit(0.1, 2600, 0.22, 'bandpass', 900); tone(520, 0.09, 'square', 0.1, 0, 180); },
+  swing: () => { noiseHit(0.1, 900, 0.16, 'bandpass', 2400); tone(320, 0.06, 'triangle', 0.07, 0, 140); },
+  whip: () => { noiseHit(0.13, 600, 0.26, 'bandpass', 5200); tone(1500, 0.05, 'square', 0.05, ctx!.currentTime + 0.08, 700); },
+  heavy: () => noiseHit(0.2, 260, 0.38, 'lowpass', 900),
+  blast: () => { noiseHit(0.26, 700, 0.42, 'lowpass', 90); tone(120, 0.24, 'sine', 0.4, 0, 38); },
+  hit: () => { noiseHit(0.05, 1800, 0.22); tone(240, 0.09, 'square', 0.15, 0, 90); },
+  kill: () => { noiseHit(0.16, 1200, 0.2, 'bandpass', 200); tone(500, 0.18, 'square', 0.14, 0, 60); },
+  hurt: () => { noiseHit(0.14, 500, 0.3, 'lowpass'); tone(160, 0.2, 'sawtooth', 0.24, 0, 50); },
+  dodge: () => noiseHit(0.17, 1400, 0.2, 'bandpass', 380),
+  evade: () => arp([88, 95], 0.045, 'sine'),
+  // Aviso de ataque enemigo: dos pitidos agudos y cortos.
+  warn: () => { const t = ctx!.currentTime; tone(1180, 0.035, 'square', 0.11, t); tone(1180, 0.035, 'square', 0.11, t + 0.065); },
+  bite: () => { noiseHit(0.07, 3200, 0.14, 'highpass'); tone(190, 0.06, 'square', 0.1, 0, 110); },
+  quake: () => { noiseHit(0.3, 300, 0.32, 'lowpass', 70); tone(80, 0.28, 'triangle', 0.3, 0, 32); },
+  lunge: () => { noiseHit(0.22, 300, 0.2, 'bandpass', 1500); tone(110, 0.2, 'sawtooth', 0.1, 0, 260); },
+  pickup: () => arp([76, 83], 0.06),
+  use: () => arp([64, 71, 76], 0.07, 'triangle'),
+  skill: () => tone(200, 0.25, 'sawtooth', 0.16, 0, 900),
+  stairs: () => arp([60, 55, 52, 48], 0.1),
+  levelup: () => arp([60, 64, 67, 72], 0.08),
+  win: () => arp([60, 64, 67, 72, 67, 72, 76, 79], 0.13),
+  death: () => { tone(300, 0.9, 'sawtooth', 0.3, 0, 30); arp([57, 56, 55, 45], 0.22); },
+  deny: () => tone(90, 0.08, 'square', 0.12),
+};
+const lastPlayed = new Map<GameEvent, number>();
 export function sfx(e: GameEvent) {
-  if (e === 'shoot') tone(780, 0.07, 'square', 0.07, 0, 320);
-  else if (e === 'swing') tone(320, 0.06, 'triangle', 0.1, 0, 140);
-  else if (e === 'hit') tone(240, 0.09, 'square', 0.2, 0, 90);
-  else if (e === 'hurt') tone(160, 0.18, 'sawtooth', 0.22, 0, 50);
-  else if (e === 'kill') tone(500, 0.16, 'square', 0.15, 0, 60);
-  else if (e === 'pickup') arp([76, 83], 0.06);
-  else if (e === 'use') arp([64, 71, 76], 0.07, 'triangle');
-  else if (e === 'skill') tone(200, 0.25, 'sawtooth', 0.16, 0, 900);
-  else if (e === 'stairs') arp([60, 55, 52, 48], 0.1);
-  else if (e === 'levelup') arp([60, 64, 67, 72], 0.08);
-  else if (e === 'win') arp([60, 64, 67, 72, 67, 72, 76, 79], 0.13);
-  else if (e === 'death') { tone(300, 0.9, 'sawtooth', 0.3, 0, 30); arp([57, 56, 55, 45], 0.22); }
-  else if (e === 'deny') tone(90, 0.08, 'square', 0.12);
+  if (!ctx) return;
+  // Varios iguales a la vez solo hacen ruido: uno cada 50 ms como mucho.
+  const now = ctx.currentTime;
+  if (now - (lastPlayed.get(e) ?? -1) < 0.05) return;
+  lastPlayed.set(e, now);
+  SOUNDS[e]();
 }
+/** Pruebas: permite pintar un sonido en un contexto sin altavoces y comprobar que suena. */
+export function renderSound(offline: OfflineAudioContext, e: GameEvent) {
+  const saved = { ctx, master, hiss };
+  ctx = offline as unknown as AudioContext; master = ctx.createGain(); master.connect(ctx.destination); hiss = null;
+  SOUNDS[e]();
+  ({ ctx, master, hiss } = saved);
+}
+export const EVENTS = Object.keys(SOUNDS) as GameEvent[];

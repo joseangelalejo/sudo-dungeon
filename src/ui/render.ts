@@ -1,16 +1,17 @@
 import { canSee } from '../engine/fov';
-import { shotRadius } from '../engine/hitbox';
-import type { Game } from '../engine/game';
+import { enemyZone, radiusOf, slamRadius, thrustLength } from '../engine/hitbox';
+import { type Game } from '../engine/game';
 import type { Pos } from '../engine/types';
-import { disc, frames, line, makeCanvas, noise, ring, sprite } from './art';
+import { look } from '../themes/active';
+import { ART, disc, frames, line, makeCanvas, noise, ring, sprite } from './art';
 import * as fx from './fx';
-import { ART, ledAt, scenery } from './scenery';
+import { viewSize, type View } from './view';
 
 export { sprite };
+export type { View };
 /** Se dibuja a baja resolución y se amplía ×3: todo, efectos incluidos, es píxel. */
 const SCALE = 3;
-export const TILE = ART * SCALE, VIEW_W = 15, VIEW_H = 11;
-const BW = (VIEW_W + 1) * ART, BH = (VIEW_H + 1) * ART;
+export const TILE = ART * SCALE;
 let buffer: HTMLCanvasElement, fog: HTMLCanvasElement, light: HTMLCanvasElement;
 
 /** Posiciones del tick anterior, para interpolar en pantallas de más de 60 Hz. */
@@ -29,12 +30,113 @@ function lerp(key: string, now: Pos, a: number): Pos {
 }
 
 const facings = new Map<number, number>();
+/** Estela de la esquiva: posiciones recientes del jugador, en casillas. */
+let ghosts: { x: number; y: number; at: number }[] = [];
+export function clearTrail() { ghosts = []; previous.clear(); facings.clear(); }
+
+const DANGER = '#ff5a3c';
+/**
+ * Avisos de ataque en el suelo. Salen de la misma geometría que decide el daño: lo marcado es lo que golpea.
+ * El relleno crece y llega al borde justo en el momento del golpe.
+ */
+function telegraphs(g: CanvasRenderingContext2D, game: Game, cx: number, cy: number, now: number, alpha: number) {
+  /** Contornos pequeños que se repiten por encima de los personajes: si no, un mordisco queda tapado. */
+  const outlines: (() => void)[] = [];
+  for (const e of game.s.enemies) {
+    const act = e.act;
+    if (!act || !canSee(game.s, e)) continue;
+    const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha), dir = { x: act.dx, y: act.dy };
+    const toScreen = (p: Pos) => ({ x: p.x * ART - cx, y: p.y * ART - cy - 3 });
+    if (act.kind === 'shot') {
+      const shot = d.shot!, locked = act.age >= shot.windup - 0.22;
+      const len = game.reachClear(e, Math.atan2(dir.y, dir.x), shot.range);
+      const a = toScreen(at), b = toScreen({ x: at.x + dir.x * len, y: at.y + dir.y * len });
+      if (locked) line(g, a.x, a.y, b.x, b.y, DANGER, 2);
+      else for (let i = 0; i < 12; i++) {
+        const k = (i + (now / 160) % 1) / 12, x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k;
+        g.fillStyle = 'rgba(255,90,60,.8)'; g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+      }
+      continue;
+    }
+    const attack = d.melee, wind = act.phase === 'wind', k = wind ? Math.min(1, act.age / attack.windup) : 1;
+    if (attack.kind === 'lunge') {
+      // Pasillo por el que va a pasar: tan ancho como lo que te alcanza.
+      const half = game.radius(e) + 0.1;
+      const left = wind ? attack.time : Math.max(0, attack.time - act.age);
+      const len = game.reachClear(at, Math.atan2(dir.y, dir.x), attack.speed * left + half);
+      const a = toScreen(at), ux = dir.x, uy = dir.y, w = half * ART;
+      const quad = (length: number) => {
+        g.beginPath();
+        g.moveTo(a.x - uy * w, a.y + ux * w); g.lineTo(a.x + ux * length - uy * w, a.y + uy * length + ux * w);
+        g.lineTo(a.x + ux * length + uy * w, a.y + uy * length - ux * w); g.lineTo(a.x + uy * w, a.y - ux * w); g.closePath();
+      };
+      g.fillStyle = 'rgba(255,90,60,.16)'; quad(len * ART); g.fill();
+      g.fillStyle = 'rgba(255,90,60,.3)'; quad(len * ART * k); g.fill();
+      g.strokeStyle = DANGER; g.lineWidth = 1; quad(len * ART); g.stroke();
+      continue;
+    }
+    if (!wind) continue;
+    const zone = enemyZone(attack, at, dir)!, c = toScreen(zone), r = zone.r * ART;
+    disc(g, c.x, c.y, r, 'rgba(255,90,60,.17)');
+    disc(g, c.x, c.y, Math.max(1, r * k), `rgba(255,90,60,${0.18 + 0.22 * k})`);
+    const edge = k > 0.75 && Math.floor(now / 60) % 2 ? '#fff3da' : DANGER;
+    ring(g, c.x, c.y, r, edge, 1);
+    if (attack.kind === 'bite') outlines.push(() => { g.globalAlpha = 0.75; ring(g, c.x, c.y, r, edge, 1); g.globalAlpha = 1; });
+  }
+  return () => outlines.forEach(o => o());
+}
+
+/** La franja que hiere la estocada va en el suelo, bajo los personajes, para no taparlos. */
+function thrustBand(g: CanvasRenderingContext2D, game: Game, me: Pos, cx: number, cy: number) {
+  const sw = game.s.player.swing, w = game.weapon;
+  if (!sw || w.kind !== 'thrust' || sw.age >= w.time) return;
+  const len = game.reachClear(game.s.player, sw.angle, thrustLength(w.reach, sw.age / w.time)) * ART;
+  if (len < 2) return;
+  const px = me.x * ART - cx, py = me.y * ART - cy - 3, tx = px + Math.cos(sw.angle) * len, ty = py + Math.sin(sw.angle) * len;
+  const half = w.width * ART;
+  line(g, px, py, tx, ty, 'rgba(134,243,230,.3)', Math.round(half * 2) + 1);
+  disc(g, tx, ty, half, 'rgba(134,243,230,.3)');
+}
+
+/** La estocada y el golpe pesado se dibujan a partir del estado del motor, con su misma geometría. */
+function weaponArea(g: CanvasRenderingContext2D, game: Game, me: Pos, cx: number, cy: number) {
+  const sw = game.s.player.swing, w = game.weapon;
+  if (!sw) return;
+  const ux = Math.cos(sw.angle), uy = Math.sin(sw.angle);
+  const px = me.x * ART - cx, py = me.y * ART - cy - 3;
+  if (w.kind === 'thrust' && sw.age < w.time) {
+    const len = game.reachClear(game.s.player, sw.angle, thrustLength(w.reach, sw.age / w.time)) * ART;
+    if (len < 2) return;
+    const half = w.width * ART, hand = Math.min(8, len);
+    let ox = px + ux * hand, oy = py + uy * hand;
+    for (let i = 1; i <= 14; i++) { // el cable sale de la mano y ondula dentro de la franja que hiere
+      const k = i / 14, d = hand + (len - hand) * k, wave = Math.sin(k * 9 - sw.age * 40) * (half - 1) * (1 - k) * side(sw);
+      const nx = px + ux * d - uy * wave, ny = py + uy * d + ux * wave;
+      line(g, ox, oy, nx, ny, '#160d10', 4); line(g, ox, oy, nx, ny, '#4796a0', 2); ox = nx; oy = ny;
+    }
+    const tx = px + ux * len, ty = py + uy * len;
+    g.fillStyle = '#160d10'; g.fillRect(Math.round(tx) - 4, Math.round(ty) - 4, 8, 8);
+    g.fillStyle = '#86f3e6'; g.fillRect(Math.round(tx) - 3, Math.round(ty) - 3, 6, 6);
+    g.fillStyle = '#fbd34a'; g.fillRect(Math.round(tx + ux * 2) - 1, Math.round(ty + uy * 2) - 1, 3, 3);
+    g.fillStyle = '#fff3da'; g.fillRect(Math.round(tx) - 2, Math.round(ty) - 3, 2, 1);
+  }
+  if (w.kind === 'slam') {
+    if (sw.age < w.windup) { // dónde va a caer
+      const d = game.reachClear(game.s.player, sw.angle, w.offset) * ART, x = px + ux * d, y = py + uy * d;
+      for (let i = 0; i < 14; i++) { const a = (i / 14) * Math.PI * 2; ring(g, x, y, w.radius * ART, 'rgba(251,211,74,.7)', 1, a, a + 0.2); }
+    } else if (sw.at && sw.age < w.windup + w.time) {
+      const x = sw.at.x * ART - cx, y = sw.at.y * ART - cy - 3, r = slamRadius(w.radius, (sw.age - w.windup) / w.time) * ART;
+      disc(g, x, y, r, 'rgba(247,146,45,.35)'); ring(g, x, y, r, '#f7922d', 3); ring(g, x, y, r - 3, '#fff3da', 1);
+    }
+  }
+}
+const side = (sw: { side: number }) => sw.side;
 
 /** La infección crece como un hongo: manchas que laten, unidas por filamentos, con esporas. */
-function infection(g: CanvasRenderingContext2D, game: Game, x0: number, y0: number, cx: number, cy: number, now: number) {
+function infection(g: CanvasRenderingContext2D, game: Game, x0: number, y0: number, cx: number, cy: number, now: number, viewW: number, viewH: number) {
   const s = game.s, has = (x: number, y: number) => s.seen[y * s.w + x] && s.hazard[y * s.w + x];
   const tiles: { x: number; y: number; px: number; py: number }[] = [];
-  for (let y = y0; y < Math.min(s.h, y0 + VIEW_H + 2); y++) for (let x = x0; x < Math.min(s.w, x0 + VIEW_W + 2); x++)
+  for (let y = y0; y < Math.min(s.h, y0 + viewH + 2); y++) for (let x = x0; x < Math.min(s.w, x0 + viewW + 2); x++)
     if (has(x, y)) tiles.push({ x, y, px: x * ART - cx + 8, py: y * ART - cy + 8 });
   const layers: [number, string][] = [[1.6, '#4a1740'], [0, '#8c2468'], [-2.5, '#c93a86']];
   for (const [grow, color] of layers) for (const t of tiles) {
@@ -56,10 +158,12 @@ function infection(g: CanvasRenderingContext2D, game: Game, x0: number, y0: numb
   }
 }
 
-export interface View { camX: number; camY: number }
 export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: number, moving: boolean): View {
   const s = game.s, p = s.player;
-  buffer ??= makeCanvas(BW, BH); fog ??= makeCanvas(s.w, s.h); light ??= makeCanvas(BW, BH);
+  const { w: VIEW_W, h: VIEW_H } = viewSize(), BW = (VIEW_W + 1) * ART, BH = (VIEW_H + 1) * ART;
+  if (canvas.width !== VIEW_W * TILE || canvas.height !== VIEW_H * TILE) { canvas.width = VIEW_W * TILE; canvas.height = VIEW_H * TILE; }
+  if (!buffer || buffer.width !== BW || buffer.height !== BH) { buffer = makeCanvas(BW, BH); light = makeCanvas(BW, BH); }
+  fog ??= makeCanvas(s.w, s.h);
   const g = buffer.getContext('2d')!;
   g.imageSmoothingEnabled = false;
   const me = lerp('p', p, alpha);
@@ -70,10 +174,10 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   const cx = Math.floor(exactX), cy = Math.floor(exactY);
   const x0 = Math.max(0, Math.floor(cx / ART)), y0 = Math.max(0, Math.floor(cy / ART));
   g.fillStyle = '#120b0c'; g.fillRect(0, 0, BW, BH);
-  g.drawImage(scenery(s), -cx, -cy);
+  g.drawImage(look.scenery(s), -cx, -cy);
   for (let y = y0; y < Math.min(s.h, y0 + VIEW_H + 2); y++) for (let x = x0; x < Math.min(s.w, x0 + VIEW_W + 2); x++)
-    for (const led of ledAt(s, x, y, now)) { g.fillStyle = led.color; g.fillRect(led.x - cx, led.y - cy, 2, 1); }
-  infection(g, game, x0, y0, cx, cy, now);
+    for (const led of look.lights(s, x, y, now)) { g.fillStyle = led.color; g.fillRect(led.x - cx, led.y - cy, 2, 1); }
+  infection(g, game, x0, y0, cx, cy, now, VIEW_W, VIEW_H);
 
   if (s.stairs && s.seen[s.stairs.y * s.w + s.stairs.x]) { // trampilla abierta al siguiente nivel
     const px = s.stairs.x * ART - cx, py = s.stairs.y * ART - cy;
@@ -88,6 +192,8 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     g.save(); g.translate(Math.round(x), Math.round(y)); g.scale(facing * sx, sy);
     g.drawImage(img, -Math.floor(img.width / 2), -img.height); g.restore();
   };
+  const warnings = telegraphs(g, game, cx, cy, now, alpha);
+  thrustBand(g, game, me, cx, cy);
   const bodies: { y: number; draw: () => void }[] = [];
   for (const o of s.items) if (canSee(s, o)) {
     const x = o.x * ART - cx, y = o.y * ART - cy;
@@ -101,17 +207,27 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   for (const e of s.enemies) {
     if (!canSee(s, e)) continue;
     const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha), x = at.x * ART - cx, y = at.y * ART - cy;
-    if (d.behaviour === 'ambush' && !e.awake) { bodies.push({ y, draw: () => { shadow(x, y + 6, 5); stand(sprite('backup'), x, y + 5 + Math.round(Math.sin(now / 300 + Math.floor(at.x) * 3) * 1.5)); } }); continue; }
+    if (d.behaviour === 'ambush' && !e.awake) { bodies.push({ y, draw: () => { shadow(x, y + 6, 5); stand(sprite(d.disguise ?? d.sprite), x, y + 5 + Math.round(Math.sin(now / 300 + Math.floor(at.x) * 3) * 1.5)); } }); continue; }
     bodies.push({ y, draw: () => {
       const boss = d.behaviour === 'boss', flying = d.behaviour === 'shooter';
       if (Math.abs(p.x - e.x) > 0.2) facings.set(e.uid, p.x > e.x ? 1 : -1);
       const t = now + e.uid * 137, frame = e.awake ? Math.floor(t / (boss ? 300 : 150)) : 0;
       const hover = flying ? 4 + Math.sin(t / 220) * 2 : 0;
-      const breathe = 1 + Math.sin(t / (e.awake ? 90 : 420)) * 0.05;
+      const act = e.act, winding = act?.phase === 'wind';
+      const charge = winding ? Math.min(1, act.age / (act.kind === 'shot' ? d.shot!.windup : d.melee.windup)) : 0;
+      // Al preparar un golpe se agacha y tiembla; al embestir se estira.
+      const breathe = winding ? 1 - charge * 0.18 : act?.phase === 'strike' ? 0.82 : 1 + Math.sin(t / (e.awake ? 90 : 420)) * 0.05;
+      const tremble = winding && !fx.reducedMotion() ? Math.round(Math.sin(now / 18) * charge) : 0;
+      const lean = winding && act.kind === 'melee' ? -charge * 3 : act?.phase === 'strike' ? 3 : 0;
       shadow(x, y + 6, boss ? 11 : 6);
-      stand(sprite(d.sprite, frames(d.sprite) > 1 ? frame : 0, e.flash > 0), x, y + 7 - hover, d.sprite === 'worm' || d.sprite === 'trojan' ? facings.get(e.uid) ?? 1 : 1, 2 - breathe, breathe);
+      stand(sprite(d.sprite, frames(d.sprite) > 1 ? frame : 0, e.flash > 0 || (charge > 0.8 && Math.floor(now / 50) % 2 === 0)),
+        x + tremble + (act?.dx ?? 0) * lean, y + 7 - hover + (act?.dy ?? 0) * lean, look.facing.includes(d.sprite) ? facings.get(e.uid) ?? 1 : 1, 2 - breathe, breathe);
+      if (winding) { // signo de aviso sobre la cabeza
+        const top = Math.round(y - (boss ? 30 : 21) - hover), left = Math.round(x) - 1;
+        g.fillStyle = '#160d10'; g.fillRect(left - 1, top - 1, 4, 9); g.fillStyle = DANGER; g.fillRect(left, top, 2, 4); g.fillRect(left, top + 5, 2, 2);
+      }
       // Aviso antes de disparar: el ojo se carga
-      if (flying && e.awake && e.cooldown > 0 && e.cooldown < 0.45) ring(g, x, y - 5 - hover, 3 + e.cooldown * 18, '#f2599f');
+      if (act?.kind === 'shot') ring(g, x, y - 5 - hover, 3 + (1 - charge) * 9, DANGER);
       if (boss && e.awake && e.special < 0.8) ring(g, x, y - 4, 10 + e.special * 28, Math.floor(now / 80) % 2 ? '#f2599f' : '#fbd34a', 2);
       if (e.hp < e.maxHp) {
         const w = boss ? 24 : 12, top = Math.round(y - (boss ? 22 : 15) - hover), left = Math.round(x - w / 2);
@@ -122,18 +238,27 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   }
   const px = me.x * ART - cx, py = me.y * ART - cy;
   const facing = fx.attack.age < 0.35 ? (Math.cos(fx.attack.angle) < -0.1 ? -1 : 1) : p.dirX < -0.1 ? -1 : 1;
+  if (game.dashing) ghosts.push({ x: me.x, y: me.y, at: now });
+  ghosts = ghosts.filter(gh => now - gh.at < 160).slice(-8);
   bodies.push({ y: py, draw: () => {
+    ghosts.forEach((gh, i) => {
+      if (i % 2) return;
+      g.globalAlpha = 0.3 * (1 - (now - gh.at) / 160);
+      stand(sprite(game.cls.sprite, 1, true), gh.x * ART - cx, gh.y * ART - cy + 7, facing);
+    });
+    g.globalAlpha = 1;
     // Al atacar, el cuerpo se lanza hacia delante (o retrocede si dispara)
     const push = fx.attack.age < 0.16 ? Math.sin((fx.attack.age / 0.16) * Math.PI) * (p.cls === 'pentester' ? -2 : 4) : 0;
     const bx = px + Math.cos(fx.attack.angle) * push, by = py + Math.sin(fx.attack.angle) * push;
     const frame = moving ? [1, 0, 2, 0][Math.floor(now / 100) % 4] : 0;
     const bob = moving ? (Math.floor(now / 100) % 2 ? 1 : 0) : Math.sin(now / 450) > 0.5 ? 1 : 0;
     const behind = fx.attack.age < 0.5 && Math.sin(fx.attack.angle) < -0.4;
+    const dash = game.dashing;
     shadow(px, py + 6, 6);
-    g.globalAlpha = p.invuln > 0 && Math.floor(now / 80) % 2 ? 0.35 : 1;
-    if (behind) fx.weapon(g, p.cls, bx, by - 3, facing);
-    stand(sprite(game.cls.sprite, frame), bx, by + 7 - bob, facing);
-    if (!behind) fx.weapon(g, p.cls, bx, by - 3 - bob, facing);
+    g.globalAlpha = dash ? 0.65 : p.invuln > 0 && Math.floor(now / 80) % 2 ? 0.35 : 1;
+    if (behind) fx.weapon(g, game, bx, by - 3, facing);
+    stand(sprite(game.cls.sprite, frame), bx, by + 7 - bob, facing, dash ? 1.22 : 1, dash ? 0.8 : 1);
+    if (!behind) fx.weapon(g, game, bx, by - 3 - bob, facing);
     g.globalAlpha = 1;
     if (p.shield) { // cortafuegos: ladrillos en llamas girando
       const blink = p.shieldTurns > 1.2 || Math.floor(now / 100) % 2;
@@ -145,15 +270,17 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     }
   } });
   bodies.sort((a, b) => a.y - b.y).forEach(b => b.draw());
+  warnings();
+  weaponArea(g, game, me, cx, cy);
 
   for (const b of s.projectiles) {
     const at = lerp(`b${b.uid}`, b, alpha), x = at.x * ART - cx, y = at.y * ART - cy - 3; // misma altura que el arco y los cuerpos
     const speed = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / speed, uy = b.vy / speed;
     const [outer, mid] = !b.friendly ? ['#8c2468', '#f2599f'] : b.pierce ? ['#a9561b', '#fbd34a'] : ['#4e8f2e', '#a8ec5a'];
-    const r = shotRadius(b.pierce) * ART - 1; // el borde dibujado (r + 1) es el que impacta
+    const r = radiusOf(b) * ART - 1; // el borde dibujado (r + 1) es el que impacta
     shadow(x, y + 9, r);
     for (let i = 4; i >= 1; i--) disc(g, x - ux * i * (b.pierce ? 5 : 3), y - uy * i * (b.pierce ? 5 : 3), Math.max(0.6, r - i * 0.6), outer);
-    disc(g, x, y, r + 1, outer); disc(g, x, y, r, mid); disc(g, x, y, r - 1.8, '#fff3da');
+    disc(g, x, y, r + 1, outer); disc(g, x, y, r, mid); disc(g, x, y, Math.max(0, r - 1.8), '#fff3da');
   }
   fx.render(g, cx, cy, px, py - 3);
 

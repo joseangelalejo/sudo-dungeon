@@ -1,5 +1,5 @@
 /** Geometría de los ataques. La usan las reglas para herir y la interfaz para dibujar: así coinciden. */
-import type { Pos } from './types';
+import type { EnemyAttack, Pos } from './types';
 
 const TAU = Math.PI * 2;
 /** Radio exterior de la media luna del golpe cuerpo a cuerpo, en casillas. */
@@ -19,6 +19,8 @@ export function swingArc(angle: number, side: 1 | -1, t: number) {
 export const waveRadius = (t: number) => ease(t) * NOVA_REACH;
 /** Radio con el que se dibuja un proyectil propio (3,6 y 5 píxeles de arte; una casilla son 16). */
 export const shotRadius = (pierce: boolean) => (pierce ? 5 : 3.6) / 16;
+/** Radio de un proyectil concreto: el de su arma o, si no lo dice, el habitual. */
+export const radiusOf = (b: { r?: number; pierce: boolean }) => b.r ?? shotRadius(b.pierce);
 
 /** Punto de un círculo (cuerpo) tocado por una onda de radio `reach`, o null si no llega. */
 export function touchCircle(origin: Pos, reach: number, body: Pos, r: number): Pos | null {
@@ -41,4 +43,24 @@ export function touchSector(apex: Pos, a: number, b: number, reach: number, body
     if (gap <= bestGap) { best = q; bestGap = gap; }
   }
   return best;
+}
+
+/** Largo visible de una estocada en el instante t (0..1): sale deprisa, aguanta y se recoge. */
+export const thrustLength = (reach: number, t: number) => reach * (t < 0.7 ? ease(Math.min(1, t / 0.4)) : 1 - (t - 0.7) / 0.3);
+/** Radio visible del estallido de un golpe pesado en el instante t (0..1) desde que cae. */
+export const slamRadius = (radius: number, t: number) => radius * (0.45 + 0.55 * ease(Math.min(1, t / 0.7)));
+
+/** Punto de una barra de medio grosor `width` entre a y b que toca el cuerpo, o null. */
+export function touchSegment(a: Pos, b: Pos, width: number, body: Pos, r: number): Pos | null {
+  const ux = b.x - a.x, uy = b.y - a.y, len = ux * ux + uy * uy;
+  const k = len ? Math.max(0, Math.min(1, ((body.x - a.x) * ux + (body.y - a.y) * uy) / len)) : 0;
+  const q = { x: a.x + ux * k, y: a.y + uy * k };
+  return Math.hypot(body.x - q.x, body.y - q.y) <= r + width ? q : null;
+}
+
+/** Círculo que va a golpear un enemigo cuya dirección fijada es `dir`. Se dibuja en el suelo tal cual. */
+export function enemyZone(attack: EnemyAttack, at: Pos, dir: Pos): { x: number; y: number; r: number } | null {
+  if (attack.kind === 'slam') return { x: at.x, y: at.y, r: attack.radius };
+  if (attack.kind === 'bite') return { x: at.x + dir.x * attack.offset, y: at.y + dir.y * attack.offset, r: attack.radius };
+  return null;
 }

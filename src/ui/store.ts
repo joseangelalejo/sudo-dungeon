@@ -1,16 +1,17 @@
-import type { GameState } from '../engine/types';
-export interface Meta { runs: number; wins: number; kills: number; bestFloor: number }
-export interface SaveData { updatedAt: number; meta: Meta; run: GameState | null }
+import { emptySave, loadSave, type Loaded, type SaveData } from '../engine/save';
+import { theme } from '../themes/active';
 export interface Session { token: string; username: string }
 
 const API = (import.meta.env.VITE_API_BASE ?? '') + '/api';
-const emptySave = (): SaveData => ({ updatedAt: 0, meta: { runs: 0, wins: 0, kills: 0, bestFloor: 0 }, run: null });
 function read<T>(key: string): T | null { try { return JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { return null; } }
 function write(key: string, value: unknown) {
   try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch { /* sin almacenamiento */ }
 }
 export let session: Session | null = read<Session>('sd-session');
 export let data: SaveData = emptySave();
+/** El guardado es de una versión más nueva: se juega, pero no se escribe nada encima. */
+export let locked = false;
+export const LOCKED_MESSAGE = 'Tu partida es de una versión más nueva del juego. Actualízalo: aquí no se guardará nada.';
 export let syncStatus = '';
 let listener = () => {};
 export const onSync = (fn: () => void) => { listener = fn; };
@@ -27,15 +28,23 @@ async function api(path: string, method: string, body?: unknown, keepalive = fal
   if (!res.ok || !out) throw new ApiError(out?.error ?? 'No se puede conectar con el servidor.', res.status);
   return out;
 }
+/** Antes de convertir un guardado antiguo se conserva una copia del original en el navegador. */
+function adopt(raw: unknown): Loaded {
+  const loaded = loadSave(raw, theme);
+  const backup = `sd-backup:${session?.username ?? '~guest'}`;
+  if (raw && (loaded.converted || loaded.dropped) && read(backup) === null) write(backup, raw);
+  data = loaded.save; locked = loaded.newer;
+  return loaded;
+}
 function expire(e: unknown) {
-  if (e instanceof ApiError && e.status === 401) { session = null; write('sd-session', null); data = read<SaveData>(localKey()) ?? emptySave(); }
+  if (e instanceof ApiError && e.status === 401) { session = null; write('sd-session', null); adopt(read(localKey())); }
 }
 
 let timer: number | undefined, queue: Promise<unknown> = Promise.resolve();
 /** Envía en serie para que una petición antigua no pise a otra nueva. */
 export function flush(keepalive = false) {
   window.clearTimeout(timer); timer = undefined;
-  if (!session) return queue;
+  if (!session || locked) return queue;
   const token = session.token;
   const send = () => {
     if (session?.token !== token) return Promise.resolve();
@@ -46,6 +55,7 @@ export function flush(keepalive = false) {
   return queue;
 }
 export function persist(now = false) {
+  if (locked) return status(LOCKED_MESSAGE);
   data.updatedAt = Date.now();
   write(localKey(), data);
   if (!session) return status('Guardado en este navegador');
@@ -55,13 +65,14 @@ export function persist(now = false) {
 export const hasPending = () => timer !== undefined;
 
 export async function load() {
-  data = read<SaveData>(localKey()) ?? emptySave();
+  adopt(read(localKey()));
+  if (locked) status(LOCKED_MESSAGE);
   if (!session) return;
   try {
     const { save } = await api('save', 'GET');
-    if (save && save.updatedAt >= data.updatedAt) { data = save; write(localKey(), data); }
+    if (save && save.updatedAt >= data.updatedAt) { adopt(save); if (!locked) write(localKey(), data); }
     else if (data.updatedAt) await flush();
-    status('Sincronizado');
+    status(locked ? LOCKED_MESSAGE : 'Sincronizado');
   } catch (e) { expire(e); status((e as Error).message); }
 }
 export async function signIn(action: 'login' | 'register', username: string, password: string) {

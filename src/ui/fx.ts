@@ -1,8 +1,8 @@
 /** Animaciones de combate: armas, ondas, partículas, textos y sacudidas. Solo visual. */
 import type { Fx, Game } from '../engine/game';
 import { MELEE_REACH, NOVA_REACH, NOVA_TIME, SWING_TIME, ease, swingArc, waveRadius } from '../engine/hitbox';
-import { disc, line, ring, sprite } from './art';
-import { ART } from './scenery';
+import { look, theme } from '../themes/active';
+import { ART, disc, line, ring, sprite } from './art';
 
 type G = CanvasRenderingContext2D;
 /** Un efecto se dibuja según su progreso t (0..1). Coordenadas en píxeles de arte del mundo. */
@@ -10,15 +10,14 @@ interface Anim { age: number; life: number; follow?: boolean; draw: (g: G, t: nu
 interface Particle { x: number; y: number; vx: number; vy: number; age: number; life: number; color: string; size: number; gravity: number }
 export interface Label { x: number; y: number; text: string; color: string; age: number; life: number; size: number }
 
-const BLOOD: Record<string, string[]> = {
-  bug: ['#e4533f', '#8f2a24'], worm: ['#9ad94f', '#4e8f2e'], trojan: ['#8a5230', '#fbd34a'], spyware: ['#fff3da', '#86f3e6'], miner: ['#fbd34a', '#a9a294'], ransomware: ['#e4533f', '#f2599f', '#fbd34a'],
-};
 let anims: Anim[] = [], particles: Particle[] = [];
 export let labels: Label[] = [];
 let shake = 0, redness = 0;
 /** Dirección y momento del último ataque, para animar el cuerpo y el arma. */
 export const attack = { angle: 0, age: 9, side: 1 };
-export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+let motionQuery: MediaQueryList | null = null;
+/** Se consulta varias veces en cada fotograma: la consulta se crea una vez. */
+export const reducedMotion = () => (motionQuery ??= matchMedia('(prefers-reduced-motion: reduce)')).matches;
 
 export function clear() { anims = []; particles = []; labels = []; shake = 0; redness = 0; attack.age = 9; }
 export const offset = (now: number) => (shake > 0.05 && !reducedMotion() ? { x: Math.round(Math.sin(now / 17) * shake), y: Math.round(Math.cos(now / 13) * shake) } : { x: 0, y: 0 });
@@ -43,6 +42,8 @@ export function push(game: Game, list: Fx[]) {
       case 'slash': {
         const dir = f.value === 1 ? 1 : -1;
         attack.angle = a; attack.age = 0; attack.side = dir;
+        // La estocada y el golpe pesado los pinta el renderizador a partir del estado del motor.
+        if (game.weapon.kind !== 'sweep') break;
         const reach = MELEE_REACH * ART;
         const edge = cls === 'devops' ? ['#fff3da', '#fbd34a', '#f7922d'] : ['#fff3da', '#86f3e6', '#4796a0'];
         add(SWING_TIME, (g, t, ox, oy) => {
@@ -56,25 +57,79 @@ export function push(game: Game, list: Fx[]) {
         burst(x + Math.cos(a) * 16, y + Math.sin(a) * 16, 5, edge, 60, 0.2, 0, a, 1.8);
         break;
       }
-      case 'muzzle':
+      case 'muzzle': {
         attack.angle = a; attack.age = 0;
-        add(0.12, (g, t, ox, oy) => {
+        const burstShot = game.weapon.kind === 'shot' && game.weapon.pellets > 1;
+        add(burstShot ? 0.18 : 0.12, (g, t, ox, oy) => {
           const mx = ox + Math.cos(a) * 13, my = oy + Math.sin(a) * 13;
-          disc(g, mx, my, 5 * (1 - t) + 1, '#9ad94f'); disc(g, mx, my, 3 * (1 - t), '#fff3da');
-          for (const s of [-0.7, 0, 0.7]) line(g, mx, my, mx + Math.cos(a + s) * 9, my + Math.sin(a + s) * 9, '#e9ffb0');
+          disc(g, mx, my, (burstShot ? 7 : 5) * (1 - t) + 1, '#9ad94f'); disc(g, mx, my, 3 * (1 - t), '#fff3da');
+          for (const s of burstShot ? [-0.9, -0.45, 0, 0.45, 0.9] : [-0.7, 0, 0.7]) line(g, mx, my, mx + Math.cos(a + s) * (burstShot ? 13 : 9), my + Math.sin(a + s) * (burstShot ? 13 : 9), '#e9ffb0');
         }, true);
+        if (burstShot) shake = Math.max(shake, 1.2);
+        break;
+      }
+      case 'dodge':
+        burst(f.x * ART, f.y * ART + 5, 14, ['#c9a98a', '#fff3da'], 75, 0.35, 30, a + Math.PI, 1.7);
+        add(0.2, (g, t) => ring(g, f.x * ART, f.y * ART + 5, 4 + ease(t) * 10, '#c9a98a'));
+        break;
+      case 'evade': label(x, y - 16, theme.ui.evadeShout, '#86f3e6', 1, 0.7); break;
+      case 'interrupt':
+        label(x, y - 16, theme.ui.interruptShout, '#f7922d', 1.05, 0.7);
+        burst(x, y - 6, 10, ['#fbd34a', '#fff3da'], 70, 0.3, 40);
+        break;
+      case 'slam': {
+        // Grietas y polvo donde cae el golpe pesado. El estallido que hiere lo pinta el renderizador.
+        const gy = f.y * ART - 3, r = (f.value ?? 1) * ART;
+        add(0.6, (g, t) => {
+          for (let i = 0; i < 7; i++) {
+            const b = i * 0.9 + 0.4, inner = r * 0.25, outer = r * (0.55 + (i % 3) * 0.17);
+            const colour = `rgba(35,20,14,${0.85 * (1 - t)})`;
+            const mx = f.x * ART + Math.cos(b + 0.25) * (inner + outer) / 2, my = gy + Math.sin(b + 0.25) * (inner + outer) / 2;
+            line(g, f.x * ART + Math.cos(b) * inner, gy + Math.sin(b) * inner, mx, my, colour, 2);
+            line(g, mx, my, f.x * ART + Math.cos(b) * outer, gy + Math.sin(b) * outer, colour);
+          }
+        });
+        burst(f.x * ART, gy, 26, ['#c9a98a', '#f7922d', '#fbd34a'], 120, 0.45, 150);
+        shake = Math.max(shake, 4);
+        break;
+      }
+      case 'bite': {
+        // Dos mandíbulas que se cierran sobre la zona que se había marcado.
+        const gx = f.x * ART, gy = f.y * ART - 3, r = (f.value ?? 0.5) * ART;
+        add(0.2, (g, t) => {
+          const gap = r * (1 - ease(Math.min(1, t * 2)));
+          for (const s of [-1, 1]) {
+            ring(g, gx, gy + s * gap, r * 0.85, '#fff3da', 2, s < 0 ? Math.PI * 1.1 : Math.PI * 0.1, s < 0 ? Math.PI * 1.9 : Math.PI * 0.9);
+            for (let i = -2; i <= 2; i++) line(g, gx + i * r * 0.28, gy + s * (gap + r * 0.7), gx + i * r * 0.28, gy + s * (gap + r * 0.25), '#ff7a5c');
+          }
+          ring(g, gx, gy, r, `rgba(255,90,60,${1 - t})`);
+        });
+        break;
+      }
+      case 'quake': {
+        const gx = f.x * ART, gy = f.y * ART - 3, r = (f.value ?? 1) * ART;
+        add(0.32, (g, t) => {
+          ring(g, gx, gy, r, `rgba(255,90,60,${1 - t})`, t < 0.4 ? 3 : 1);
+          ring(g, gx, gy, r * (0.4 + 0.6 * ease(t)), '#fbd34a', t < 0.5 ? 2 : 1);
+        });
+        burst(gx, gy, 20, ['#c9a98a', '#ff7a5c'], 110, 0.4, 130);
+        shake = Math.max(shake, 2.5);
+        break;
+      }
+      case 'lunge':
+        add(0.22, (g, t) => { for (const s of [-5, 0, 5]) line(g, x - Math.sin(a) * s, y + Math.cos(a) * s, x - Math.sin(a) * s - Math.cos(a) * 16 * (1 - t), y + Math.cos(a) * s - Math.sin(a) * 16 * (1 - t), '#fff3da'); });
         break;
       case 'damage':
         label(x + (Math.random() - 0.5) * 8, y - 8, String(f.value), '#fff3da', 1.1, 0.6);
         break;
       case 'impact':
-        burst(x, y, 7, BLOOD[f.id!] ?? ['#fff3da'], 80, 0.35, 120, f.angle, 2.2);
+        burst(x, y, 7, look.blood[f.id!] ?? ['#fff3da'], 80, 0.35, 120, f.angle, 2.2);
         add(0.14, g => { for (let i = 0; i < 4; i++) { const b = i * 1.571 + 0.78; line(g, x + Math.cos(b) * 3, y + Math.sin(b) * 3, x + Math.cos(b) * 8, y + Math.sin(b) * 8, '#fff3da'); } });
         break;
       case 'die':
-        burst(x, y, f.id === 'ransomware' ? 120 : 24, BLOOD[f.id!] ?? ['#fff3da'], f.id === 'ransomware' ? 170 : 100, 0.7, 160);
+        burst(x, y, f.id === theme.bossId ? 120 : 24, look.blood[f.id!] ?? ['#fff3da'], f.id === theme.bossId ? 170 : 100, 0.7, 160);
         add(0.35, (g, t) => ring(g, x, y, 3 + ease(t) * 15, t < 0.5 ? '#fff3da' : '#c9a98a', t < 0.6 ? 2 : 1));
-        if (f.id === 'ransomware') shake = 7;
+        if (f.id === theme.bossId) shake = 7;
         break;
       case 'hurt':
         label(x, y - 10, `-${f.value}`, '#ff7a5c', 1.2);
@@ -92,7 +147,7 @@ export function push(game: Game, list: Fx[]) {
       case 'wall': burst(x, y + 5, 5, f.id === 'enemy' ? ['#f2599f', '#fff3da'] : ['#9ad94f', '#fff3da'], 45, 0.25, 60); break;
       case 'text': label(x, y - 12, f.text!, '#fbd34a', 0.85, 1); break;
       case 'levelup':
-        label(x, y - 20, '¡Subes de nivel!', '#fbd34a', 1.2, 1.4);
+        label(x, y - 20, theme.ui.levelUpShout, '#fbd34a', 1.2, 1.4);
         add(0.8, (g, t, ox, oy) => { for (let i = 0; i < 7; i++) { const px = ox - 12 + i * 4, h = 18 * Math.sin(Math.min(1, t * 1.4 + i * 0.07) * Math.PI); line(g, px, oy + 10 - t * 12, px, oy + 10 - t * 12 - h, i % 2 ? '#fbd34a' : '#fff3da'); } }, true);
         break;
       case 'item': item(f, x, y); break;
@@ -104,7 +159,7 @@ export function push(game: Game, list: Fx[]) {
 function item(f: Fx, x: number, y: number) {
   if (f.id === 'heal') { label(x, y - 12, `+${f.value}`, '#a8ec5a', 1.2); crosses(['#a8ec5a', '#fff3da']); }
   else if (f.id === 'energy') {
-    label(x, y - 12, `+${f.value} CPU`, '#86f3e6', 1.1);
+    label(x, y - 12, `+${f.value} ${theme.words.energy}`, '#86f3e6', 1.1);
     add(0.7, (g, t, ox, oy) => { for (let i = 0; i < 4; i++) { const h = ((t * 2 + i / 4) % 1) * 22, px = ox - 9 + i * 6; line(g, px, oy - h, px + 3, oy - h - 4, '#86f3e6'); line(g, px + 3, oy - h - 4, px, oy - h - 7, '#fff3da'); } }, true);
   } else {
     const r = (f.value ?? 4) * ART;
@@ -120,7 +175,7 @@ const crosses = (colors: string[]) => add(0.8, (g, t, ox, oy) => {
 }, true);
 
 function skill(game: Game, f: Fx, x: number, y: number) {
-  label(x, y - 22, f.id === 'strike' ? 'kill -9' : f.text!, f.id === 'strike' || f.id === 'nova' ? '#ff9a5c' : '#86f3e6', 1.35, 1);
+  label(x, y - 22, f.text!, f.id === 'strike' || f.id === 'nova' ? '#ff9a5c' : '#86f3e6', 1.35, 1);
   switch (f.id) {
     case 'strike': // dos tajos enormes en cruz sobre el objetivo
       for (const t0 of f.targets ?? []) {
@@ -207,12 +262,22 @@ export function render(g: G, cx: number, cy: number, px: number, py: number) {
   for (const p of particles) { g.fillStyle = p.color; g.fillRect(Math.round(p.x - cx), Math.round(p.y - cy), p.size, p.size); }
 }
 
-/** El arma en la mano: en reposo cuelga a un lado y al atacar barre el arco. */
-export function weapon(g: G, cls: string, x: number, y: number, facing: number) {
-  const img = sprite(`held_${cls}`), ranged = cls === 'pentester', swinging = attack.age < 0.26;
+/** El arma en la mano: en reposo cuelga a un lado y al atacar sigue el movimiento de su golpe. */
+export function weapon(g: G, game: Game, x: number, y: number, facing: number) {
+  const w = game.weapon, sw = game.s.player.swing, img = sprite(w.held);
   let angle = facing < 0 ? Math.PI - 0.7 : 0.7, reach = 4;
-  if (swinging && !ranged) { angle = attack.angle + attack.side * (-1.5 + ease(Math.min(1, attack.age / 0.15)) * 2.9); reach = 9; }
-  else if (ranged && attack.age < 0.5) { angle = attack.angle; reach = 6 - (attack.age < 0.1 ? 3 : 0); }
+  if (w.kind === 'shot') {
+    if (attack.age < 0.5) { angle = attack.angle; reach = 6 - (attack.age < 0.1 ? 3 : 0); }
+  } else if (w.kind === 'slam' && sw && sw.age < w.windup + w.time + 0.18) {
+    if (sw.age < w.windup) { // se levanta por encima de la cabeza
+      const k = ease(sw.age / w.windup);
+      angle = sw.angle - Math.sign(Math.cos(sw.angle) || 1) * 2.4 * k; reach = 6 + k * 3;
+    } else { angle = sw.angle; reach = 10; }
+  } else if (w.kind === 'thrust' && sw && sw.age < w.time) {
+    angle = sw.angle; reach = 7;
+  } else if (attack.age < 0.26) {
+    angle = attack.angle + attack.side * (-1.5 + ease(Math.min(1, attack.age / 0.15)) * 2.9); reach = 9;
+  }
   g.save();
   g.translate(Math.round(x + Math.cos(angle) * reach), Math.round(y + Math.sin(angle) * reach * 0.8 + 1));
   g.rotate(angle);

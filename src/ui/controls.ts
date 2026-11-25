@@ -1,22 +1,17 @@
+/** Conecta teclado, ratón y táctil con el estado de entrada (input-buffer.ts). */
 import type { Game } from '../engine/game';
 import type { Input, Pos } from '../engine/types';
-import { ARROWS, arrowAim } from './input-rules';
-import { TILE, VIEW_H, VIEW_W, type View } from './render';
+import { InputBuffer } from './input-buffer';
+import { ARROWS, isDodgeKey } from './input-rules';
+import { viewSize, type View } from './view';
 
-const held = new Set<string>();
-/** Flechas pulsadas, en orden: dos de distinto eje dan una diagonal. */
-let arrows: string[] = [];
-let mouse: Pos | null = null, mouseDown = false, mouseTap = false;
-/** Pulsaciones muy cortas: se conservan hasta el siguiente tick. */
-const tapped = new Set<string>();
+const buffer = new InputBuffer();
+let mouse: Pos | null = null;
 const GAME_KEYS = new Set([...Object.keys(ARROWS), ' ']);
 
-export function reset() { held.clear(); tapped.clear(); arrows = []; mouseDown = false; mouseTap = false; }
-function press(k: string) {
-  held.add(k); tapped.add(k);
-  if (ARROWS[k]) arrows = [...arrows.filter(a => a !== k), k];
-}
-function release(k: string) { held.delete(k); arrows = arrows.filter(a => a !== k); }
+export const reset = () => buffer.reset();
+export const consume = () => buffer.consume();
+export const dodge = () => buffer.pressDodge();
 /** Se usa la posición física de la tecla para WASD, así no depende de la distribución. */
 const keyName = (ev: KeyboardEvent) => ({ KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd' } as Record<string, string>)[ev.code] ?? ev.key.toLowerCase();
 
@@ -26,39 +21,80 @@ export function onKey(handler: (key: string, ev: KeyboardEvent) => void) {
     const k = keyName(ev);
     if (GAME_KEYS.has(k) && document.querySelector('.board')) ev.preventDefault();
     if (ev.repeat) return;
-    press(k);
+    if (isDodgeKey(k)) buffer.pressDodge();
+    else buffer.press(k);
     handler(k, ev);
   });
-  window.addEventListener('keyup', ev => release(keyName(ev)));
-  window.addEventListener('pointerup', () => { mouseDown = false; });
+  window.addEventListener('keyup', ev => buffer.release(keyName(ev)));
+  for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, ev => buffer.pointerUp(ev.pointerId));
 }
 export function bindMouse(canvas: HTMLCanvasElement) {
   const at = (ev: PointerEvent) => {
-    const r = canvas.getBoundingClientRect();
-    mouse = { x: ((ev.clientX - r.left) / r.width) * VIEW_W, y: ((ev.clientY - r.top) / r.height) * VIEW_H };
+    const r = canvas.getBoundingClientRect(), view = viewSize();
+    mouse = { x: ((ev.clientX - r.left) / r.width) * view.w, y: ((ev.clientY - r.top) / r.height) * view.h };
   };
-  canvas.addEventListener('pointermove', at);
-  canvas.addEventListener('pointerdown', ev => { if (ev.button === 0) { at(ev); mouseDown = mouseTap = true; window.focus(); } });
-  canvas.width = VIEW_W * TILE;
+  let owner: number | null = null;
+  canvas.addEventListener('pointermove', ev => { if (ev.pointerType === 'mouse' || ev.pointerId === owner) at(ev); });
+  canvas.addEventListener('pointerdown', ev => {
+    // Clic derecho: esquiva. El izquierdo (o un dedo) ataca hacia ese punto.
+    if (ev.button === 2) { buffer.pressDodge(); return; }
+    if (ev.button !== 0) return;
+    owner = ev.pointerId; at(ev); buffer.boardDown(ev.pointerId); window.focus();
+  });
+  canvas.addEventListener('contextmenu', ev => ev.preventDefault());
 }
-export function holdButton(button: HTMLButtonElement, key: string) {
-  button.addEventListener('pointerdown', ev => { ev.preventDefault(); button.setPointerCapture(ev.pointerId); press(key); });
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, () => release(key));
+/** Botón que cuenta como una tecla mantenida mientras se toca. */
+export function holdButton<T extends HTMLElement>(button: T, key: string) {
+  button.addEventListener('pointerdown', ev => { ev.preventDefault(); button.setPointerCapture(ev.pointerId); button.classList.add('down'); buffer.press(key); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, () => { button.classList.remove('down'); buffer.release(key); });
+  button.addEventListener('contextmenu', ev => ev.preventDefault());
   return button;
 }
-export function aim(game: Game, view: View): Pos | null {
-  return arrowAim(arrows) ?? (mouseDown ? toMouse(game, view) : null);
+/** Botón de acción instantánea: responde al tocar, sin esperar a levantar el dedo. */
+export function tapButton<T extends HTMLElement>(button: T, action: () => void) {
+  button.addEventListener('pointerdown', ev => { ev.preventDefault(); action(); });
+  button.addEventListener('contextmenu', ev => ev.preventDefault());
+  // El teclado y los lectores de pantalla activan con un clic sin puntero.
+  button.addEventListener('click', ev => { if ((ev as MouseEvent).detail === 0) action(); });
+  return button;
+}
+/**
+ * Joystick flotante: el centro es donde apoyas el pulgar dentro de la zona, así no hay que buscarlo.
+ * Si el dedo se aleja más que el radio, el centro lo sigue para que cambiar de sentido sea inmediato.
+ */
+export function joystick(zone: HTMLElement, base: HTMLElement, knob: HTMLElement) {
+  const RADIUS = 48;
+  let id: number | null = null, centre: Pos = { x: 0, y: 0 };
+  const draw = (dx: number, dy: number) => { knob.style.transform = `translate(${dx}px, ${dy}px)`; };
+  const move = (ev: PointerEvent) => {
+    let dx = ev.clientX - centre.x, dy = ev.clientY - centre.y;
+    const l = Math.hypot(dx, dy);
+    if (l > RADIUS) {
+      centre.x += dx * (1 - RADIUS / l); centre.y += dy * (1 - RADIUS / l);
+      dx *= RADIUS / l; dy *= RADIUS / l;
+      place();
+    }
+    draw(dx, dy); buffer.setStick(dx / RADIUS, dy / RADIUS);
+  };
+  const place = () => {
+    const r = zone.getBoundingClientRect();
+    base.style.left = `${centre.x - r.left}px`; base.style.top = `${centre.y - r.top}px`;
+  };
+  const stop = (ev: PointerEvent) => {
+    if (ev.pointerId !== id) return;
+    id = null; zone.classList.remove('active'); base.style.left = ''; base.style.top = ''; draw(0, 0); buffer.setStick(null);
+  };
+  zone.addEventListener('pointerdown', ev => {
+    ev.preventDefault();
+    if (id !== null) return;
+    id = ev.pointerId; zone.setPointerCapture(id); zone.classList.add('active');
+    centre = { x: ev.clientX, y: ev.clientY }; place(); move(ev);
+  });
+  zone.addEventListener('pointermove', ev => { if (ev.pointerId === id) move(ev); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) zone.addEventListener(type, stop);
+  zone.addEventListener('contextmenu', ev => ev.preventDefault());
 }
 const toMouse = (game: Game, view: View): Pos | null =>
   mouse ? { x: view.camX + mouse.x - game.s.player.x, y: view.camY + mouse.y - game.s.player.y } : null;
-export function read(game: Game, view: View): Input {
-  const down = (k: string) => (held.has(k) || tapped.has(k) ? 1 : 0);
-  // Un toque de flecha o un clic muy corto también cuentan.
-  const taps = arrowAim([...tapped].filter(k => ARROWS[k]));
-  const input: Input = {
-    mx: down('d') - down('a'), my: down('s') - down('w'),
-    aim: aim(game, view) ?? taps ?? (mouseTap ? toMouse(game, view) : null), attack: !!down(' '),
-  };
-  tapped.clear(); mouseTap = false;
-  return input;
-}
+export const aim = (game: Game, view: View) => buffer.aim(() => toMouse(game, view));
+export const read = (game: Game, view: View): Input => buffer.read(() => toMouse(game, view));

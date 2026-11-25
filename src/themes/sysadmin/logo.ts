@@ -1,7 +1,7 @@
 /** El rótulo del juego: letras de neón viejo que la infección está empezando a comerse. */
-import { disc, line, makeCanvas, noise, sprite } from './art';
+import { disc, line, makeCanvas, noise } from '../../ui/pixel';
 
-export function title(): HTMLCanvasElement {
+export function logo(sprite: (name: string) => HTMLCanvasElement): HTMLCanvasElement {
   const W = 240, H = 52, c = makeCanvas(W, H);
   c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'sudo Dungeon');
   const paint = () => {

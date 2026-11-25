@@ -19,3 +19,14 @@ export function itemSlot(code: string, shift: boolean): number | null {
   const digit = code.match(/^(?:Digit|Numpad)([1-8])$/);
   return digit && !shift ? Number(digit[1]) - 1 : null;
 }
+
+/** Zona muerta del joystick: por debajo, el pulgar apoyado no mueve. */
+export const STICK_DEAD = 0.22;
+/** Del joystick (-1..1) a una dirección de movimiento, o nada dentro de la zona muerta. */
+export function stickMove(x: number, y: number): Pos | null {
+  const l = Math.hypot(x, y);
+  return l < STICK_DEAD ? null : { x: x / l, y: y / l };
+}
+
+/** Tecla que esquiva. Con WASD cae bajo el meñique. */
+export const isDodgeKey = (key: string) => key === 'shift';
