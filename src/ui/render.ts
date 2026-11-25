@@ -1,4 +1,5 @@
 import { canSee } from '../engine/fov';
+import { shotRadius } from '../engine/hitbox';
 import type { Game } from '../engine/game';
 import type { Pos } from '../engine/types';
 import { disc, frames, line, makeCanvas, noise, ring, sprite } from './art';
@@ -146,11 +147,11 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   bodies.sort((a, b) => a.y - b.y).forEach(b => b.draw());
 
   for (const b of s.projectiles) {
-    const at = lerp(`b${b.uid}`, b, alpha), x = at.x * ART - cx, y = at.y * ART - cy - 5;
+    const at = lerp(`b${b.uid}`, b, alpha), x = at.x * ART - cx, y = at.y * ART - cy - 3; // misma altura que el arco y los cuerpos
     const speed = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / speed, uy = b.vy / speed;
     const [outer, mid] = !b.friendly ? ['#8c2468', '#f2599f'] : b.pierce ? ['#a9561b', '#fbd34a'] : ['#4e8f2e', '#a8ec5a'];
-    const r = b.pierce ? 4 : 2.6;
-    shadow(x, y + 11, r);
+    const r = shotRadius(b.pierce) * ART - 1; // el borde dibujado (r + 1) es el que impacta
+    shadow(x, y + 9, r);
     for (let i = 4; i >= 1; i--) disc(g, x - ux * i * (b.pierce ? 5 : 3), y - uy * i * (b.pierce ? 5 : 3), Math.max(0.6, r - i * 0.6), outer);
     disc(g, x, y, r + 1, outer); disc(g, x, y, r, mid); disc(g, x, y, r - 1.8, '#fff3da');
   }

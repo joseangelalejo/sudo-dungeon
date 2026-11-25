@@ -1,17 +1,17 @@
 import type { Game } from '../engine/game';
 import type { Input, Pos } from '../engine/types';
+import { ARROWS, arrowAim } from './input-rules';
 import { TILE, VIEW_H, VIEW_W, type View } from './render';
 
 const held = new Set<string>();
-/** Orden de pulsación de las flechas: manda la última. */
+/** Flechas pulsadas, en orden: dos de distinto eje dan una diagonal. */
 let arrows: string[] = [];
-let mouse: Pos | null = null, mouseDown = false;
+let mouse: Pos | null = null, mouseDown = false, mouseTap = false;
 /** Pulsaciones muy cortas: se conservan hasta el siguiente tick. */
 const tapped = new Set<string>();
-const ARROWS: Record<string, Pos> = { arrowup: { x: 0, y: -1 }, arrowdown: { x: 0, y: 1 }, arrowleft: { x: -1, y: 0 }, arrowright: { x: 1, y: 0 } };
 const GAME_KEYS = new Set([...Object.keys(ARROWS), ' ']);
 
-export function reset() { held.clear(); tapped.clear(); arrows = []; mouseDown = false; }
+export function reset() { held.clear(); tapped.clear(); arrows = []; mouseDown = false; mouseTap = false; }
 function press(k: string) {
   held.add(k); tapped.add(k);
   if (ARROWS[k]) arrows = [...arrows.filter(a => a !== k), k];
@@ -38,7 +38,7 @@ export function bindMouse(canvas: HTMLCanvasElement) {
     mouse = { x: ((ev.clientX - r.left) / r.width) * VIEW_W, y: ((ev.clientY - r.top) / r.height) * VIEW_H };
   };
   canvas.addEventListener('pointermove', at);
-  canvas.addEventListener('pointerdown', ev => { if (ev.button === 0) { at(ev); mouseDown = true; window.focus(); } });
+  canvas.addEventListener('pointerdown', ev => { if (ev.button === 0) { at(ev); mouseDown = mouseTap = true; window.focus(); } });
   canvas.width = VIEW_W * TILE;
 }
 export function holdButton(button: HTMLButtonElement, key: string) {
@@ -47,18 +47,18 @@ export function holdButton(button: HTMLButtonElement, key: string) {
   return button;
 }
 export function aim(game: Game, view: View): Pos | null {
-  const arrow = arrows[arrows.length - 1];
-  if (arrow) return ARROWS[arrow];
-  if (mouseDown && mouse) return { x: view.camX + mouse.x - game.s.player.x, y: view.camY + mouse.y - game.s.player.y };
-  return null;
+  return arrowAim(arrows) ?? (mouseDown ? toMouse(game, view) : null);
 }
+const toMouse = (game: Game, view: View): Pos | null =>
+  mouse ? { x: view.camX + mouse.x - game.s.player.x, y: view.camY + mouse.y - game.s.player.y } : null;
 export function read(game: Game, view: View): Input {
   const down = (k: string) => (held.has(k) || tapped.has(k) ? 1 : 0);
-  const tap = [...tapped].find(k => ARROWS[k]);
+  // Un toque de flecha o un clic muy corto también cuentan.
+  const taps = arrowAim([...tapped].filter(k => ARROWS[k]));
   const input: Input = {
     mx: down('d') - down('a'), my: down('s') - down('w'),
-    aim: aim(game, view) ?? (tap ? ARROWS[tap] : null), attack: !!down(' '),
+    aim: aim(game, view) ?? taps ?? (mouseTap ? toMouse(game, view) : null), attack: !!down(' '),
   };
-  tapped.clear();
+  tapped.clear(); mouseTap = false;
   return input;
 }

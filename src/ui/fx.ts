@@ -1,5 +1,6 @@
 /** Animaciones de combate: armas, ondas, partículas, textos y sacudidas. Solo visual. */
-import { MELEE_REACH, type Fx, type Game } from '../engine/game';
+import type { Fx, Game } from '../engine/game';
+import { MELEE_REACH, NOVA_REACH, NOVA_TIME, SWING_TIME, ease, swingArc, waveRadius } from '../engine/hitbox';
 import { disc, line, ring, sprite } from './art';
 import { ART } from './scenery';
 
@@ -33,7 +34,6 @@ function burst(x: number, y: number, n: number, colors: string[], speed: number,
   if (particles.length > 500) particles.splice(0, particles.length - 500);
 }
 const label = (x: number, y: number, text: string, color: string, size = 1, life = 0.8) => labels.push({ x, y, text, color, size, life, age: 0 });
-const ease = (t: number) => 1 - (1 - t) ** 3;
 
 export function push(game: Game, list: Fx[]) {
   const cls = game.s.player.cls;
@@ -41,14 +41,15 @@ export function push(game: Game, list: Fx[]) {
     const x = f.x * ART, y = f.y * ART - 5, a = f.angle ?? 0;
     switch (f.kind) {
       case 'slash': {
-        attack.angle = a; attack.age = 0; attack.side = -attack.side;
-        const dir = attack.side, reach = MELEE_REACH * ART + 3;
+        const dir = f.value === 1 ? 1 : -1;
+        attack.angle = a; attack.age = 0; attack.side = dir;
+        const reach = MELEE_REACH * ART;
         const edge = cls === 'devops' ? ['#fff3da', '#fbd34a', '#f7922d'] : ['#fff3da', '#86f3e6', '#4796a0'];
-        add(0.26, (g, t, ox, oy) => {
-          // Media luna que barre el arco, gruesa delante y deshilachada detrás
-          const head = ease(Math.min(1, t * 1.7)) * 2.7, tail = Math.max(0, ease(Math.max(0, t * 1.5 - 0.5)) * 2.7);
+        add(SWING_TIME, (g, t, ox, oy) => {
+          // Media luna que barre el arco, gruesa delante y deshilachada detrás. Es la misma zona que hiere.
+          const arc = swingArc(a, dir, t);
           for (let k = 0; k < 3; k++) {
-            const from = a + dir * (-1.35 + tail + k * 0.18), to = a + dir * (-1.35 + head);
+            const from = arc.from + dir * k * 0.18, to = arc.to;
             if ((to - from) * dir > 0) ring(g, ox, oy, reach - k * 4, edge[k], 3 - k, from, to);
           }
         }, true);
@@ -134,7 +135,7 @@ function skill(game: Game, f: Fx, x: number, y: number) {
         });
         burst(tx, ty, 26, ['#ff7a5c', '#fff3da', '#8f2a24'], 140, 0.5);
       }
-      attack.age = 0;
+      attack.angle = f.angle ?? attack.angle; attack.age = 0;
       shake = 5;
       break;
     case 'pierce':
@@ -145,9 +146,9 @@ function skill(game: Game, f: Fx, x: number, y: number) {
       }, true);
       break;
     case 'nova': { // docker prune: onda expansiva que lanza contenedores
-      const r = 2.6 * ART;
-      add(0.55, (g, t) => {
-        ring(g, x, y + 5, ease(t) * r, '#f7922d', t < 0.55 ? 4 : 2); ring(g, x, y + 5, ease(t) * r * 0.8, '#fbd34a', 2);
+      const r = NOVA_REACH * ART;
+      add(NOVA_TIME, (g, t) => {
+        ring(g, x, y + 5, waveRadius(t) * ART, '#f7922d', t < 0.55 ? 4 : 2); ring(g, x, y + 5, waveRadius(t) * ART * 0.8, '#fbd34a', 2);
         for (let i = 0; i < 8; i++) {
           const b = (i / 8) * Math.PI * 2 + 0.3, d = ease(t) * r * 0.95, bx = Math.round(x + Math.cos(b) * d), by = Math.round(y + Math.sin(b) * d - Math.sin(t * Math.PI) * 10);
           if (t > 0.85) continue;

@@ -29,7 +29,7 @@ function think(g: Game): Input {
   if (near.length) {
     if (p.cls === 'sysadmin' && near.length > 1 && !p.shield) g.skill(1);
     if (p.cls !== 'devops' || g.targets(2.6).length > 1) g.skill(0);
-    const t = near[0], d = Math.hypot(t.x - p.x, t.y - p.y), keep = g.cls.range > 1 ? 3.5 : 1.15;
+    const t = near[0], d = Math.hypot(t.x - p.x, t.y - p.y), keep = g.cls.range > 1 ? 3.5 : Number(process.env.KEEP ?? 1.15);
     // Si lleva un rato sin acertar (esquinas), se acerca por el pasillo en vez de mantener la distancia.
     const blocked = !Array.from({ length: 12 }, (_, i) => i / 12).every(f => g.fits(p.x + (t.x - p.x) * f, p.y + (t.y - p.y) * f, 0.12));
     const move = d < keep && !blocked ? { x: p.x - t.x, y: p.y - t.y } : walk(g, t);
@@ -43,7 +43,7 @@ function think(g: Game): Input {
   return { ...IDLE, mx: dir.x, my: dir.y };
 }
 for (const c of sysadmin.classes) {
-  let wins = 0, floors = 0, secs = 0, stuck = 0; const N = 80;
+  let wins = 0, floors = 0, secs = 0, stuck = 0; const N = Number(process.env.RUNS ?? 80);
   for (let seed = 1; seed <= N; seed++) {
     const g = Game.create(sysadmin, c.id, seed);
     let input = IDLE;

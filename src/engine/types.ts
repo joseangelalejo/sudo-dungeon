@@ -28,6 +28,10 @@ export interface Projectile extends Pos {
   uid: number; vx: number; vy: number; ttl: number; damage: number;
   friendly: boolean; pierce: boolean; source: string; hits: number[];
 }
+/** Golpe cuerpo a cuerpo en curso. */
+export interface Swing { angle: number; side: 1 | -1; age: number; hits: number[] }
+/** Onda de área en curso. */
+export interface Wave extends Pos { age: number; damage: number; hits: number[] }
 export interface Input { mx: number; my: number; aim: Pos | null; attack: boolean }
 export interface GroundItem extends Pos { def: string }
 export interface Player extends Pos {
@@ -35,11 +39,15 @@ export interface Player extends Pos {
   level: number; xp: number; shield: number; shieldTurns: number;
   armor: string | null; weapon: string | null; inventory: string[];
   dirX: number; dirY: number; attackCd: number; skillCd: number; invuln: number; hazardCd: number;
+  /** Opcional: las partidas guardadas antes no lo tienen. */
+  swing?: Swing | null;
 }
 export type GameEvent = 'shoot' | 'swing' | 'hit' | 'hurt' | 'kill' | 'pickup' | 'use' | 'skill' | 'stairs' | 'levelup' | 'death' | 'win' | 'deny';
 export interface GameState {
   version: 2; seed: number; rng: number; floor: number; ticks: number; kills: number; nextUid: number;
   w: number; h: number; tiles: number[]; seen: number[]; hazard: number[];
   stairs: Pos | null; player: Player; enemies: Enemy[]; items: GroundItem[]; projectiles: Projectile[];
+  /** Opcional: las partidas guardadas antes no lo tienen. */
+  wave?: Wave | null;
   log: string[]; status: 'playing' | 'dead' | 'won'; cause: string;
 }

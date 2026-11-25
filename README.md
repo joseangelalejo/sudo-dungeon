@@ -14,7 +14,7 @@ Roguelike dungeon crawler de acción en tiempo real para el navegador. Eres quie
 Un sótano de servidores tomado por una infección que crece como un hongo. El juego se dibuja a baja resolución y se amplía; sprites, escenario y efectos están hechos con código (`src/themes/sysadmin/sprites.ts`, `src/ui/scenery.ts`, `src/ui/fx.ts`). Las tipografías (Pixelify Sans, Courier Prime y Gochi Hand, licencia SIL OFL) van incluidas en la compilación mediante Fontsource.
 
 ## Controles
-WASD: mover · Flechas: atacar o disparar hacia ese lado · Ratón: apuntar y atacar · Espacio: atacar al más cercano · Q / E: habilidades · 1-8: usar objeto · Mayús+número o clic derecho: tirarlo · Enter: bajar · P o Esc: pausa · M: sonido
+WASD: mover · Flechas: atacar o disparar hacia ese lado (dos a la vez, en diagonal) · Ratón: apuntar y atacar · Espacio: atacar al más cercano · Q / E: habilidades · 1-8: usar objeto · Enter: bajar · P o Esc: pausa · M: sonido
 
 ## Desarrollo
 ```bash

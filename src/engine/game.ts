@@ -1,14 +1,16 @@
 import { canSee, lineOfSight, reveal, tileOf } from './fov';
 import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
+import { MELEE_REACH, NOVA_REACH, NOVA_TIME, SWING_TIME, shotRadius, swingArc, touchCircle, touchSector, waveRadius } from './hitbox';
 import type { ClassId, Enemy, GameEvent, GameState, Input, Pos, Projectile, Theme } from './types';
 
 export const MAP_W = 40, MAP_H = 26, INVENTORY = 8, HAZARD_DAMAGE = 2;
 /** Paso fijo de simulación: mismas entradas y semilla dan la misma partida. */
 export const TICK_RATE = 60, DT = 1 / TICK_RATE;
 export const PLAYER_R = 0.3, ENEMY_R = 0.32, BOSS_R = 0.45;
-export const MELEE_REACH = 1.22;
-const HAZARD_CAP = 60, INVULN = 0.8;
+/** Radio del cuerpo para recibir golpes. Cubre lo que se ve del sprite; es mayor que el de colisión. */
+export const HURT_R = 0.42, BOSS_HURT_R = 0.68;
+const HAZARD_CAP = 60, INVULN = 0.8, STRIKE_REACH = 1.9;
 const SPEED: Record<string, number> = { sysadmin: 4.6, pentester: 5.2, devops: 4.9 };
 export const IDLE: Input = { mx: 0, my: 0, aim: null, attack: false };
 
@@ -76,7 +78,7 @@ export class Game {
     const s = this.s, last = s.floor === this.theme.floors;
     const { tiles, rooms } = generate(s, s.w, s.h);
     s.tiles = tiles; s.seen = tiles.map(() => 0); s.hazard = tiles.map(() => 0);
-    s.enemies = []; s.items = []; s.projectiles = []; this.flow = null;
+    s.enemies = []; s.items = []; s.projectiles = []; s.wave = null; s.player.swing = null; this.flow = null;
     Object.assign(s.player, mid(center(rooms[0])));
     s.player.invuln = 1;
     const end = center(rooms[rooms.length - 1]);
@@ -130,6 +132,8 @@ export class Game {
     const aim = input.aim ? unit(input.aim.x, input.aim.y) : null;
     if (aim && (aim.x || aim.y)) { p.dirX = aim.x; p.dirY = aim.y; }
     if (input.attack || aim) this.attack(aim);
+    this.updateSwing();
+    this.updateWave();
 
     this.pickup();
     if (this.onStairs && s.ticks % 20 === 0) this.log(`Has encontrado ${this.theme.words.stairs}. Pulsa Enter para bajar.`);
@@ -141,6 +145,25 @@ export class Game {
       p.hazardCd = 0.8; this.hurt(HAZARD_DAMAGE, this.theme.words.hazard, true);
     }
     if (s.ticks % 6 === 0) reveal(s);
+  }
+
+  hurtRadius(e: Enemy) { return this.enemyDef(e).behaviour === 'boss' ? BOSS_HURT_R : HURT_R; }
+
+  /** ¿Se puede ir en línea recta de a hasta b sin cruzar una pared? Una esquina exacta exige las dos casillas libres. */
+  clearPath(a: Pos, b: Pos): boolean {
+    let x = Math.floor(a.x), y = Math.floor(a.y);
+    const dx = b.x - a.x, dy = b.y - a.y, sx = Math.sign(dx), sy = Math.sign(dy);
+    const stepX = Math.abs(1 / dx), stepY = Math.abs(1 / dy);
+    let tx = dx ? (dx > 0 ? x + 1 - a.x : a.x - x) * stepX : Infinity;
+    let ty = dy ? (dy > 0 ? y + 1 - a.y : a.y - y) * stepY : Infinity;
+    while (Math.min(tx, ty) <= 1) {
+      if (Math.abs(tx - ty) < 1e-9) {
+        if (!this.isFloor(x + sx, y) || !this.isFloor(x, y + sy)) return false;
+        x += sx; y += sy; tx += stepX; ty += stepY;
+      } else if (tx < ty) { x += sx; tx += stepX; } else { y += sy; ty += stepY; }
+      if (!this.isFloor(x, y)) return false;
+    }
+    return true;
   }
 
   /** Enemigos a tiro y sin paredes por medio, del más cercano al más lejano. */
@@ -155,6 +178,13 @@ export class Game {
     return t ? unit(t.x - p.x, t.y - p.y) : { x: p.dirX, y: p.dirY };
   }
 
+  /** Cuerpo a cuerpo: mira al cuerpo más cercano que se pueda alcanzar sin cruzar paredes. */
+  private meleeAim(): Pos {
+    const p = this.s.player, gap = (e: Enemy) => dist(p, e) - this.hurtRadius(e);
+    const t = this.targets(MELEE_REACH + BOSS_HURT_R + 0.2).filter(e => this.clearPath(p, e)).sort((a, b) => gap(a) - gap(b) || a.hp - b.hp)[0];
+    return t ? unit(t.x - p.x, t.y - p.y) : { x: p.dirX, y: p.dirY };
+  }
+
   private shoot(from: Pos, dir: Pos, speed: number, ttl: number, damage: number, friendly: boolean, source: string, pierce = false) {
     this.s.projectiles.push({ uid: this.s.nextUid++, x: from.x, y: from.y, vx: dir.x * speed, vy: dir.y * speed, ttl, damage, friendly, source, pierce, hits: [] });
   }
@@ -164,7 +194,7 @@ export class Game {
     const p = this.s.player;
     if (p.attackCd > 0) return;
     const ranged = this.cls.range > 1;
-    const dir = aim ?? this.autoAim(ranged ? this.cls.range + 1 : MELEE_REACH + 0.5);
+    const dir = aim ?? (ranged ? this.autoAim(this.cls.range + 1) : this.meleeAim());
     p.dirX = dir.x; p.dirY = dir.y;
     if (ranged) {
       p.attackCd = 0.42;
@@ -174,15 +204,42 @@ export class Game {
       return;
     }
     p.attackCd = 0.45;
-    this.show('slash', p, { angle: Math.atan2(dir.y, dir.x) });
+    const angle = Math.atan2(dir.y, dir.x), side = p.swing?.side === -1 ? 1 : -1;
+    p.swing = { angle, side, age: 0, hits: [] };
+    this.show('slash', p, { angle, value: side });
     this.events.push('swing');
-    for (const e of this.targets(MELEE_REACH + BOSS_R)) {
-      const d = dist(p, e);
-      if (d > MELEE_REACH + this.radius(e) - ENEMY_R) continue;
-      // Arco de unos 150 grados; a quemarropa golpea siempre.
-      if (d > 0.7 && ((e.x - p.x) * dir.x + (e.y - p.y) * dir.y) / d < 0.25) continue;
-      this.damage(e, this.attackPower, false, dir);
+  }
+
+  /** El golpe hiere mientras se ve: en cada tick, lo que toque la media luna, una sola vez por ataque. */
+  private updateSwing() {
+    const p = this.s.player, w = p.swing;
+    if (!w || w.age >= SWING_TIME) return;
+    w.age += DT;
+    if (w.age >= SWING_TIME) return;
+    const { from, to } = swingArc(w.angle, w.side, w.age / SWING_TIME);
+    for (const e of [...this.s.enemies]) {
+      if (w.hits.includes(e.uid)) continue;
+      const at = touchSector(p, from, to, MELEE_REACH, e, this.hurtRadius(e));
+      if (!at || !this.clearPath(p, at)) continue;
+      w.hits.push(e.uid);
+      this.damage(e, this.attackPower, false, { x: Math.cos(w.angle), y: Math.sin(w.angle) });
     }
+  }
+
+  /** Onda de área: crece desde donde se lanzó y hiere al llegar a cada cuerpo. */
+  private updateWave() {
+    const w = this.s.wave;
+    if (!w) return;
+    w.age += DT;
+    const radius = waveRadius(Math.min(1, w.age / NOVA_TIME));
+    for (const e of [...this.s.enemies]) {
+      if (w.hits.includes(e.uid)) continue;
+      const at = touchCircle(w, radius, e, this.hurtRadius(e));
+      if (!at || !this.clearPath(w, at)) continue;
+      w.hits.push(e.uid);
+      this.damage(e, w.damage, false, unit(e.x - w.x, e.y - w.y));
+    }
+    if (w.age >= NOVA_TIME) this.s.wave = null;
   }
 
   private damage(e: Enemy, raw: number, pierce = false, push?: Pos) {
@@ -261,9 +318,12 @@ export class Game {
     let struck: Pos[] = [], angle: number | undefined;
     switch (k.kind) {
       case 'strike': {
-        const t = this.targets(1.9)[0];
+        // Alcance propio de 1,9; un cuerpo más grande se alcanza antes.
+        const t = this.targets(STRIKE_REACH + BOSS_HURT_R - HURT_R)
+          .find(e => dist(p, e) <= STRIKE_REACH + this.hurtRadius(e) - HURT_R && this.clearPath(p, e));
         if (!t) return this.deny('No hay objetivos a tu alcance.');
         struck = [{ x: t.x, y: t.y }];
+        angle = Math.atan2(t.y - p.y, t.x - p.x);
         this.damage(t, Math.round(this.attackPower * k.power), false, unit(t.x - p.x, t.y - p.y));
         break;
       }
@@ -274,10 +334,9 @@ export class Game {
         break;
       }
       case 'nova': {
-        const ts = this.targets(2.6);
-        if (!ts.length) return this.deny('No hay objetivos cerca.');
-        struck = ts.map(t => ({ x: t.x, y: t.y }));
-        for (const t of ts) this.damage(t, Math.round(this.attackPower * k.power), false, unit(t.x - p.x, t.y - p.y));
+        const reachable = this.s.enemies.some(e => { const at = touchCircle(p, NOVA_REACH, e, this.hurtRadius(e)); return !!at && this.clearPath(p, at); });
+        if (!reachable) return this.deny('No hay objetivos cerca.');
+        this.s.wave = { x: p.x, y: p.y, age: 0, damage: Math.round(this.attackPower * k.power), hits: [] };
         break;
       }
       case 'shield': p.shield = k.power; p.shieldTurns = 5; break;
@@ -294,10 +353,13 @@ export class Game {
     return true;
   }
 
+  /** Devuelve cuántas casillas infectadas ha limpiado. */
   private cleanse(radius: number) {
     const at = tileOf(this.s.player);
+    let cleaned = 0;
     for (let i = 0; i < this.s.hazard.length; i++)
-      if (this.s.hazard[i] && Math.max(Math.abs(i % this.s.w - at.x), Math.abs(Math.floor(i / this.s.w) - at.y)) <= radius) this.s.hazard[i] = 0;
+      if (this.s.hazard[i] && Math.max(Math.abs(i % this.s.w - at.x), Math.abs(Math.floor(i / this.s.w) - at.y)) <= radius) { this.s.hazard[i] = 0; cleaned++; }
+    return cleaned;
   }
 
   use(slot: number): boolean {
@@ -311,19 +373,15 @@ export class Game {
       if (p.cpu >= p.maxCpu) return this.deny('Ya estás al máximo.');
       p.cpu = Math.min(p.maxCpu, p.cpu + d.power);
     } else if (d.kind === 'cleanse') {
-      this.cleanse(d.power);
-      for (const t of this.targets(d.power)) this.damage(t, 6, true);
-    }
+      const cleaned = this.cleanse(d.power), threats = this.targets(d.power);
+      if (!cleaned && !threats.length) return this.deny('No hay nada que limpiar cerca.');
+      for (const t of threats) this.damage(t, 6, true);
+    } else return false; // Armas y armaduras se equipan al recogerlas: no se consumen.
     this.show('item', p, { id: d.kind, value: d.power });
     p.inventory.splice(slot, 1);
     this.log(`Usas ${d.name}.`);
     this.events.push('use');
     return true;
-  }
-
-  drop(slot: number) {
-    const [id] = this.s.player.inventory.splice(slot, 1);
-    if (id) this.log(`Descartas ${this.itemDef(id).name}.`);
   }
 
   private hurt(raw: number, source: string, ignoreDefense = false) {
@@ -351,11 +409,12 @@ export class Game {
   private updateProjectiles() {
     const s = this.s, keep: Projectile[] = [];
     for (const b of s.projectiles) {
+      const from = { x: b.x, y: b.y };
       b.ttl -= DT; b.x += b.vx * DT; b.y += b.vy * DT;
-      if (!this.isFloor(b.x, b.y)) { this.show('wall', { x: b.x - b.vx * DT, y: b.y - b.vy * DT }, { id: b.friendly ? 'friendly' : 'enemy' }); continue; }
+      if (!this.clearPath(from, b)) { this.show('wall', from, { id: b.friendly ? 'friendly' : 'enemy' }); continue; }
       if (b.ttl <= 0) continue;
       if (b.friendly) {
-        const e = s.enemies.find(o => !b.hits.includes(o.uid) && dist(o, b) < this.radius(o) + 0.15);
+        const e = s.enemies.find(o => !b.hits.includes(o.uid) && dist(o, b) < this.hurtRadius(o) + shotRadius(b.pierce) && this.clearPath(b, o));
         if (e) {
           b.hits.push(e.uid);
           this.damage(e, b.damage, b.pierce, unit(b.vx, b.vy));

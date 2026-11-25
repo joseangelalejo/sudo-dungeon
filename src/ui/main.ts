@@ -11,6 +11,8 @@ import { sysadmin as theme } from '../themes/sysadmin';
 import * as audio from './audio';
 import { draw, snapshot, sprite, TILE, VIEW_H, VIEW_W, type View } from './render';
 import * as controls from './controls';
+import { itemSlot } from './input-rules';
+import { SWING_TIME } from '../engine/hitbox';
 import * as fx from './fx';
 import * as store from './store';
 
@@ -49,7 +51,11 @@ function start(cls: string) {
 }
 function resume() {
   const run = savedRun();
-  if (run) enter(new Game(theme, run));
+  if (!run) return;
+  // Un golpe a medias ya no tiene animación: tampoco debe seguir hiriendo.
+  if (run.player.swing) run.player.swing.age = SWING_TIME;
+  run.wave = null;
+  enter(new Game(theme, run));
 }
 
 let lastSave = 0, lastKills = 0, lastFloor = 1, hudKey = '', hudAt = 0;
@@ -115,8 +121,8 @@ function accountPanel(): HTMLElement {
 }
 
 const KEYS: [string[], string][] = [
-  [['W', 'A', 'S', 'D'], 'Moverte'], [['← ↑ ↓ →'], 'Atacar hacia ese lado'], [['Ratón'], 'Apuntar y atacar'], [['Espacio'], 'Atacar al más cercano'],
-  [['Q', 'E'], 'Habilidades'], [['1', '8'], 'Usar objeto (con Mayús, tirarlo)'], [['Enter'], 'Bajar de piso'], [['P', 'Esc'], 'Pausa'], [['M'], 'Sonido'],
+  [['W', 'A', 'S', 'D'], 'Moverte'], [['← ↑ ↓ →'], 'Atacar hacia ese lado (dos: diagonal)'], [['Ratón'], 'Apuntar y atacar'], [['Espacio'], 'Atacar al más cercano'],
+  [['Q', 'E'], 'Habilidades'], [['1', '8'], 'Usar objeto'], [['Enter'], 'Bajar de piso'], [['P', 'Esc'], 'Pausa'], [['M'], 'Sonido'],
 ];
 function menu() {
   const m = store.data.meta, run = savedRun();
@@ -166,7 +172,7 @@ function explain<T extends HTMLElement>(el: T, text: string): T {
 function itemText(id: string) {
   const d = game!.itemDef(id);
   const effect = { heal: `recupera ${d.power} de ${theme.words.hp.toLowerCase()}`, energy: `recupera ${d.power} de CPU`, cleanse: 'limpia la infección y daña alrededor', armor: `+${d.power} de defensa`, weapon: `+${d.power} de ataque` }[d.kind];
-  return `${d.name}: ${effect}. Clic derecho para tirarlo.`;
+  return `${d.name}: ${effect}.`;
 }
 /** Solo rehace el panel cuando cambia algo: si no, los botones no se podrían pulsar. */
 function update(force = false) {
@@ -191,7 +197,8 @@ function update(force = false) {
       b.setAttribute('aria-label', `${i + 1}: ${id ? game!.itemDef(id).name : 'vacío'}`);
       b.append(h('span', {}, String(i + 1)));
       if (id) b.append(icon(game!.itemDef(id).sprite));
-      b.oncontextmenu = ev => { ev.preventDefault(); command(g => g.drop(i)); };
+      // El clic derecho (o dejar el dedo puesto) no hace nada.
+      b.oncontextmenu = ev => ev.preventDefault();
       return explain(b, id ? itemText(id) : `Hueco ${i + 1} vacío.`);
     })),
     h('p', { className: 'hint' }, hint),
@@ -232,10 +239,10 @@ controls.onKey((k, ev) => {
   if (screen !== 'game' || !game) return;
   if (k === 'p' || k === 'escape') return setPaused(!paused);
   if (k === 'r' && game.s.status !== 'playing') return start(game.s.player.cls);
-  const digit = ev.code.match(/^(?:Digit|Numpad)([1-8])$/);
+  const slot = itemSlot(ev.code, ev.shiftKey);
   if (k === 'q' || k === 'e') command(g => g.skill(k === 'q' ? 0 : 1, controls.aim(g, view)));
   else if (k === 'enter') command(g => g.descend());
-  else if (digit) command(g => (ev.shiftKey ? g.drop(Number(digit[1]) - 1) : g.use(Number(digit[1]) - 1)));
+  else if (slot !== null) command(g => g.use(slot));
 });
 window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
 // Si la ventana pierde el foco, pausa: nadie quiere morir mirando otra pestaña.
