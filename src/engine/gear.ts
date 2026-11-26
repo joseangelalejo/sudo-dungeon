@@ -64,10 +64,10 @@ function rollRarity(s: { rng: number }, floor: number, luck: number): Rarity {
 }
 
 /** Crea una pieza al azar para esta clase. `luck` mejora la calidad (cofres y tienda). */
-export function rollGear(theme: Theme, s: GameState, cls: ClassDef, luck = 0, slot?: Slot): Gear {
+export function rollGear(theme: Theme, s: GameState, cls: ClassDef, luck = 0, slot?: Slot, atLeast: Rarity = 0): Gear {
   const r = int(s, 0, 99);
   const type: Slot = slot ?? (r < 40 ? 'weapon' : r < 70 ? 'armor' : 'module');
-  let rarity = rollRarity(s, s.floor, luck);
+  let rarity = Math.max(atLeast, rollRarity(s, s.floor, luck)) as Rarity;
   // Un módulo sin efecto no serviría de nada.
   if (type === 'module' && rarity === 0) rarity = 1;
   const effects = theme.effects.filter(e => e.slot === type);

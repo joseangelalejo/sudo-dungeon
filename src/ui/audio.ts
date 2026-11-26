@@ -97,6 +97,12 @@ const SOUNDS: Record<GameEvent, () => void> = {
   block: () => { noiseHit(0.12, 3800, 0.2, 'bandpass', 900); tone(620, 0.07, 'triangle', 0.12, 0, 240); },
   burn: () => noiseHit(0.16, 2200, 0.16, 'bandpass', 600),
   // Cinta rebobinando: notas que suben deprisa.
+  // Élite que aparece: tres notas graves y tensas.
+  elite: () => arp([45, 46, 52], 0.11, 'sawtooth'),
+  // Golpe contra el escudo (metálico) y escudo que se rompe (cristal).
+  guard: () => { tone(1320, 0.06, 'triangle', 0.14, 0, 990); noiseHit(0.05, 4200, 0.12, 'highpass'); },
+  shatter: () => { noiseHit(0.3, 6000, 0.26, 'highpass', 1800); arp([93, 88, 81], 0.04, 'triangle'); },
+  split: () => { tone(220, 0.14, 'sine', 0.26, 0, 660); tone(180, 0.16, 'sine', 0.2, ctx!.currentTime + 0.08, 540); },
   rewind: () => { arp([52, 59, 64, 71, 76], 0.035, 'sawtooth'); noiseHit(0.22, 500, 0.12, 'bandpass', 4200); },
 };
 const lastPlayed = new Map<GameEvent, number>();

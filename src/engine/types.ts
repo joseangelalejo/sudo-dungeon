@@ -50,6 +50,9 @@ export interface EnemyDef {
   /** Tiradores: aviso previo, espera entre disparos y alcance. */
   shot?: { windup: number; recover: number; range: number; speed: number };
 }
+/** Modificador de un enemigo de élite. Las reglas dependen de `id`; nombre y texto son de la ambientación. */
+export type EliteKind = 'replica' | 'cipher' | 'turbo' | 'root' | 'persist';
+export interface EliteDef { id: EliteKind; name: string; desc: string }
 export type ItemKind = 'heal' | 'energy' | 'cleanse' | 'armor' | 'weapon';
 export interface ItemDef { id: string; name: string; sprite: string; kind: ItemKind; power: number; minFloor: number }
 /** Textos del motor que dependen de la ambientación. */
@@ -82,11 +85,12 @@ export interface ThemeText {
   chest: (coins: number) => string; patched: (name: string) => string;
   bought: (name: string, price: number) => string; sold: (name: string, price: number) => string;
   noCoins: string; noShop: string; shopFound: string; scanned: string;
+  eliteSeen: (name: string, desc: string) => string; eliteDown: (name: string, shards: number) => string; copyName: (name: string) => string;
 }
 export interface RunReport { className: string; floor: number; level: number; seconds: number; kills: number; cause: string; seed: number }
 /** Textos de la interfaz propios de la ambientación. */
 export interface ThemeUi {
-  tagline: string; helpNote: string; levelUpShout: string; evadeShout: string; interruptShout: string;
+  tagline: string; helpNote: string; levelUpShout: string; evadeShout: string; interruptShout: string; shatterShout: string;
   deathReport: (r: RunReport) => string; winReport: (r: RunReport) => string;
   rarities: [string, string, string]; slots: Record<Slot, string>;
   coins: string; shards: string; shop: string; shopGreeting: string;
@@ -95,7 +99,7 @@ export interface ThemeUi {
 export interface Theme {
   id: string; text: ThemeText; ui: ThemeUi;
   title: string; floors: number; bossId: string; minionId: string;
-  classes: ClassDef[]; enemies: EnemyDef[]; items: ItemDef[];
+  classes: ClassDef[]; enemies: EnemyDef[]; items: ItemDef[]; elites: EliteDef[];
   effects: EffectDef[]; patches: PatchDef[];
   words: { hp: string; energy: string; hazard: string; stairs: string };
 }
@@ -107,6 +111,10 @@ export interface Enemy extends Pos {
   act?: EnemyAct | null;
   /** Espera hasta que las llamas del cortafuegos puedan volver a quemarlo. */
   burn?: number;
+  /** Élites: modificador, escudo que queda y cuánto falta para volver a manchar el suelo. */
+  elite?: EliteKind; guard?: number; trail?: number;
+  /** Copia nacida de un Replicado. Mientras `born` es positivo está saliendo y no se le puede tocar. */
+  copy?: boolean; born?: number;
 }
 export interface EnemyAct { kind: 'melee' | 'shot'; phase: 'wind' | 'strike'; age: number; dx: number; dy: number; hit?: boolean }
 export interface Projectile extends Pos {
@@ -154,7 +162,7 @@ export interface Player extends Pos {
 }
 export type GameEvent = 'shoot' | 'swing' | 'hit' | 'hurt' | 'kill' | 'pickup' | 'use' | 'skill' | 'stairs' | 'levelup' | 'death' | 'win' | 'deny' | 'block' | 'burn' | 'rewind'
   | 'whip' | 'heavy' | 'blast' | 'spread' | 'dodge' | 'evade' | 'warn' | 'bite' | 'quake' | 'lunge'
-  | 'chain' | 'burst' | 'chest' | 'equip' | 'patch' | 'buy' | 'sell';
+  | 'chain' | 'burst' | 'chest' | 'equip' | 'patch' | 'buy' | 'sell' | 'elite' | 'guard' | 'shatter' | 'split';
 export interface GameState {
   version: 2; seed: number; rng: number; floor: number; ticks: number; kills: number; nextUid: number;
   w: number; h: number; tiles: number[]; seen: number[]; hazard: number[];

@@ -1,8 +1,10 @@
 /** Animaciones de combate: armas, ondas, partículas, textos y sacudidas. Solo visual. */
 import type { Fx, Game } from '../engine/game';
+import { COPY_BORN } from '../engine/game';
 import { FIREWALL_R, NOVA_REACH, NOVA_TIME, SWING_TIME, ease, swingArc, waveRadius } from '../engine/hitbox';
 import { look, theme } from '../themes/active';
 import { ART, disc, line, ring, sprite } from './art';
+import { eliteColor } from './elite';
 
 type G = CanvasRenderingContext2D;
 /** Un efecto se dibuja según su progreso t (0..1). Coordenadas en píxeles de arte del mundo. */
@@ -122,7 +124,8 @@ export function push(game: Game, list: Fx[]) {
         add(0.22, (g, t) => { for (const s of [-5, 0, 5]) line(g, x - Math.sin(a) * s, y + Math.cos(a) * s, x - Math.sin(a) * s - Math.cos(a) * 16 * (1 - t), y + Math.cos(a) * s - Math.sin(a) * 16 * (1 - t), '#fff3da'); });
         break;
       case 'damage':
-        if (f.id === 'crit') label(x, y - 12, `${f.value}!`, '#fbd34a', 1.55, 0.8);
+        if (f.id === 'guard') label(x + (Math.random() - 0.5) * 8, y - 8, String(f.value), '#7ab8ff', 1, 0.55);
+        else if (f.id === 'crit') label(x, y - 12, `${f.value}!`, '#fbd34a', 1.55, 0.8);
         else label(x + (Math.random() - 0.5) * 8, y - 8, String(f.value), '#fff3da', 1.1, 0.6);
         break;
       case 'chain': {
@@ -158,6 +161,51 @@ export function push(game: Game, list: Fx[]) {
         add(0.2, (g, t) => ring(g, f.x * ART, f.y * ART - 3, 2 + ease(t) * 8, `rgba(255,243,218,${1 - t})`, t < 0.5 ? 2 : 1));
         break;
       case 'burn': burst(x, y, 10, ['#fbd34a', '#f7922d', '#c4512a'], 45, 0.45, -120); break;
+      case 'elite': { // se presenta: dos anillos de su color que se abren
+        const color = eliteColor(f.id);
+        add(0.7, (g, t) => { ring(g, x, y + 3, 6 + ease(t) * 26, color, t < 0.5 ? 3 : 1); if (t > 0.18) ring(g, x, y + 3, 4 + ease(t - 0.18) * 22, '#fff3da'); });
+        burst(x, y, 18, [color, '#fff3da'], 75, 0.55, -50);
+        break;
+      }
+      case 'spoils':
+        label(x, y + 17, `+${f.value} ${theme.ui.shards.toLowerCase()}`, eliteColor(f.id), 1.1, 1.5);
+        add(0.55, (g, t) => ring(g, x, y + 3, 5 + ease(t) * 22, '#fbd34a', t < 0.5 ? 3 : 1));
+        burst(x, y, 30, [eliteColor(f.id), '#fbd34a', '#fff3da'], 130, 0.65, 150);
+        shake = Math.max(shake, 3);
+        break;
+      case 'guard': // chispas azules donde el golpe rebota en el escudo
+        burst(x - Math.cos(a) * 9, y + 2 - Math.sin(a) * 9, 7, ['#7ab8ff', '#fff3da'], 70, 0.28, 30, a + Math.PI, 2);
+        add(0.16, (g, t) => ring(g, x, y + 3, 11 + t * 4, `rgba(122,184,255,${1 - t})`, 2));
+        break;
+      case 'shatter': { // el hexágono salta en pedazos
+        label(x, y - 31, theme.ui.shatterShout, '#7ab8ff', 1.05, 0.8);
+        add(0.45, (g, t) => {
+          for (let i = 0; i < 6; i++) {
+            const b = (i * Math.PI) / 3 + 0.5, far = 10 + ease(t) * 20, cxs = x + Math.cos(b) * far, cys = y + 3 + Math.sin(b) * far, turn = b + 1.6 + t * 5;
+            line(g, cxs - Math.cos(turn) * 4, cys - Math.sin(turn) * 4, cxs + Math.cos(turn) * 4, cys + Math.sin(turn) * 4, `rgba(122,184,255,${1 - t})`, 2);
+          }
+        });
+        burst(x, y, 22, ['#7ab8ff', '#fff3da'], 110, 0.45, 90);
+        shake = Math.max(shake, 2.5);
+        break;
+      }
+      case 'split': { // de él salen dos gotas que van a parar donde aparece cada copia
+        const spots = (f.targets ?? []).map(t => ({ x: t.x * ART, y: t.y * ART - 3 }));
+        add(COPY_BORN, (g, t) => {
+          for (const s of spots) {
+            const k = ease(t), bx = x + (s.x - x) * k, by = y + 2 + (s.y - y - 2) * k - Math.sin(t * Math.PI) * 7;
+            line(g, x, y + 2, bx, by, `rgba(168,236,90,${0.8 * (1 - t)})`, 3);
+            disc(g, bx, by, 4 * (1 - t) + 2, '#a8ec5a'); disc(g, bx, by, 2, '#fff3da');
+            ring(g, s.x, s.y, 12 * (1 - t) + 3, '#a8ec5a');
+          }
+        });
+        burst(x, y, 20, ['#a8ec5a', '#fff3da'], 90, 0.4, 100);
+        break;
+      }
+      case 'ooze':
+        burst(f.x * ART, f.y * ART, 9, ['#c58cff', '#8c3cbe'], 40, 0.45, 90);
+        add(0.4, (g, t) => ring(g, f.x * ART, f.y * ART, 2 + ease(t) * 8, `rgba(197,140,255,${1 - t})`));
+        break;
       case 'drain': label(x - 9, y + 4, `-${f.value} ${theme.words.energy}`, '#c58cff', 0.85, 1.1); break;
       case 'coins':
         label(x + 7, y + 2, `+${f.value}`, '#fbd34a', 0.7, 0.55);

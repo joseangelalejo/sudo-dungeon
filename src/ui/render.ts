@@ -1,10 +1,11 @@
 import { canSee } from '../engine/fov';
 import { FIREWALL_R, enemyZone, radiusOf, shotTravel, slamRadius, thrustLength } from '../engine/hitbox';
 import { EFFECTS } from '../engine/gear';
-import { BURST_WARN, DODGE_SAFE, type Game } from '../engine/game';
+import { BURST_WARN, CIPHER_GUARD, COPY_BORN, DODGE_SAFE, type Game } from '../engine/game';
 import type { Gear, Mark, Pos, Rarity } from '../engine/types';
 import { look } from '../themes/active';
 import { ART, disc, frames, line, makeCanvas, noise, ring, sprite } from './art';
+import * as elite from './elite';
 import * as fx from './fx';
 import { viewSize, type View } from './view';
 
@@ -347,6 +348,8 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
       stand(sprite(gearSprite(game, o.gear)), x, y + 5 + bob);
     } });
   }
+  /** Nombres de los élites a la vista: se escriben al final, a resolución completa. */
+  const tags: { x: number; y: number; text: string; color: string }[] = [];
   for (const e of s.enemies) {
     if (!canSee(s, e)) continue;
     const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha), x = at.x * ART - cx, y = at.y * ART - cy;
@@ -363,8 +366,25 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
       const tremble = winding && !fx.reducedMotion() ? Math.round(Math.sin(now / 18) * charge) : 0;
       const lean = winding && act.kind === 'melee' ? -charge * 3 : act?.phase === 'strike' ? 3 : 0;
       shadow(x, y + 6, boss ? 11 : 6);
-      stand(sprite(d.sprite, frames(d.sprite) > 1 ? frame : 0, e.flash > 0 || (charge > 0.8 && Math.floor(now / 50) % 2 === 0)),
-        x + tremble + (act?.dx ?? 0) * lean, y + 7 - hover + (act?.dy ?? 0) * lean, look.facing.includes(d.sprite) ? facings.get(e.uid) ?? 1 : 1, 2 - breathe, breathe);
+      if (e.elite) elite.under(g, e, x, y - hover, now);
+      const img = sprite(d.sprite, frames(d.sprite) > 1 ? frame : 0, e.flash > 0 || (charge > 0.8 && Math.floor(now / 50) % 2 === 0));
+      const bx = x + tremble + (act?.dx ?? 0) * lean, by = y + 7 - hover + (act?.dy ?? 0) * lean, side = look.facing.includes(d.sprite) ? facings.get(e.uid) ?? 1 : 1;
+      const body = (dx: number, dy: number) => stand(img, bx + dx, by + dy, side, 2 - breathe, breathe);
+      if (e.elite) {
+        const before = previous.get(`e${e.uid}`) ?? e;
+        elite.ghosts(g, e, x, y - hover, now, { x: e.x - before.x, y: e.y - before.y }, body);
+      }
+      // Una copia que está saliendo parpadea y se va haciendo sólida: aún no se la puede tocar.
+      if (e.born) g.globalAlpha = (Math.floor(now / 45) % 2 ? 0.35 : 0.65) * (1 - e.born / COPY_BORN) + 0.15;
+      body(0, 0);
+      g.globalAlpha = 1;
+      if (e.copy) for (let i = 0; i < 3; i++) { // interferencias: se nota que es una copia
+        g.fillStyle = 'rgba(168,236,90,.55)'; g.fillRect(Math.round(x) - 7 + ((i * 5) % 4), Math.round(y - hover - 6 + i * 4 + (now / 90) % 4), 13, 1);
+      }
+      if (e.elite) {
+        elite.over(g, e, x, y - hover, now);
+        tags.push({ x, y: y - 24 - hover, text: game.enemyName(e), color: elite.eliteColor(e.elite) });
+      }
       if (winding) { // signo de aviso sobre la cabeza
         const top = Math.round(y - (boss ? 30 : 21) - hover), left = Math.round(x) - 1;
         g.fillStyle = '#160d10'; g.fillRect(left - 1, top - 1, 4, 9); g.fillStyle = DANGER; g.fillRect(left, top, 2, 4); g.fillRect(left, top + 5, 2, 2);
@@ -372,10 +392,15 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
       // Aviso antes de disparar: el ojo se carga
       if (act?.kind === 'shot') ring(g, x, y - 5 - hover, 3 + (1 - charge) * 9, DANGER);
       if (boss && e.awake && e.special < 0.8) ring(g, x, y - 4, 10 + e.special * 28, Math.floor(now / 80) % 2 ? '#f2599f' : '#fbd34a', 2);
-      if (e.hp < e.maxHp) {
-        const w = boss ? 24 : 12, top = Math.round(y - (boss ? 22 : 15) - hover), left = Math.round(x - w / 2);
+      // Los élites enseñan siempre su vida, con una barra más ancha; el Cifrado, además, su escudo.
+      if (e.hp < e.maxHp || e.elite) {
+        const w = boss ? 24 : e.elite ? 18 : 12, top = Math.round(y - (boss ? 22 : e.elite ? 17 : 15) - hover), left = Math.round(x - w / 2);
         g.fillStyle = '#160d10'; g.fillRect(left - 1, top - 1, w + 2, 4);
         g.fillStyle = '#e4533f'; g.fillRect(left, top, Math.ceil(w * (e.hp / e.maxHp)), 2);
+        if (e.guard) {
+          g.fillStyle = '#160d10'; g.fillRect(left - 1, top - 4, w + 2, 3);
+          g.fillStyle = elite.ELITE_COLOR.cipher; g.fillRect(left, top - 3, Math.ceil(w * Math.min(1, e.guard / (e.maxHp * CIPHER_GUARD))), 2);
+        }
       }
     } });
   }
@@ -459,6 +484,20 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   out.drawImage(buffer, -Math.round((exactX - cx) * SCALE), -Math.round((exactY - cy) * SCALE), BW * SCALE, BH * SCALE);
   // Textos a resolución completa para que se lean
   out.textAlign = 'center'; out.textBaseline = 'middle'; out.lineJoin = 'round';
+  out.font = `700 17px 'Pixelify Sans', monospace`;
+  const written: { x: number; y: number; w: number }[] = [];
+  for (const t of tags.sort((a, b) => b.y - a.y)) {
+    const x = (t.x + cx - exactX) * SCALE, w = out.measureText(t.text).width;
+    let y = (t.y + cy - exactY) * SCALE;
+    // Si dos élites se juntan, el nombre de arriba sube para no montarse.
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const o of written) if (Math.abs(o.x - x) < (o.w + w) / 2 + 4 && Math.abs(o.y - y) < 17) { y = o.y - 18; moved = true; }
+    }
+    written.push({ x, y, w });
+    out.lineWidth = 5; out.strokeStyle = '#160d10'; out.strokeText(t.text, x, y);
+    out.fillStyle = t.color; out.fillText(t.text, x, y);
+  }
   for (const t of fx.labels) {
     const k = t.age / t.life, size = 22 * t.size * (k < 0.12 ? 0.7 + k * 4 : 1);
     const x = (t.x - exactX) * SCALE, y = (t.y - exactY) * SCALE - Math.min(1, k * 2) * 18;

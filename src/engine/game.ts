@@ -2,7 +2,7 @@ import { canSee, lineOfSight, reveal, tileOf } from './fov';
 import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
 import { FIREWALL_R, NOVA_REACH, NOVA_TIME, enemyZone, radiusOf, shotTravel, slamRadius, swingArc, thrustLength, touchCircle, touchSector, touchSegment, waveRadius } from './hitbox';
-import type { ClassId, Enemy, EnemyAct, EnemyAttack, GameEvent, GameState, Gear, Input, Mark, Pos, Projectile, Pulse, Theme, WeaponDef } from './types';
+import type { ClassId, EliteKind, Enemy, EnemyAct, EnemyAttack, GameEvent, GameState, Gear, Input, Mark, Pos, Projectile, Pulse, Theme, WeaponDef } from './types';
 import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
 
@@ -18,6 +18,16 @@ export const BURN_EVERY = 0.5, BURN_PART = 0.4;
 export const REWIND_TIME = 3, REWIND_HEAL = 0.2, REWIND_SAFE = 1;
 /** Con cuánta antelación avisa el jefe de su ráfaga, y cada cuánto la repite. */
 export const BURST_WARN = 0.8, BURST_EVERY = 4.5;
+/** Élites: desde qué piso salen, cuánta vida tienen y qué dan al caer. */
+export const ELITE_FROM_FLOOR = 2, ELITE_HP = 1.8, ELITE_SHARDS = 2, ELITE_REWARD = 2;
+/** Cifrado: tamaño del escudo respecto a su vida. */
+export const CIPHER_GUARD = 0.4;
+/** Turbo: cuánto más corre y cuánto menos descansa. El aviso antes de golpear no cambia. */
+export const TURBO_SPEED = 1.35, TURBO_REST = 0.65;
+/** Replicado: vida de cada copia (respecto a un enemigo normal) y lo que tarda en salir. */
+export const COPY_HP = 0.35, COPY_BORN = 0.35;
+/** Persistente: cada cuánto infecta la casilla que pisa. */
+export const TRAIL_EVERY = 0.9;
 /** Paso fijo de simulación: mismas entradas y semilla dan la misma partida. */
 export const TICK_RATE = 60, DT = 1 / TICK_RATE;
 export const PLAYER_R = 0.3, ENEMY_R = 0.32, BOSS_R = 0.45;
@@ -45,7 +55,7 @@ const mid = (p: Pos): Pos => ({ x: p.x + 0.5, y: p.y + 0.5 });
 export interface Fx {
   kind: 'slash' | 'muzzle' | 'impact' | 'damage' | 'die' | 'hurt' | 'wake' | 'enemyshot' | 'nova' | 'skill' | 'item' | 'text' | 'levelup' | 'wall'
     | 'dodge' | 'evade' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt' | 'chain' | 'burst' | 'chest' | 'coins' | 'equip'
-    | 'block' | 'burn' | 'drain';
+    | 'block' | 'burn' | 'drain' | 'elite' | 'spoils' | 'guard' | 'shatter' | 'split' | 'ooze';
   x: number; y: number; angle?: number; value?: number; text?: string; id?: string; targets?: Pos[];
 }
 
@@ -133,6 +143,16 @@ export class Game {
   get cls() { return this.theme.classes.find(c => c.id === this.s.player.cls)!; }
   enemyDef(e: Enemy) { return this.theme.enemies.find(d => d.id === e.def)!; }
   itemDef(id: string) { return this.theme.items.find(d => d.id === id)!; }
+  eliteDef(e: Enemy) { return e.elite ? this.theme.elites.find(d => d.id === e.elite) : undefined; }
+  /** Como se le llama: con su modificador si es de élite. */
+  enemyName(e: Enemy) {
+    const name = this.enemyDef(e).name, elite = this.eliteDef(e);
+    return elite ? `${name} ${elite.name}` : e.copy ? this.theme.text.copyName(name) : name;
+  }
+  /** No se le puede empujar, aturdir ni cortar el ataque. */
+  private anchored(e: Enemy) { return e.elite === 'root' || this.enemyDef(e).behaviour === 'boss'; }
+  /** Cuánto descansa respecto a lo normal. */
+  private rest(e: Enemy) { return e.elite === 'turbo' ? TURBO_REST : 1; }
   radius(e: Enemy) { return this.enemyDef(e).behaviour === 'boss' ? BOSS_R : ENEMY_R; }
   /** El arma que llevas, con las mejoras de alcance y ritmo ya aplicadas. */
   get weapon(): WeaponDef {
@@ -224,7 +244,59 @@ export class Game {
     for (let i = 0; i < CHESTS_PER_FLOOR; i++) { const p = free(); if (p) s.chests.push({ ...mid(p), open: false }); }
     if (s.floor >= SHOP_FROM_FLOOR) { const p = free(); if (p) s.shop = { ...mid(p), stock: this.stockShop() }; }
     for (let i = 0; i < s.floor - 1; i++) { const p = free(); if (p) s.hazard[this.idx(p)] = 1; }
+    this.placeElites();
     reveal(s);
+  }
+
+  /** Uno en el segundo piso y uno o dos en los siguientes, cada uno distinto. */
+  private placeElites() {
+    const s = this.s;
+    if (s.floor < ELITE_FROM_FLOOR) return;
+    const count = s.floor === ELITE_FROM_FLOOR ? 1 : 1 + (random(s) < 0.5 ? 1 : 0);
+    // El emboscador no puede: un nombre encima delataría el disfraz.
+    const pool = s.enemies.filter(e => !['boss', 'ambush'].includes(this.enemyDef(e).behaviour));
+    const kinds = this.theme.elites.map(d => d.id);
+    for (let i = 0; i < count && pool.length && kinds.length; i++) {
+      const e = pool.splice(int(s, 0, pool.length - 1), 1)[0];
+      // A quien ya infecta el suelo no le aporta nada ser persistente.
+      const fits = kinds.filter(k => k !== 'persist' || this.enemyDef(e).behaviour !== 'spreader');
+      if (!fits.length) continue;
+      const kind = pick(s, fits);
+      kinds.splice(kinds.indexOf(kind), 1);
+      this.promote(e, kind);
+    }
+  }
+
+  /** Convierte a un enemigo en élite. */
+  promote(e: Enemy, kind: EliteKind) {
+    e.elite = kind;
+    e.hp = e.maxHp = Math.round(e.maxHp * ELITE_HP);
+    if (kind === 'cipher') e.guard = Math.round(e.maxHp * CIPHER_GUARD);
+  }
+
+  /** La primera vez que un élite te ve (o le das) se presenta y explica su truco. */
+  private announce(e: Enemy) {
+    const elite = this.eliteDef(e);
+    if (!elite) return;
+    this.log(this.theme.text.eliteSeen(this.enemyName(e), elite.desc));
+    this.show('elite', e, { id: elite.id, text: elite.name });
+    this.events.push('elite');
+  }
+
+  /** El Replicado cae y de él salen dos copias, una a cada lado. */
+  private split(e: Enemy) {
+    const p = this.s.player, away = unit(e.x - p.x, e.y - p.y), side = away.x || away.y ? { x: -away.y, y: away.x } : { x: 0, y: 1 };
+    const hp = Math.max(1, Math.round((e.maxHp / ELITE_HP) * COPY_HP));
+    const born: Pos[] = [];
+    for (const k of [1, -1]) {
+      const at = { x: e.x + side.x * 0.6 * k, y: e.y + side.y * 0.6 * k };
+      const spot = this.fits(at.x, at.y, ENEMY_R) && this.clearPath(e, at) ? at : { x: e.x, y: e.y };
+      this.s.enemies.push({ uid: this.s.nextUid++, def: e.def, x: spot.x, y: spot.y, hp, maxHp: hp, awake: true, cooldown: 0.8, special: 4,
+        stun: 0, flash: 0, kx: 0, ky: 0, copy: true, born: COPY_BORN });
+      born.push(spot);
+    }
+    this.show('split', e, { id: e.def, targets: born });
+    this.events.push('split');
   }
 
   spawn(id: string, p: Pos) {
@@ -308,7 +380,7 @@ export class Game {
   /** Enemigos a tiro y sin paredes por medio, del más cercano al más lejano. */
   targets(range: number): Enemy[] {
     const p = this.s.player;
-    return this.s.enemies.filter(e => dist(p, e) <= range && lineOfSight(this.s, p, e))
+    return this.s.enemies.filter(e => !e.born && dist(p, e) <= range && lineOfSight(this.s, p, e))
       .sort((a, b) => dist(p, a) - dist(p, b) || a.hp - b.hp);
   }
 
@@ -460,7 +532,7 @@ export class Game {
   /** Corta el ataque que un enemigo estaba preparando. Al jefe no se le puede. */
   private interrupt(e: Enemy) {
     const d = this.enemyDef(e);
-    if (!e.act || d.behaviour === 'boss' || !this.s.enemies.includes(e)) return;
+    if (!e.act || this.anchored(e) || !this.s.enemies.includes(e)) return;
     e.act = null; e.cooldown = Math.max(e.cooldown, 0.5);
     this.show('interrupt', e);
   }
@@ -486,7 +558,7 @@ export class Game {
     const p = this.s.player;
     for (const e of [...this.s.enemies]) {
       if (e.burn) e.burn = Math.max(0, e.burn - DT);
-      if (e.burn || !this.firewall || this.s.status !== 'playing') continue;
+      if (e.burn || e.born || !this.firewall || this.s.status !== 'playing') continue;
       const at = touchCircle(p, FIREWALL_R, e, this.hurtRadius(e));
       if (!at || !this.clearPath(p, at)) continue;
       e.burn = BURN_EVERY;
@@ -525,7 +597,7 @@ export class Game {
 
   /** Golpe directo del jugador (arma, proyectil o habilidad): aplica críticos y descargas. */
   private strike(e: Enemy, raw: number, pierce = false, push?: Pos, knock?: number, stun?: number, armor = 1) {
-    if (!this.s.enemies.includes(e)) return;
+    if (!this.s.enemies.includes(e) || e.born) return;
     const p = this.s.player, boost = this.effect('failover');
     let power = raw;
     if (p.boost && boost >= 0) power = Math.round(power * EFFECTS.failover.power[boost]);
@@ -543,7 +615,7 @@ export class Game {
     const done = [first], path: Pos[] = [];
     let from = start;
     for (let i = 0; i < jumps; i++) {
-      const next = this.s.enemies.filter(e => !done.includes(e.uid) && dist(from, e) <= EFFECTS.chain.range && this.clearPath(from, e))
+      const next = this.s.enemies.filter(e => !done.includes(e.uid) && !e.born && dist(from, e) <= EFFECTS.chain.range && this.clearPath(from, e))
         .sort((a, b) => dist(from, a) - dist(from, b))[0];
       if (!next) break;
       done.push(next.uid);
@@ -555,42 +627,64 @@ export class Game {
   }
 
   private damage(e: Enemy, raw: number, pierce = false, push?: Pos, knock = 5, stun = 0.08, armor = 1, direct = false, critical = false, burnt = false) {
-    if (!this.s.enemies.includes(e)) return;
+    if (!this.s.enemies.includes(e) || e.born) return;
     const d = this.enemyDef(e);
     const dmg = Math.max(1, raw + int(this.s, -1, 1) - (pierce ? 0 : Math.round(d.def * armor)));
-    e.hp -= dmg; e.awake = true; e.flash = 0.12;
-    if (push && d.behaviour !== 'boss') { e.kx = push.x * knock; e.ky = push.y * knock; e.stun = Math.max(e.stun, stun); }
+    if (!e.awake) this.announce(e);
+    e.awake = true; e.flash = 0.12;
+    if (push && !this.anchored(e)) { e.kx = push.x * knock; e.ky = push.y * knock; e.stun = Math.max(e.stun, stun); }
+    const angle = push ? Math.atan2(push.y, push.x) : undefined;
+    if (e.guard) {
+      // El escudo se lleva el golpe entero: lo que sobra al romperse no pasa.
+      e.guard = Math.max(0, e.guard - dmg);
+      this.show('damage', e, { value: dmg, id: 'guard' });
+      this.show('guard', e, { angle });
+      if (burnt) this.events.push('burn');
+      this.events.push(e.guard ? 'guard' : 'shatter');
+      if (!e.guard) this.show('shatter', e);
+      return;
+    }
+    e.hp -= dmg;
     // Una quemadura tiene su propio sonido y no congela la imagen como un golpe.
     this.events.push(burnt ? 'burn' : 'hit');
     this.show('damage', e, { value: dmg, id: critical ? 'crit' : undefined });
-    this.show(burnt ? 'burn' : 'impact', e, { id: d.id, angle: push ? Math.atan2(push.y, push.x) : undefined });
+    this.show(burnt ? 'burn' : 'impact', e, { id: d.id, angle });
     if (e.hp > 0) return;
     this.show('die', e, { id: d.id });
     this.s.enemies = this.s.enemies.filter(o => o !== e);
     this.s.kills++;
     this.events.push('kill');
-    this.log(this.theme.text.killed(d.name));
-    this.gainXp(d.xp);
-    this.reward(e, d.xp);
+    this.log(this.theme.text.killed(this.enemyName(e)));
+    // Las copias no dan experiencia ni botín: así no se pueden cultivar.
+    const xp = e.copy ? 0 : d.xp * (e.elite ? ELITE_REWARD : 1);
+    this.gainXp(xp);
+    this.reward(e, xp);
     // Solo los golpes directos hacen estallar: así un estallido no encadena otro sin fin.
     const burst = this.effect('burst');
     if (direct && (burst >= 0 || (critical && this.patch('cascade')))) {
       const level = Math.max(0, burst);
       this.pulse(e, 'burst', EFFECTS.burst.radius[level], EFFECTS.burst.time, Math.round(this.attackPower * EFFECTS.burst.part), [e.uid]);
     }
+    if (e.elite === 'replica') this.split(e);
     if (d.behaviour === 'boss') { this.s.shards! += SHARDS_FOR_BOSS; this.s.status = 'won'; this.events.push('win'); }
   }
 
   /** Lo que ganas al eliminar a un enemigo. */
   private reward(e: Enemy, xp: number) {
-    const s = this.s, p = s.player, coins = Math.max(1, Math.round(xp / 3));
+    const s = this.s, p = s.player, coins = e.copy ? 0 : Math.max(1, Math.round(xp / 3));
     s.coins! += coins;
-    this.show('coins', e, { value: coins });
+    if (coins) this.show('coins', e, { value: coins });
     const leech = this.effect('leech'), siphon = this.effect('siphon');
     const heal = (leech < 0 ? 0 : EFFECTS.leech.heal[leech]) + PATCHES.vampire * this.patch('vampire');
     if (heal && p.hp > 0) p.hp = Math.min(p.maxHp, p.hp + heal);
     if (siphon >= 0) p.cpu = Math.min(p.maxCpu, p.cpu + EFFECTS.siphon.energy[siphon]);
-    if (random(s) < DROP_CHANCE && this.isFloor(e.x, e.y)) s.loot!.push({ x: e.x, y: e.y, gear: rollGear(this.theme, s, this.cls) });
+    if (e.elite) {
+      // Pieza rara o épica asegurada, y commits.
+      s.loot!.push({ x: e.x, y: e.y, gear: rollGear(this.theme, s, this.cls, 12, undefined, 1) });
+      s.shards! += ELITE_SHARDS;
+      this.log(this.theme.text.eliteDown(this.enemyName(e), ELITE_SHARDS));
+      this.show('spoils', e, { value: ELITE_SHARDS, id: e.elite });
+    } else if (!e.copy && random(s) < DROP_CHANCE && this.isFloor(e.x, e.y)) s.loot!.push({ x: e.x, y: e.y, gear: rollGear(this.theme, s, this.cls) });
   }
 
   private openChests() {
@@ -905,7 +999,7 @@ export class Game {
       p.cpu = Math.min(p.maxCpu, p.cpu + d.power);
     } else if (d.kind === 'cleanse') {
       const p0 = this.s.player;
-      const threats = this.s.enemies.filter(e => { const at = touchCircle(p0, d.power, e, this.hurtRadius(e)); return !!at && this.clearPath(p0, at); });
+      const threats = this.s.enemies.filter(e => { if (e.born) return false; const at = touchCircle(p0, d.power, e, this.hurtRadius(e)); return !!at && this.clearPath(p0, at); });
       const cleaned = this.cleanse(d.power).length;
       if (!cleaned && !threats.length) return this.deny(this.theme.text.nothingToClean);
       for (const t of threats) this.damage(t, 6, true);
@@ -951,7 +1045,7 @@ export class Game {
       if (!this.clearPath(from, b)) { this.show('wall', from, { id: b.friendly ? 'friendly' : 'enemy' }); continue; }
       if (b.ttl <= 0) continue;
       if (b.friendly) {
-        const e = s.enemies.find(o => !b.hits.includes(o.uid) && dist(o, b) < this.hurtRadius(o) + radiusOf(b) && this.clearPath(b, o));
+        const e = s.enemies.find(o => !o.born && !b.hits.includes(o.uid) && dist(o, b) < this.hurtRadius(o) + radiusOf(b) && this.clearPath(b, o));
         if (e) {
           b.hits.push(e.uid);
           this.strike(e, b.damage, b.pierce, unit(b.vx, b.vy), b.knock, b.stun, b.armor);
@@ -976,10 +1070,12 @@ export class Game {
     const s = this.s, p = s.player, d = this.enemyDef(e), r = this.radius(e);
     if (s.status !== 'playing' || !s.enemies.includes(e)) return;
     e.flash = Math.max(0, e.flash - DT);
+    // Una copia que aún está saliendo no hace nada.
+    if (e.born) { e.born = Math.max(0, e.born - DT); return; }
     if (!e.awake) {
       // El emboscador se hace pasar por un objeto hasta que te acercas.
       const wakes = d.behaviour === 'ambush' ? dist(e, p) <= 2 && lineOfSight(s, e, p) : dist(e, p) <= 6.5 && canSee(s, e);
-      if (wakes) { e.awake = true; e.stun = 0.3; this.show('wake', e); }
+      if (wakes) { e.awake = true; e.stun = 0.3; this.show('wake', e); this.announce(e); }
       return;
     }
     if (e.stun > 0) {
@@ -989,6 +1085,7 @@ export class Game {
       return;
     }
     e.cooldown = Math.max(0, e.cooldown - DT);
+    if (e.elite === 'persist') this.leaveTrail(e);
     const range = dist(e, p), sight = lineOfSight(s, e, p);
     const toPlayer = unit(p.x - e.x, p.y - e.y);
 
@@ -1013,7 +1110,7 @@ export class Game {
     if (e.act) { this.updateAct(e, e.act, r); return; }
 
     // Descanso tras atacar: la primera mitad se queda quieto. Es tu momento.
-    const recover = (d.shot ?? d.melee).recover;
+    const recover = (d.shot ?? d.melee).recover * this.rest(e);
     if (!d.shot && e.cooldown > recover * 0.5) return;
 
     if (!e.cooldown && sight) {
@@ -1029,7 +1126,7 @@ export class Game {
       dir = this.pathTo(e, r);
     }
     if (!dir) return;
-    const v = d.speed * DT;
+    const v = d.speed * (e.elite === 'turbo' ? TURBO_SPEED : 1) * DT;
     this.slide(e, dir.x * v, dir.y * v, r);
     // Separación para que no se amontonen en el mismo punto.
     for (const o of s.enemies) {
@@ -1037,6 +1134,16 @@ export class Game {
       if (gap < 0.5 && gap > 0.001) this.slide(e, ((e.x - o.x) / gap) * v * 0.6, ((e.y - o.y) / gap) * v * 0.6, r);
     }
     if (d.behaviour === 'spreader' && random(s) < 0.12 * DT) s.hazard[this.idx(e)] = 1;
+  }
+
+  private leaveTrail(e: Enemy) {
+    e.trail = (e.trail ?? TRAIL_EVERY) - DT;
+    if (e.trail > 0) return;
+    e.trail = TRAIL_EVERY;
+    const i = this.idx(e), hazard = this.s.hazard;
+    if (hazard[i] || hazard.filter(Boolean).length >= HAZARD_CAP) return;
+    hazard[i] = 1;
+    this.show('ooze', mid({ x: Math.floor(e.x), y: Math.floor(e.y) }));
   }
 
   /** ¿Merece la pena empezar el ataque desde aquí? */
@@ -1063,9 +1170,9 @@ export class Game {
       if (act.age < shot.windup - 0.22) { const to = unit(p.x - e.x, p.y - e.y); act.dx = to.x; act.dy = to.y; }
       if (act.age < shot.windup) return;
       const dir = { x: act.dx, y: act.dy };
-      this.shoot(e, dir, shot.speed, shotTravel(shot) / shot.speed, this.enemyPower(d.atk), false, d.name);
+      this.shoot(e, dir, shot.speed, shotTravel(shot) / shot.speed, this.enemyPower(d.atk), false, this.enemyName(e));
       this.events.push('shoot'); this.show('enemyshot', e, { angle: Math.atan2(dir.y, dir.x) });
-      e.act = null; e.cooldown = shot.recover;
+      e.act = null; e.cooldown = shot.recover * this.rest(e);
       return;
     }
     const a = d.melee, dir = { x: act.dx, y: act.dy };
@@ -1085,13 +1192,13 @@ export class Game {
       // Termina por tiempo o al estamparse.
       if (act.age < a.time && dist(before, e) > v * 0.3) return;
     }
-    e.act = null; e.cooldown = a.recover;
+    e.act = null; e.cooldown = a.recover * this.rest(e);
   }
 
   private strikePlayer(e: Enemy) {
     const d = this.enemyDef(e);
     const p = this.s.player;
-    if (!this.hit(this.enemyPower(d.atk), d.name) || d.behaviour !== 'drainer') return;
+    if (!this.hit(this.enemyPower(d.atk), this.enemyName(e)) || d.behaviour !== 'drainer') return;
     const taken = Math.min(DRAIN, p.cpu);
     if (taken) { p.cpu -= taken; this.show('drain', p, { value: taken }); }
   }
