@@ -87,6 +87,13 @@ export function legacyWeaponId(theme: Theme, bonus: number): string | null {
   return fits.length ? fits[fits.length - 1].id : null;
 }
 
+/** Nombre de una pieza (sin la calidad). */
+export function gearTitle(theme: Theme, cls: ClassDef, g: Gear): string {
+  if (g.slot === 'module') return theme.effects.find(e => e.id === g.effect)?.name ?? g.base;
+  if (g.slot === 'armor') return theme.items.find(i => i.id === g.base)?.name ?? g.base;
+  return cls.weapons.find(w => w.id === g.base)?.name ?? g.base;
+}
+
 /** Defensa que da una armadura. */
 export const armorPower = (theme: Theme, g: Gear | null) => (g ? theme.items.find(i => i.id === g.base)?.power ?? 0 : 0);
 

@@ -6,6 +6,8 @@ import '@fontsource/gochi-hand/latin-400.css';
 import './style.css';
 import { DT, Game, INVENTORY, SWING_DONE } from '../engine/game';
 import { bankRun } from '../engine/save';
+import { campaignOf, settleRun } from '../engine/meta';
+import { baseScreen, classOf, type BaseScreen } from './base-screen';
 import type { ClassDef, GameState, WeaponDef } from '../engine/types';
 import { look, theme } from '../themes/active';
 import * as audio from './audio';
@@ -24,7 +26,8 @@ const button = (label: string, onclick: () => void, className = '', title = '') 
   h('button', { type: 'button', className, title, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); audio.unlock(); onclick(); } }, label);
 const app = document.getElementById('app')!;
 let game: Game | null = null;
-let screen: 'menu' | 'game' = 'menu';
+let screen: 'menu' | 'base' | 'game' = 'menu';
+let base: BaseScreen | null = null;
 let busy = false;
 let paused = false;
 /** Pantalla abierta encima de la partida: mientras tanto, el tiempo está parado. */
@@ -40,17 +43,48 @@ function enter(next: Game) {
   audio.setTense(lastFloor === theme.floors);
   controls.reset(); fx.clear(); clearTrail(); render();
 }
-function start(cls: string) {
-  if (savedRun() && game?.s.status !== 'dead' && !confirm('Tienes una partida en curso. ¿Empezar otra y perderla?')) return;
-  // Lo conseguido en el intento que se abandona no se pierde.
-  const abandoned = savedRun();
-  if (abandoned) bankRun(store.data, abandoned);
-  const next = Game.create(theme, cls, crypto.getRandomValues(new Int32Array(1))[0], store.data.profile.loadout[cls]);
+const newSeed = () => crypto.getRandomValues(new Int32Array(1))[0];
+/** Cierra el intento a medias: lo conseguido no se pierde y, si era de campaña, queda el rescate pendiente. */
+function abandon() {
+  const run = savedRun();
+  if (!run) return;
+  bankRun(store.data, run);
+  if (run.mode === 'campaign') { settleRun(store.data.profile, run); store.data.profile.last = 'dead'; }
+  store.data.run = null; game = null;
+  store.persist(true);
+}
+function launch(next: Game) {
   store.data.meta.runs++;
   store.data.run = next.s;
   store.persist(true);
   enter(next);
 }
+/** Partida clásica: sin mejoras ni almacén. */
+function start(cls: string) {
+  const run = savedRun();
+  if (run && !confirm(run.mode === 'campaign' ? 'Tienes un intento de campaña a medias. Si empiezas una partida clásica, cuenta como caer. ¿Seguir?' : 'Tienes una partida en curso. ¿Empezar otra y perderla?')) return;
+  abandon();
+  launch(Game.create(theme, cls, newSeed(), store.data.profile.loadout[cls]));
+}
+/** Baja al servidor desde la base. La base ya ha pedido confirmación si había otra partida a medias. */
+function startCampaign() {
+  abandon();
+  const { profile } = store.data;
+  // Un rescate sin resolver se atiende antes.
+  if (profile.pending) { base = null; enterBase(); return; }
+  const cls = classOf(store.data);
+  profile.cls = cls.id; profile.nights = (profile.nights ?? 0) + 1;
+  launch(Game.create(theme, cls.id, newSeed(), profile.loadout[cls.id], campaignOf(theme, cls, profile)));
+}
+function enterBase() {
+  if (screen === 'game' && game?.s.status === 'playing') saveProgress(true);
+  screen = 'base'; paused = false; panel = null; controls.reset(); fx.clear(); audio.setTense(false); render();
+}
+const makeBase = () => baseScreen({
+  data: () => store.data, persist: () => store.persist(true), button: (label, onclick, className, title) => button(label, onclick, className, title),
+  muteButton: after => muteButton(after), run: savedRun, start: startCampaign, resume: () => resume(), abandon,
+  menu: () => toMenu(), syncStatus: () => store.syncStatus,
+});
 function resume() {
   const run = savedRun();
   if (!run) return;
@@ -79,7 +113,10 @@ function drain() {
   events.forEach(e => audio.sfx(e));
   const over = events.has('death') || events.has('win');
   if (events.has('win')) store.data.meta.wins++;
-  if (over) bankRun(store.data, game.s);
+  if (over) {
+    bankRun(store.data, game.s);
+    if (game.s.mode === 'campaign') { settleRun(store.data.profile, game.s); store.data.profile.last = events.has('win') ? 'won' : 'dead'; }
+  }
   const now = (['stairs', 'buy', 'sell', 'patch'] as const).some(e => events.has(e));
   const soon = (['use', 'pickup', 'equip', 'chest'] as const).some(e => events.has(e));
   if (over || now) saveProgress(true);
@@ -200,7 +237,9 @@ function menu() {
     h('header', { className: 'title' }, h('h1', {}, look.logo(sprite)),
       h('p', { className: 'tag' }, theme.ui.tagline)),
     store.locked && h('p', { className: 'stats' }, store.LOCKED_MESSAGE),
-    run && button(`▶ Continuar (piso ${run.floor}, nivel ${run.player.level})`, resume, 'primary'),
+    run && button(`▶ Continuar ${run.mode === 'campaign' ? 'la guardia' : 'la partida'} (piso ${run.floor}, nivel ${run.player.level})`, resume, 'primary'),
+    h('section', { className: 'card campaign' }, button(theme.ui.base.campaign, enterBase, run ? 'enterbase' : 'primary enterbase'), h('p', {}, theme.ui.base.campaignHint)),
+    h('header', { className: 'classic' }, h('h2', { className: 'dymo' }, theme.ui.base.classic), h('p', {}, theme.ui.base.classicHint)),
     h('div', { className: 'classes' }, ...theme.classes.map(classCard)),
     h('p', { className: 'stats' }, `Partidas: ${m.runs}   Victorias: ${m.wins}   Eliminados: ${m.kills}   Mejor piso: ${m.bestFloor}   ${theme.ui.shards}: ${store.data.profile.shards ?? 0}`),
     accountPanel(),
@@ -333,6 +372,7 @@ function updateOverlay() {
     overlay.append(patchPanel(game!, panelActions, performance.now() >= patchReadyAt));
   } else if (mode === 'paused') {
     overlay.append(h('h2', {}, 'Pausa'), button('▶ Seguir', () => setPaused(false), 'primary'));
+    if (game!.s.mode === 'campaign') overlay.append(button('Ir a la base', enterBase));
     if (!game!.choosing) overlay.append(button('🎒 Equipo y mochila', () => openPanel('gear')));
     overlay.append(button('Volver al menú', toMenu));
     if (touch) {
@@ -346,8 +386,12 @@ function updateOverlay() {
   } else if (mode) {
     const data = { className: game!.cls.name, floor: s.floor, level: p.level, seconds: game!.seconds, kills: s.kills, cause: s.cause, seed: s.seed };
     const report = mode === 'won' ? theme.ui.winReport(data) : theme.ui.deathReport(data);
-    overlay.append(h('pre', {}, report), h('p', { className: 'earned' }, `${theme.ui.shards} guardados: +${s.shards ?? 0} (tienes ${store.data.profile.shards ?? 0}).`),
-      button('[ R ] Reiniciar', () => start(p.cls)), button('Volver al menú', toMenu));
+    overlay.append(h('pre', {}, report), h('p', { className: 'earned' }, `${theme.ui.shards} guardados: +${s.shards ?? 0} (tienes ${store.data.profile.shards ?? 0}).`));
+    if (s.mode === 'campaign') {
+      overlay.append(h('div', { className: 'kept' }, h('p', {}, theme.ui.base.keeps), h('p', {}, theme.ui.base.loses)),
+        button(`[ R ] ${store.data.profile.pending ? theme.ui.base.toRescue : theme.ui.base.backToBase}`, enterBase, 'primary'));
+    } else overlay.append(button('[ R ] Reiniciar', () => start(p.cls)));
+    overlay.append(button('Volver al menú', toMenu));
   }
 }
 function toMenu() {
@@ -356,7 +400,10 @@ function toMenu() {
 }
 function render() {
   document.body.classList.toggle('playing', screen === 'game' && touchQuery.matches);
-  if (screen === 'menu') { fitter?.disconnect(); fitter = null; touch = null; app.replaceChildren(menu()); }
+  if (screen !== 'base') base = null;
+  if (screen !== 'game') { fitter?.disconnect(); fitter = null; touch = null; }
+  if (screen === 'menu') app.replaceChildren(menu());
+  else if (screen === 'base') { base ??= makeBase(); app.replaceChildren(base.root); window.scrollTo(0, 0); }
   else {
     app.replaceChildren(gameScreen());
     if (touch) fit(touch);
@@ -369,11 +416,12 @@ touchQuery.addEventListener('change', () => { if (screen === 'game') { if (playi
 
 controls.onKey((k, ev) => {
   audio.unlock();
-  if (k === 'm') { audio.toggleMute(); if (screen === 'menu') render(); else update(true); return; }
+  if (k === 'm') { audio.toggleMute(); if (screen === 'menu') render(); else if (screen === 'base') base?.refresh(); else update(true); return; }
+  if (screen === 'base') return base?.key(k, ev);
   if (screen !== 'game' || !game) return;
   if (panel) { if (k === 'escape' || (k === 'i' && panel === 'gear')) closePanel(); return; }
   if (k === 'p' || k === 'escape') return setPaused(!paused);
-  if (k === 'r' && game.s.status !== 'playing') return start(game.s.player.cls);
+  if (k === 'r' && game.s.status !== 'playing') return game.s.mode === 'campaign' ? enterBase() : start(game.s.player.cls);
   if (k === 'i') return openPanel('gear');
   const slot = itemSlot(ev.code, ev.shiftKey);
   if (game.choosing) { if (slot !== null && slot < 3) choosePatch(slot); return; }
@@ -383,7 +431,7 @@ controls.onKey((k, ev) => {
 });
 window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
 // Si la ventana pierde el foco, pausa: nadie quiere morir mirando otra pestaña.
-window.addEventListener('blur', () => { if (playing()) setPaused(true); });
+window.addEventListener('blur', () => { if (playing()) setPaused(true); else controls.reset(); });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden') return;
   if (playing()) setPaused(true);
@@ -395,6 +443,7 @@ let view: View = { camX: 0, camY: 0 }, last = 0, accumulator = 0, freeze = 0;
 /** Simulación a paso fijo, independiente de los hercios de la pantalla. */
 function loop(now: number) {
   const elapsed = Math.min(0.1, (now - last) / 1000); last = now;
+  if (screen === 'base') base?.frame(now, elapsed);
   if (screen === 'game' && game) {
     let input = controls.read(game, view);
     // Parada de impacto: la imagen se queda quieta un instante; las pulsaciones se guardan para después.

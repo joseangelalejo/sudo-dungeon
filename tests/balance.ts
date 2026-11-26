@@ -3,10 +3,12 @@
  * Juega con dos perfiles: «descuidado» ignora los avisos; «atento» reacciona a ellos con retraso y esquiva.
  * Sirve para comparar cambios entre sí. No dice cómo de difícil es el juego para una persona.
  * Variables: RUNS (partidas por arma), REACT (segundos de reacción), KEEP (distancia cuerpo a cuerpo).
+ * CAMPAIGN=1 juega la campaña con todas las mejoras y una armadura y un módulo épicos del almacén.
  */
 import { BAG, Game, IDLE } from '../src/engine/game';
 import { armorPower, hasRoom } from '../src/engine/gear';
 import { FLOOR } from '../src/engine/map';
+import { UPGRADE_COSTS, UPGRADE_KINDS, type Campaign } from '../src/engine/meta';
 import { enemyZone, radiusOf, touchCircle, touchSegment } from '../src/engine/hitbox';
 import type { Input, Pos } from '../src/engine/types';
 import { sysadmin } from '../src/themes/sysadmin';
@@ -119,12 +121,16 @@ function think(g: Game, careful: boolean): Input {
   return { ...IDLE, mx: dir.x, my: dir.y };
 }
 const N = Number(process.env.RUNS ?? 80);
+const maxed: Campaign | undefined = process.env.CAMPAIGN ? {
+  levels: Object.fromEntries(UPGRADE_KINDS.map(k => [k, UPGRADE_COSTS[k].length])),
+  carry: [{ uid: 1, slot: 'armor', base: 'zerotrust', rarity: 2, bonus: 0, effect: 'honeypot' }, { uid: 2, slot: 'module', base: 'gc', rarity: 2, bonus: 0, effect: 'gc' }],
+} : undefined;
 for (const careful of [false, true]) {
   console.log(careful ? `\nAtento (esquiva con ${REACT} s de reacción)` : 'Descuidado (ignora los avisos)');
   for (const c of sysadmin.classes) for (const w of c.weapons) {
     let wins = 0, floors = 0, secs = 0, stuck = 0;
     for (let seed = 1; seed <= N; seed++) {
-      const g = Game.create(sysadmin, c.id, seed, w.id);
+      const g = Game.create(sysadmin, c.id, seed, w.id, maxed);
       for (let t = 0; t < 60 * 420 && g.s.status === 'playing'; t++) { g.step(think(g, careful)); g.events = []; g.fx = []; }
       if (g.s.status === 'won') wins++; if (g.s.status === 'playing') stuck++;
       floors += g.s.floor; secs += g.seconds;

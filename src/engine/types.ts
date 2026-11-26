@@ -1,4 +1,6 @@
 import type { EffectKind, PatchKind } from './gear';
+import type { StationId } from './base';
+import type { UpgradeKind } from './meta';
 export interface Pos { x: number; y: number }
 export type ClassId = string;
 export type SkillKind = 'strike' | 'shield' | 'pierce' | 'reveal' | 'rewind' | 'nova';
@@ -63,7 +65,11 @@ export type Rarity = 0 | 1 | 2;
  * Una pieza de equipo. `base` es el id del arma de la clase, de la armadura o, en un módulo, de su efecto.
  * `bonus` es el ataque que suma un arma.
  */
-export interface Gear { uid: number; slot: Slot; base: string; rarity: Rarity; bonus: number; effect?: string }
+export interface Gear {
+  uid: number; slot: Slot; base: string; rarity: Rarity; bonus: number; effect?: string;
+  /** Copia sacada del almacén: no se vende ni se rescata, porque el original sigue guardado. */
+  kept?: boolean;
+}
 export interface Equipment { weapon: Gear; armor: Gear | null; modules: (Gear | null)[] }
 /** Efecto de una pieza. Las reglas dependen de `kind`; nombre y texto (raro y épico) son de la ambientación. */
 export interface EffectDef { id: string; kind: EffectKind; slot: Slot; name: string; desc: [string, string] }
@@ -85,11 +91,24 @@ export interface ThemeText {
   chest: (coins: number) => string; patched: (name: string) => string;
   bought: (name: string, price: number) => string; sold: (name: string, price: number) => string;
   noCoins: string; noShop: string; shopFound: string; scanned: string;
+  noSellCopy: string;
   eliteSeen: (name: string, desc: string) => string; eliteDown: (name: string, shards: number) => string; copyName: (name: string) => string;
 }
 export interface RunReport { className: string; floor: number; level: number; seconds: number; kills: number; cause: string; seed: number }
+/** Textos de la base y del progreso permanente. */
+export interface ThemeBase {
+  title: string;
+  /** Lo que se lee al llegar a la base, según qué noche de guardia es y cómo acabó la anterior. */
+  arrive: (night: number, last: 'first' | 'dead' | 'won' | 'idle') => string;
+  stations: Record<StationId, { name: string; hint: string }>;
+  upgrades: Record<UpgradeKind, { name: string; desc: string }>;
+  campaign: string; campaignHint: string; classic: string; classicHint: string; backToBase: string; toRescue: string;
+  enter: string; rescueTitle: (won: boolean) => string; rescueHint: (picks: number) => string;
+  keeps: string; loses: string;
+}
 /** Textos de la interfaz propios de la ambientación. */
 export interface ThemeUi {
+  base: ThemeBase;
   tagline: string; helpNote: string; levelUpShout: string; evadeShout: string; interruptShout: string; shatterShout: string;
   deathReport: (r: RunReport) => string; winReport: (r: RunReport) => string;
   rarities: [string, string, string]; slots: Record<Slot, string>;
@@ -172,6 +191,10 @@ export interface GameState {
   /** Monedas del intento y moneda permanente ganada en él (`banked`: la parte ya sumada al perfil). */
   coins?: number; shards?: number; banked?: number;
   chests?: Chest[]; loot?: Loot[]; shop?: Shop | null; pulses?: Pulse[];
+  /** Intento de campaña (sin esto, es una partida clásica) y piezas de más que podrás rescatar al acabar. */
+  mode?: 'campaign'; rescueBonus?: number;
+  /** El intento ya ha dejado su rescate pendiente. */
+  settled?: boolean;
   /** Piso para el que se crearon las cajas y la tienda. */
   built?: number;
   /** Parches entre los que hay que elegir; mientras tanto la partida no avanza. */

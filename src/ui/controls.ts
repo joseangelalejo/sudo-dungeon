@@ -12,6 +12,12 @@ const GAME_KEYS = new Set([...Object.keys(ARROWS), ' ']);
 export const reset = () => buffer.reset();
 export const consume = () => buffer.consume();
 export const dodge = () => buffer.pressDodge();
+/** Solo el movimiento (teclas o joystick), para andar fuera de una partida. */
+export function move(): Pos {
+  const input = buffer.read(() => null);
+  buffer.consume();
+  return { x: input.mx, y: input.my };
+}
 /** Se usa la posición física de la tecla para WASD, así no depende de la distribución. */
 const keyName = (ev: KeyboardEvent) => ({ KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd' } as Record<string, string>)[ev.code] ?? ev.key.toLowerCase();
 

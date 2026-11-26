@@ -5,7 +5,8 @@
  * ejemplo un ZIP viejo en itch.io) puede leer el guardado, y al reescribirlo conserva lo que no entiende.
  */
 import { validGear } from './gear';
-import type { ClassId, GameState, Theme } from './types';
+import type { Rescue, UpgradeKind } from './meta';
+import type { ClassId, GameState, Gear, Theme } from './types';
 
 export const SAVE_VERSION = 2;
 export const RUN_VERSION = 2;
@@ -15,8 +16,17 @@ export interface Meta { runs: number; wins: number; kills: number; bestFloor: nu
 export interface Profile {
   /** Arma elegida para cada clase. */
   loadout: Record<ClassId, string>;
-  /** Moneda permanente. Se gana en los intentos y se gastará en la base. */
+  /** Moneda permanente. Se gana en los intentos y se gasta en la base. */
   shards?: number;
+  /** Campaña: nivel de cada mejora, almacén, piezas elegidas para el próximo intento y rescate sin resolver. */
+  upgrades?: Partial<Record<UpgradeKind, number>>;
+  stash?: Gear[];
+  carry?: number[];
+  pending?: Rescue;
+  /** Clase elegida en la base, cuántas veces has entrado al servidor y cómo acabó la última. */
+  cls?: ClassId;
+  nights?: number;
+  last?: 'dead' | 'won';
 }
 export interface SaveData { version: number; updatedAt: number; meta: Meta; profile: Profile; run: GameState | null }
 
@@ -81,6 +91,18 @@ export function bankRun(save: SaveData, run: GameState): number {
   return gained;
 }
 
+/** El perfil se conserva entero, también lo que no se entiende; solo se aparta lo que rompería el juego. */
+function sanitize(profile: Record<string, any>): Profile {
+  const out: Record<string, any> = { ...profile, loadout: isObject(profile.loadout) ? profile.loadout : {} };
+  if (profile.shards !== undefined) out.shards = count(profile.shards);
+  const piece = (g: unknown) => isObject(g) && Number.isFinite(g.uid) && typeof g.slot === 'string' && typeof g.base === 'string';
+  if (out.stash !== undefined) out.stash = Array.isArray(out.stash) ? out.stash.filter(piece) : [];
+  if (out.carry !== undefined && !Array.isArray(out.carry)) delete out.carry;
+  if (out.upgrades !== undefined && !isObject(out.upgrades)) delete out.upgrades;
+  if (out.pending !== undefined && !(isObject(out.pending) && Array.isArray(out.pending.pieces) && out.pending.pieces.every(piece) && count(out.pending.picks) > 0)) delete out.pending;
+  return out as unknown as Profile;
+}
+
 /** Convierte cualquier guardado (de este navegador o de la nube) al formato actual. Nunca lanza. */
 export function loadSave(raw: unknown, theme: Theme): Loaded {
   const base = emptySave(), result = { newer: false, converted: false, dropped: false };
@@ -98,7 +120,7 @@ export function loadSave(raw: unknown, theme: Theme): Loaded {
       version: SAVE_VERSION,
       updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
       meta: { ...meta, runs: count(meta.runs), wins: count(meta.wins), kills: count(meta.kills), bestFloor: count(meta.bestFloor) },
-      profile: { ...profile, loadout: isObject(profile.loadout) ? profile.loadout as Record<string, string> : {}, ...(profile.shards !== undefined && { shards: count(profile.shards) }) },
+      profile: sanitize(profile),
       run,
     },
     newer: false,

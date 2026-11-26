@@ -9,7 +9,8 @@ Roguelike dungeon crawler de acción en tiempo real para el navegador. Eres quie
 - Equipo con ranuras de arma, armadura y dos módulos; mochila para comparar y cambiar piezas sin perderlas
 - Cajas y botín en tres calidades, con ocho efectos que cambian la forma de jugar
 - Un parche a elegir entre tres cada vez que bajas de piso
-- Créditos para gastar en la máquina expendedora y commits, la moneda que se conserva entre intentos (aún sin uso)
+- Créditos para gastar en la máquina expendedora y commits, la moneda que se conserva entre intentos
+- Campaña con una base que se recorre andando: mejoras permanentes, almacén y rescate de equipo (la partida clásica sigue aparte)
 - Curación, CPU, antivirus, 3 armas y 3 armaduras, experiencia y niveles
 - Pixel art y audio propios, generados por código (sin assets de terceros)
 - Modo invitado, o cuenta para guardar el progreso en la nube
@@ -35,6 +36,14 @@ Táctil: joystick en cualquier punto de su zona · ⚔ (mantener) ataca al más 
 - Nada se tira. Un objeto solo sale al usarlo con éxito o al venderlo en la máquina, con confirmación. Lo equipado no se puede vender.
 - Si no hay sitio, la pieza se queda en el suelo.
 - Las reglas están en `src/engine/gear.ts` y `src/engine/game.ts`. Lo que se ve de cada efecto usa la misma geometría que decide el daño.
+
+## Campaña: la guardia
+- En la base hay cinco puestos: tu mesa, las taquillas (clase y arma), el terminal de mejoras, el almacén y el servidor. Se llega andando (WASD o flechas), tocando el suelo o con los botones.
+- De momento el servidor lleva a los cinco pisos de la partida clásica.
+- Al acabar un intento eliges qué equipo guardas: 1 pieza si caes o abandonas y 3 si ganas. La elección no se pierde si cierras el juego.
+- En cada bajada sacas una copia de una pieza del almacén (dos con la mejora). El original no se pierde. La copia de un arma entra con +2 de ataque como mucho y la de una armadura con 2 de defensa; no se puede vender ni rescatar.
+- Una pieza del almacén solo desaparece si la reciclas, con confirmación, a cambio de commits.
+- Reglas en `src/engine/meta.ts`; geometría de la sala en `src/engine/base.ts`.
 
 ## Desarrollo
 ```bash
@@ -69,7 +78,7 @@ api/                   funciones de Vercel: cuentas y partidas
 Para otra ambientación se crea una carpeta en `src/themes/` con las mismas piezas (`Theme` y `Look`) y se cambia `active.ts`. Una prueba comprueba que el motor funciona con una ambientación renombrada sin dejar textos de la actual. Quedan en `src/ui/` algunas frases de ayuda, los dibujos de ciertos efectos y los colores de la hoja de estilos.
 
 ## Guardado
-`src/engine/save.ts` separa lo permanente (estadísticas y `profile`, por ejemplo el arma elegida o los commits) del intento en curso (`run`). Solo se añaden campos, para que una versión anterior pueda leer el guardado sin perderlos. El equipo nuevo se refleja además en los campos antiguos con identificadores que la versión anterior conoce. Antes de convertir un guardado antiguo se conserva una copia en el navegador, y si lo escribió una versión más nueva no se sobrescribe.
+`src/engine/save.ts` separa lo permanente (estadísticas y `profile`, por ejemplo el arma elegida, los commits, las mejoras y el almacén) del intento en curso (`run`). Solo se añaden campos, para que una versión anterior pueda leer el guardado sin perderlos. El equipo nuevo se refleja además en los campos antiguos con identificadores que la versión anterior conoce. Antes de convertir un guardado antiguo se conserva una copia en el navegador, y si lo escribió una versión más nueva no se sobrescribe.
 
 ## Seguridad y limitaciones
 - Contraseñas con scrypt y sal; de los tokens de sesión solo se guarda el hash; consultas parametrizadas; límite de intentos.

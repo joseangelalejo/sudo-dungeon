@@ -3,8 +3,9 @@ import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
 import { FIREWALL_R, NOVA_REACH, NOVA_TIME, enemyZone, radiusOf, shotTravel, slamRadius, swingArc, thrustLength, touchCircle, touchSector, touchSegment, waveRadius } from './hitbox';
 import type { ClassId, EliteKind, Enemy, EnemyAct, EnemyAttack, GameEvent, GameState, Gear, Input, Mark, Pos, Projectile, Pulse, Theme, WeaponDef } from './types';
-import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
+import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, gearTitle, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
+import { PERKS, carryCopy, type Campaign } from './meta';
 
 export const MAP_W = 40, MAP_H = 26, HAZARD_DAMAGE = 2;
 /** Hasta dónde hay que acercarse a la tienda y a un cofre. */
@@ -111,13 +112,10 @@ export class Game {
     return level;
   }
   /** Nombre de una pieza (sin la calidad). */
-  gearName(g: Gear) {
-    if (g.slot === 'module') return this.effectDef(g.effect!).name;
-    if (g.slot === 'armor') return this.itemDef(g.base).name;
-    return this.cls.weapons.find(w => w.id === g.base)?.name ?? g.base;
-  }
+  gearName(g: Gear) { return gearTitle(this.theme, this.cls, g); }
 
-  static create(theme: Theme, cls: ClassId, seed: number, arm?: string): Game {
+  /** Con `campaign`, el intento empieza con las mejoras compradas y las piezas sacadas del almacén. */
+  static create(theme: Theme, cls: ClassId, seed: number, arm?: string, campaign?: Campaign): Game {
     const c = theme.classes.find(k => k.id === cls);
     if (!c) throw new Error(`Clase desconocida: ${cls}`);
     const s: GameState = {
@@ -131,9 +129,28 @@ export class Game {
       log: [], status: 'playing', cause: '',
     };
     const g = new Game(theme, s);
+    if (campaign) g.outfit(campaign);
     g.buildFloor();
     g.log(theme.text.start);
     return g;
+  }
+
+  private outfit({ levels, carry }: Campaign) {
+    const s = this.s, p = s.player, gear = p.gear!;
+    s.mode = 'campaign'; s.rescueBonus = levels.rescue ?? 0;
+    p.maxHp += PERKS.vigor * (levels.vigor ?? 0); p.hp = p.maxHp;
+    p.maxCpu += PERKS.energy * (levels.energy ?? 0); p.cpu = p.maxCpu;
+    s.coins = PERKS.wallet * (levels.wallet ?? 0);
+    // El primer nivel añade una cura; el segundo, energía.
+    const extra = (['heal', 'energy'] as const).slice(0, levels.kit ?? 0);
+    for (const kind of extra) p.inventory.push(this.theme.items.find(i => i.kind === kind)!.id);
+    for (const stored of carry) {
+      const piece = { ...carryCopy(this.theme, stored), uid: s.nextUid++ };
+      if (piece.slot === 'weapon') gear.weapon = piece;
+      else if (piece.slot === 'armor') gear.armor = piece;
+      else { const free = gear.modules.indexOf(null); if (free >= 0) gear.modules[free] = piece; else p.bag!.push(piece); }
+    }
+    this.mirror();
   }
 
   private show(kind: Fx['kind'], at: Pos, extra: Partial<Fx> = {}) {
@@ -855,12 +872,13 @@ export class Game {
   sellValue(from: 'item' | 'gear', index: number): number {
     if (from === 'item') { const k = this.stacks[index]; return k ? sellPrice(itemPrice(this.theme, k.id)) : 0; }
     const g = this.bag[index];
-    return g ? sellPrice(gearPrice(g)) : 0;
+    return g && !g.kept ? sellPrice(gearPrice(g)) : 0;
   }
 
   /** Solo en la tienda. La interfaz pide confirmación antes de llamar. */
   sell(from: 'item' | 'gear', index: number): boolean {
     const s = this.s, price = this.sellValue(from, index);
+    if (from === 'gear' && this.bag[index]?.kept && s.status === 'playing') return this.deny(this.theme.text.noSellCopy);
     if (!price || s.status !== 'playing' || this.choosing) return false;
     if (!this.nearShop) return this.deny(this.theme.text.noShop);
     let name: string;
