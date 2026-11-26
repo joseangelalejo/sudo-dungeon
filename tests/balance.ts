@@ -5,10 +5,13 @@
  * Variables: RUNS (partidas por arma), REACT (segundos de reacción), KEEP (distancia cuerpo a cuerpo).
  * CAMPAIGN=1 juega la campaña con todas las mejoras y una armadura y un módulo épicos del almacén.
  * ACT=1 baja al acto 1 (se combina con CAMPAIGN=1; sin él, sin mejoras).
+ * ROUTES=1 (con ACT=1) añade las bifurcaciones. El bot va a la máquina si le faltan backups y puede pagar uno;
+ * si no, al armario. DOOR=stash o DOOR=shop le obliga a elegir siempre la misma.
  */
 import { BAG, Game, IDLE } from '../src/engine/game';
 import { armorPower, hasRoom } from '../src/engine/gear';
 import { FLOOR } from '../src/engine/map';
+import { forksOf, isShut } from '../src/engine/routes';
 import { UPGRADE_COSTS, UPGRADE_KINDS, type Campaign } from '../src/engine/meta';
 import { enemyZone, inGap, radiusOf, ringRadius, stripBands, touchCircle, touchRect, touchSegment } from '../src/engine/hitbox';
 import type { Input, Pos } from '../src/engine/types';
@@ -18,7 +21,7 @@ import { sysadmin } from '../src/themes/sysadmin';
 function walk(g: Game, goal: Pos): Pos {
   const s = g.s, gi = Math.floor(goal.y) * s.w + Math.floor(goal.x), cost = new Map([[gi, 0]]), q = [gi];
   for (let i = 0; i < q.length; i++) for (const n of [q[i] - 1, q[i] + 1, q[i] - s.w, q[i] + s.w])
-    if (s.tiles[n] === FLOOR && !cost.has(n)) { cost.set(n, cost.get(q[i])! + 1); q.push(n); }
+    if (s.tiles[n] === FLOOR && !isShut(s, n) && !cost.has(n)) { cost.set(n, cost.get(q[i])! + 1); q.push(n); }
   const p = s.player, here = Math.floor(p.y) * s.w + Math.floor(p.x);
   let best = here;
   for (const n of [here - 1, here + 1, here - s.w, here + s.w]) if ((cost.get(n) ?? 1e9) < (cost.get(best) ?? 1e9)) best = n;
@@ -153,10 +156,20 @@ function think(g: Game, careful: boolean): Input {
     ?? (g.bag.length < BAG ? g.s.loot?.find(seen) : undefined)
     ?? g.s.chests?.find(c => !c.open && seen(c))
     ?? (wantsShop ? shop : undefined);
+  const door = loot ? undefined : chooseDoor(g);
   const boss = g.s.enemies.find(e => g.enemyDef(e).behaviour === 'boss');
-  const goal = loot ?? boss ?? { x: g.s.stairs!.x + 0.5, y: g.s.stairs!.y + 0.5 };
+  const goal = loot ?? door ?? boss ?? { x: g.s.stairs!.x + 0.5, y: g.s.stairs!.y + 0.5 };
   const dir = walk(g, goal);
   return { ...IDLE, mx: dir.x, my: dir.y };
+}
+/** En una bifurcación que ya ha visto, el centro de la sala en la que va a entrar. */
+function chooseDoor(g: Game): Pos | undefined {
+  const fork = forksOf(g.s).find(f => f.chosen === undefined && f.seen);
+  if (!fork) return;
+  const backups = g.s.player.inventory.filter(id => g.itemDef(id).kind === 'heal').length;
+  const wanted = process.env.DOOR ?? (backups < 2 && g.s.coins! >= 15 ? 'shop' : 'stash');
+  const { room } = (fork.options.find(o => o.kind === wanted) ?? fork.options[0]);
+  return { x: room.x + (room.w >> 1) + 0.5, y: room.y + (room.h >> 1) + 0.5 };
 }
 const N = Number(process.env.RUNS ?? 80);
 const ACT = process.env.ACT ? sysadmin.act!.id : undefined;
@@ -164,7 +177,7 @@ const perks: Campaign | undefined = process.env.CAMPAIGN ? {
   levels: Object.fromEntries(UPGRADE_KINDS.map(k => [k, UPGRADE_COSTS[k].length])),
   carry: [{ uid: 1, slot: 'armor', base: 'zerotrust', rarity: 2, bonus: 0, effect: 'honeypot' }, { uid: 2, slot: 'module', base: 'gc', rarity: 2, bonus: 0, effect: 'gc' }],
 } : undefined;
-const campaign: Campaign | undefined = ACT === undefined ? perks : { ...(perks ?? { levels: {}, carry: [] }), act: ACT };
+const campaign: Campaign | undefined = ACT === undefined ? perks : { ...(perks ?? { levels: {}, carry: [] }), act: ACT, routes: !!process.env.ROUTES };
 for (const careful of [false, true]) {
   console.log(careful ? `\nAtento (esquiva con ${REACT} s de reacción)` : 'Descuidado (ignora los avisos)');
   for (const c of sysadmin.classes) for (const w of c.weapons) {

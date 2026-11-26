@@ -9,7 +9,7 @@ import { viewSize } from './view';
 
 /** Píxeles del lienzo por casilla; se amplía sin suavizar. */
 const CELL = 4;
-const CELLS = ['', '#5a3a2e', '#8b6a52', '#c0997a', '#c93a86'];
+const CELLS = ['', '#5a3a2e', '#8b6a52', '#c0997a', '#c93a86', '#e4533f'];
 const INK = '#160d10';
 
 /** Cada marca tiene su forma además de su color. '#' es el color de la marca, '+' el de detalle y 'k' el contorno. */
@@ -21,6 +21,7 @@ export const GLYPHS: Record<MapMark['kind'] | 'you', Glyph> = {
   chest: { name: 'Caja', color: '#f7922d', detail: '#fbd34a', rows: ['kkkkkk', 'k####k', 'k++++k', 'k####k', 'kkkkkk'] },
   gear: { name: 'Equipo', color: '#fbd34a', detail: '#fff3da', rows: ['...k...', '..k#k..', '.k#+#k.', 'k##+##k', '.k###k.', '..k#k..', '...k...'] },
   item: { name: 'Objeto', color: '#a8ec5a', detail: '#e6ffc4', rows: ['kkkk', 'k+#k', 'k##k', 'kkkk'] },
+  shut: { name: 'Puerta cerrada', color: '#e4533f', detail: '#fff3da', rows: ['kkkkk', 'k+k+k', 'kk#kk', 'k+k+k', 'kkkkk'] },
   boss: { name: 'Jefe', color: '#f2599f', detail: '#fff3da', rows: ['k.....k', 'kk...kk', 'k#kkk#k', 'k#####k', 'k#+#+#k', '.k###k.', '..kkk..'] },
 };
 

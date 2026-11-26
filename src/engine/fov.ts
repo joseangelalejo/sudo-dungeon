@@ -1,4 +1,5 @@
 import { WALL } from './map';
+import { isShut } from './routes';
 import type { GameState, Pos } from './types';
 export const RADIUS = 7;
 export const tileOf = (p: Pos): Pos => ({ x: Math.floor(p.x), y: Math.floor(p.y) });
@@ -12,7 +13,7 @@ export function lineOfSight(s: GameState, a: Pos, b: Pos): boolean {
     const e2 = 2 * err;
     if (e2 >= dy) { err += dy; x += sx; }
     if (e2 <= dx) { err += dx; y += sy; }
-    if ((x !== to.x || y !== to.y) && s.tiles[y * s.w + x] === WALL) return false;
+    if ((x !== to.x || y !== to.y) && (s.tiles[y * s.w + x] === WALL || isShut(s, y * s.w + x))) return false;
   }
   return true;
 }

@@ -161,6 +161,8 @@ const SOUNDS: Record<GameEvent, () => void> = {
   slots: () => { noiseHit(0.1, 1500, 0.2); arp([48, 43, 36], 0.09, 'triangle'); },
   hang: () => { tone(220, 0.7, 'square', 0.12, 0, 218); arp([52, 46, 40], 0.14, 'triangle'); },
   ring: () => { tone(900, 0.5, 'sine', 0.22, 0, 120); noiseHit(0.5, 2400, 0.14, 'bandpass', 300); },
+  // Persiana de rack: las láminas bajan traqueteando y rematan con un golpe y el pestillo.
+  seal: () => { const t = ctx!.currentTime; for (let i = 0; i < 8; i++) noiseHit(0.035, 2600 - i * 220, 0.16, 'bandpass', undefined, t + i * 0.05); tone(95, 0.22, 'square', 0.22, t + 0.42, 45); noiseHit(0.2, 420, 0.34, 'lowpass', 90, t + 0.42); tone(1250, 0.04, 'square', 0.12, t + 0.62); },
   // Se apaga por partes: ventiladores que paran y un último clic.
   shutdown: () => { const t = ctx!.currentTime; noiseHit(1.6, 900, 0.3, 'lowpass', 60); tone(240, 1.6, 'sawtooth', 0.16, t, 28); tone(1400, 0.05, 'square', 0.14, t + 1.75); },
 };

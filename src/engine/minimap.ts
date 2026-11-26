@@ -4,17 +4,19 @@
  */
 import { canSee } from './fov';
 import type { Game } from './game';
+import { forksOf, gatesOf, inRoom, isShut } from './routes';
 import { WALL } from './map';
 import type { GameState, Mark, Pos } from './types';
 
-export type MapMark = Pos & { kind: Mark['kind'] | 'boss' };
-/** 0 sin explorar, 1 pared, 2 suelo recordado, 3 suelo a la vista, 4 infección a la vista. */
-export type MapCell = 0 | 1 | 2 | 3 | 4;
+export type MapMark = Pos & { kind: Mark['kind'] | 'boss' | 'shut' };
+/** 0 sin explorar, 1 pared, 2 suelo recordado, 3 suelo a la vista, 4 infección a la vista, 5 compuerta cerrada. */
+export type MapCell = 0 | 1 | 2 | 3 | 4 | 5;
 
 export function mapCell(s: GameState, x: number, y: number): MapCell {
   const i = y * s.w + x;
   if (!s.seen[i]) return 0;
   if (s.tiles[i] === WALL) return 1;
+  if (isShut(s, i)) return 5;
   // Fuera de la vista no se sabe cómo está: la infección puede haber crecido.
   if (!canSee(s, { x, y })) return 2;
   return s.hazard[i] ? 4 : 3;
@@ -30,6 +32,19 @@ export function mapMarks(game: Game): MapMark[] {
     ...(s.shop && known(s.shop) ? [{ x: s.shop.x, y: s.shop.y, kind: 'shop' as const }] : []),
     ...(s.stairs && known(s.stairs) ? [{ x: s.stairs.x + 0.5, y: s.stairs.y + 0.5, kind: 'stairs' as const }] : []),
   ];
+  // De una bifurcación se recuerda lo que decían los carteles y qué puerta se ha cerrado.
+  for (const gate of gatesOf(s)) {
+    if (!s.seen[gate.y * s.w + gate.x]) continue;
+    if (gate.shut) marks.push({ x: gate.x + 0.5, y: gate.y + 0.5, kind: 'shut' });
+  }
+  for (const fork of forksOf(s)) {
+    if (fork.chosen !== undefined) continue;
+    for (const { kind, room, gates } of fork.options) {
+      // Visto el cartel, se apunta qué hay en la sala mientras no esté ya marcado de otra forma.
+      const centre = { x: room.x + room.w / 2, y: room.y + room.h / 2 };
+      if (s.seen[gates[0]] && !marks.some(m => inRoom(room, m))) marks.push({ ...centre, kind: kind === 'shop' ? 'shop' : 'chest' });
+    }
+  }
   // El jefe aparece cuando ya te ha visto o lo tienes delante.
   for (const e of s.enemies) if (game.enemyDef(e).behaviour === 'boss' && (e.awake || canSee(s, e))) marks.push({ x: e.x, y: e.y, kind: 'boss' });
   return marks;

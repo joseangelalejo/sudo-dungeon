@@ -12,7 +12,8 @@
     "local": "npm run build && tsx tests/dev-api.ts",
     "balance": "tsx tests/balance.ts",
     "e2e": "npm run build && tsx tests/browser/run.ts",
-    "e2e:sin-acto": "VITE_ACT1=0 npm run e2e"
+    "e2e:sin-acto": "VITE_ACT1=0 npm run e2e",
+    "e2e:rutas": "VITE_ROUTES=1 npm run e2e"
   },
   "engines": {
     "node": "22.x"

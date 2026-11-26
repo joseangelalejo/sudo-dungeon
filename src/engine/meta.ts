@@ -32,7 +32,7 @@ export const RECYCLE_VALUE = [1, 2, 4] as const;
 /** Piezas que esperan a que elijas cuáles te llevas. */
 export interface Rescue { pieces: Gear[]; picks: number; won: boolean }
 /** Con qué entras en un intento de campaña. */
-export interface Campaign { levels: Partial<Record<UpgradeKind, number>>; carry: Gear[]; /** Acto al que se baja; sin él, los cinco pisos. */ act?: number }
+export interface Campaign { levels: Partial<Record<UpgradeKind, number>>; carry: Gear[]; /** Acto al que se baja; sin él, los cinco pisos. */ act?: number; /** Los pisos del acto tienen bifurcaciones. */ routes?: boolean }
 
 export const upgradeLevel = (p: Profile, kind: UpgradeKind) =>
   Math.max(0, Math.min(UPGRADE_COSTS[kind].length, Math.floor(Number(p.upgrades?.[kind]) || 0)));

@@ -1,9 +1,10 @@
 /**
  * Pruebas en navegador en PC, tablet y móvil simulados: npm run e2e (como se publica, con el acto 1)
- * y npm run e2e:sin-acto (compilado sin él).
+ * y npm run e2e:sin-acto (compilado sin él). Con VITE_ROUTES=1, las salas y rutas del acto activadas.
  * Para una parte: npm run e2e -- minimapa movil. Capturas en tests/browser/shots/.
  */
 import * as act from './act';
+import * as routes from './routes';
 import { basics } from './basics';
 import { checkCount, DEVICES, failures, launch, serve, SHOTS, withPage, type Session } from './lib';
 import { corner, cornerSave, full, fullSave, middle, middleSave, minimap, minimapSave } from './minimap';
@@ -29,6 +30,11 @@ const WITH_ACT: typeof SCENARIOS = [
   { id: 'jefe-apagado', save: act.endSave, run: act.bossEnd },
   { id: 'acto-dos', save: act.bothSave, run: act.both },
   { id: 'acto-desconocido', save: act.unknownSave, run: act.unknown },
+  { id: 'rutas-carteles', save: routes.signsSave, run: routes.signs },
+  { id: 'rutas-cerrando', save: routes.closingSave, run: routes.closing },
+  { id: 'rutas-cerrada', save: routes.shutSave, run: routes.shut },
+  { id: 'rutas-tienda', save: routes.shopSave, run: routes.shopRoom },
+  { id: 'rutas-bajar', save: routes.stairsSave, run: routes.descend },
 ];
 // La compilación decide qué hay que comprobar: la misma variable activa el acto en el juego.
 SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.disabledSave, run: act.disabled }] : WITH_ACT));

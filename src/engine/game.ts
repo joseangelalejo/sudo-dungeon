@@ -1,8 +1,9 @@
 import { canSee, lineOfSight, reveal, tileOf } from './fov';
 import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
+import { forksOf, generateRoutes, inRoom, isShut, type RouteLayout } from './routes';
 import { FIREWALL_R, NOVA_REACH, NOVA_TIME, enemyZone, radiusOf, shotTravel, slamRadius, swingArc, thrustLength, touchCircle, touchSector, touchSegment, waveRadius } from './hitbox';
-import type { ActFloor, ClassId, EliteKind, Enemy, EnemyAct, EnemyAttack, GameEvent, GameState, Gear, Input, Lob, Mark, Pos, Projectile, Pulse, Theme, WeaponDef } from './types';
+import type { ActFloor, ClassId, EliteKind, Enemy, EnemyAct, EnemyAttack, Fork, GameEvent, GameState, Gear, Input, Lob, Mark, Pos, Projectile, Pulse, RoomKind, Theme, WeaponDef } from './types';
 import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, gearTitle, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
 import { PERKS, carryCopy, type Campaign } from './meta';
@@ -72,13 +73,15 @@ export interface Fx {
     | 'dodge' | 'evade' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt' | 'chain' | 'burst' | 'chest' | 'coins' | 'equip'
     | 'block' | 'burn' | 'drain' | 'elite' | 'spoils' | 'guard' | 'shatter' | 'split' | 'ooze'
     | 'down' | 'revive' | 'land' | 'grow' | 'zap' | 'unlink'
-    | 'phase' | 'lash' | 'surge' | 'slots' | 'hang' | 'shutdown';
+    | 'phase' | 'lash' | 'surge' | 'slots' | 'hang' | 'shutdown' | 'seal';
   x: number; y: number; angle?: number; value?: number; text?: string; id?: string; targets?: Pos[];
 }
 
 export class Game {
   events: GameEvent[] = [];
   fx: Fx[] = [];
+  /** Los pisos que se creen a partir de ahora tienen bifurcaciones. Las puertas ya guardadas valen siempre. */
+  routes = false;
   private flow: { key: string; cost: Int16Array } | null = null;
   constructor(public theme: Theme, public s: GameState) { this.adopt(); }
 
@@ -147,6 +150,7 @@ export class Game {
     };
     const g = new Game(theme, s);
     if (campaign) g.outfit(campaign);
+    g.routes = !!campaign?.routes;
     g.buildFloor();
     g.log(theme.text.start);
     return g;
@@ -246,7 +250,11 @@ export class Game {
   private moment() { const p = this.s.player; return { x: p.x, y: p.y, hp: p.hp }; }
   log(m: string) { if (this.s.log[this.s.log.length - 1] === m) return; this.s.log.push(m); if (this.s.log.length > 30) this.s.log.shift(); }
   private idx(p: Pos) { return Math.floor(p.y) * this.s.w + Math.floor(p.x); }
-  isFloor(x: number, y: number) { return x >= 0 && y >= 0 && x < this.s.w && y < this.s.h && this.s.tiles[Math.floor(y) * this.s.w + Math.floor(x)] === FLOOR; }
+  isFloor(x: number, y: number) {
+    if (x < 0 || y < 0 || x >= this.s.w || y >= this.s.h) return false;
+    const i = Math.floor(y) * this.s.w + Math.floor(x);
+    return this.s.tiles[i] === FLOOR && !isShut(this.s, i);
+  }
   /** ¿Cabe un cuerpo de radio r centrado en (x,y) sin tocar paredes? */
   fits(x: number, y: number, r: number) {
     return this.isFloor(x - r, y - r) && this.isFloor(x + r, y - r) && this.isFloor(x - r, y + r) && this.isFloor(x + r, y + r);
@@ -259,7 +267,11 @@ export class Game {
 
   buildFloor() {
     const s = this.s, last = s.floor === this.floors, floor = this.floorDef;
-    const { tiles, rooms } = generate(s, s.w, s.h, undefined, floor?.finalRoom);
+    const forks = this.routes ? floor?.forks ?? [] : [];
+    const layout = forks.length ? generateRoutes(s, s.w, s.h, forks.length, floor!.finalRoom) : null;
+    // En un piso con bifurcaciones, `rooms` son solo las salas normales: en las de elegir no aparece nada suelto.
+    const { tiles, rooms } = layout ?? generate(s, s.w, s.h, undefined, floor?.finalRoom);
+    delete s.routes;
     s.tiles = tiles; s.seen = tiles.map(() => 0); s.hazard = tiles.map(() => 0);
     s.enemies = []; s.items = []; s.projectiles = []; s.wave = null; s.player.swing = null; s.player.dash = null; this.flow = null;
     s.chests = []; s.loot = []; s.pulses = []; s.shop = null; s.built = s.floor;
@@ -304,11 +316,79 @@ export class Game {
     const loose = this.theme.items.filter(i => i.minFloor <= s.floor && i.kind !== 'armor' && i.kind !== 'weapon');
     const heal = this.theme.items.find(i => i.kind === 'heal')!;
     for (let i = 0; i < 5; i++) { const p = free(); if (p) s.items.push({ ...mid(p), def: i < 2 ? heal.id : pick(s, loose).id }); }
-    for (let i = 0; i < CHESTS_PER_FLOOR; i++) { const p = free(); if (p) s.chests.push({ ...mid(p), open: false }); }
-    if (floor ? floor.shop : s.floor >= SHOP_FROM_FLOOR) { const p = free(); if (p) s.shop = { ...mid(p), stock: this.stockShop() }; }
+    const offered = new Set(forks.flat());
+    // Con armario de repuestos, parte de las cajas sueltas se muda a él.
+    const loosened = offered.has('stash') ? CHESTS_PER_FLOOR - 1 : CHESTS_PER_FLOOR;
+    for (let i = 0; i < loosened; i++) { const p = free(); if (p) s.chests.push({ ...mid(p), open: false }); }
+    if (!offered.has('shop') && (floor ? floor.shop : s.floor >= SHOP_FROM_FLOOR)) { const p = free(); if (p) s.shop = { ...mid(p), stock: this.stockShop() }; }
+    if (layout) this.furnish(layout.forks, forks);
     for (let i = 0; i < s.floor - 1; i++) { const p = free(); if (p) s.hazard[this.idx(p)] = 1; }
     this.placeElites();
     reveal(s);
+  }
+
+  /** Reparte las salas de cada bifurcación entre sus dos puertas y pone lo que hay dentro. */
+  private furnish(built: RouteLayout['forks'], kinds: RoomKind[][]) {
+    const s = this.s;
+    const forks: Fork[] = built.map((pair, i) => {
+      const order = random(s) < 0.5 ? [0, 1] : [1, 0];
+      return { options: pair.map((o, k) => ({ kind: kinds[i][order[k]], ...o })) };
+    });
+    s.routes = { floor: s.floor, forks };
+    for (const { kind, room } of forks.flatMap(f => f.options)) {
+      const c = mid(center(room));
+      if (kind === 'shop') s.shop = { ...c, stock: this.stockShop() };
+      // Dos cajas separadas; la primera guarda al menos una pieza rara.
+      else s.chests!.push({ x: c.x - 1, y: c.y, open: false, rare: true }, { x: c.x + 1, y: c.y, open: false });
+    }
+  }
+
+  /** Al entrar en una de las salas de una bifurcación, las demás se cierran: solo un puerto abierto. */
+  private updateRoutes() {
+    for (const fork of forksOf(this.s)) {
+      if (fork.chosen !== undefined) continue;
+      if (!fork.seen && fork.options.some(o => this.s.seen[o.gates[0]])) { fork.seen = true; this.log(this.theme.text.forkSeen); }
+      const k = fork.options.findIndex(o => inRoom(o.room, this.s.player));
+      if (k >= 0) this.seal(fork, k);
+    }
+  }
+
+  private seal(fork: Fork, chosen: number) {
+    const s = this.s, p = s.player;
+    fork.chosen = chosen;
+    this.flow = null;
+    // No se puede rebobinar al otro lado de una puerta que ya se ha cerrado.
+    p.history = [this.moment()];
+    const reach = this.reachableTiles();
+    const tileAt = (i: number) => mid({ x: i % s.w, y: Math.floor(i / s.w) });
+    for (const [k, door] of fork.options.entries()) {
+      if (k === chosen) continue;
+      // Lo que había dentro se pierde: así ni el escáner ni el mapa señalan algo que ya no se puede coger.
+      const outside = (o: Pos) => !inRoom(door.room, o);
+      s.chests = s.chests!.filter(outside); s.loot = s.loot!.filter(outside); s.items = s.items.filter(outside);
+      if (s.shop && !outside(s.shop)) s.shop = null;
+      const gates = door.gates.map(tileAt);
+      // Nadie se queda encerrado ni metido en la compuerta: quien estuviera allí sale por el lado de la entrada.
+      const exit = [...reach].map(tileAt).sort((a, b) => dist(a, gates[0]) - dist(b, gates[0]))[0];
+      for (const e of s.enemies) {
+        if (this.fits(e.x, e.y, this.radius(e)) && reach.has(this.idx(e))) continue;
+        Object.assign(e, reach.has(this.idx(e)) ? tileAt(this.idx(e)) : exit);
+        e.act = null; e.kx = 0; e.ky = 0;
+      }
+      this.show('seal', gates[0], { targets: gates, id: door.kind });
+      this.log(this.theme.text.sealed(this.theme.ui.rooms[door.kind]));
+    }
+    this.events.push('seal');
+  }
+
+  /** Las casillas a las que se puede ir andando desde donde estás. */
+  private reachableTiles(): Set<number> {
+    const s = this.s, start = this.idx(s.player), seen = new Set([start]), todo = [start];
+    while (todo.length) {
+      const i = todo.pop()!;
+      for (const n of [i - 1, i + 1, i - s.w, i + s.w]) if (!seen.has(n) && s.tiles[n] === FLOOR && !isShut(s, n)) { seen.add(n); todo.push(n); }
+    }
+    return seen;
   }
 
   /** Uno en el segundo piso y uno o dos en los siguientes, cada uno distinto. */
@@ -422,6 +502,7 @@ export class Game {
       if (aim && (aim.x || aim.y)) { p.dirX = aim.x; p.dirY = aim.y; }
       if (input.attack || aim) this.attack(aim);
     }
+    this.updateRoutes();
     legacyPush(this);
     this.updateSwing();
     if (s.ticks % MOMENT_TICKS === 0) {
@@ -886,7 +967,7 @@ export class Game {
       c.open = true;
       const coins = int(s, 6, 10) + s.floor * 2;
       s.coins! += coins;
-      s.loot!.push({ x: c.x, y: c.y, gear: rollGear(this.theme, s, this.cls, 12) });
+      s.loot!.push({ x: c.x, y: c.y, gear: rollGear(this.theme, s, this.cls, 12, undefined, c.rare ? 1 : 0) });
       this.log(this.theme.text.chest(coins));
       this.show('chest', c, { value: coins });
       this.events.push('chest');
@@ -1444,7 +1525,7 @@ export class Game {
     for (let q = 0; q < queue.length; q++) {
       const i = queue[q];
       if (cost[i] >= 24) continue;
-      for (const n of [i - 1, i + 1, i - s.w, i + s.w]) if (s.tiles[n] !== WALL && cost[n] < 0) { cost[n] = cost[i] + 1; queue.push(n); }
+      for (const n of [i - 1, i + 1, i - s.w, i + s.w]) if (s.tiles[n] !== WALL && cost[n] < 0 && !isShut(s, n)) { cost[n] = cost[i] + 1; queue.push(n); }
     }
     this.flow = { key, cost };
     return cost;
@@ -1478,7 +1559,7 @@ export class Game {
       if (count >= HAZARD_CAP) return;
       if (random(s) > 0.2) continue;
       const n = pick(s, [i - 1, i + 1, i - s.w, i + s.w]);
-      if (s.tiles[n] !== WALL && !s.hazard[n]) { s.hazard[n] = 1; count++; }
+      if (s.tiles[n] !== WALL && !s.hazard[n] && !isShut(s, n)) { s.hazard[n] = 1; count++; }
     }
   }
 }

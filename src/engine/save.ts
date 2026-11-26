@@ -102,8 +102,17 @@ function validExtras(run: Record<string, any>, theme: Theme): boolean {
     && list(run.chests, c => isObject(c))
     && list(run.loot, l => isObject(l) && gear(l.gear))
     && list(run.pulses, q => isObject(q) && Array.isArray(q.hits))
+    && (run.routes === undefined || validRoutes(run.routes))
     && list(run.lobs, l => isObject(l) && [l.x, l.y, l.tx, l.ty, l.age, l.time, l.r, l.damage].every(Number.isFinite))
     && (run.shop === undefined || run.shop === null || (isObject(run.shop) && list(run.shop.stock, e => isObject(e) && (e.item ? theme.items.some(i => i.id === e.item) : gear(e.gear)))));
+}
+
+/** Las puertas tienen que estar enteras; el tipo de sala puede ser de una versión más nueva. */
+function validRoutes(r: unknown): boolean {
+  const door = (d: unknown) => isObject(d) && typeof d.kind === 'string' && isObject(d.room) && [d.room.x, d.room.y, d.room.w, d.room.h].every(Number.isFinite)
+    && Array.isArray(d.gates) && d.gates.length > 0 && d.gates.every(Number.isInteger);
+  return isObject(r) && Number.isFinite(r.floor) && Array.isArray(r.forks)
+    && r.forks.every((f: unknown) => isObject(f) && Array.isArray(f.options) && f.options.every(door));
 }
 
 /**

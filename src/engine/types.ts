@@ -107,6 +107,8 @@ export interface ActFloor {
   signature: { id: string; count: number }; pool: string[];
   /** Mínimo y máximo de élites, si hay máquina expendedora y la moneda permanente que da llegar. */
   elites: [number, number]; shop: boolean; shards: number;
+  /** Bifurcaciones del piso: las dos salas entre las que se elige en cada una, siempre distintas. */
+  forks?: RoomKind[][];
   /** El último piso reserva una sala final de al menos este tamaño. */
   finalRoom?: { w: number; h: number };
 }
@@ -134,9 +136,18 @@ export interface Equipment { weapon: Gear; armor: Gear | null; modules: (Gear | 
 export interface EffectDef { id: string; kind: EffectKind; slot: Slot; name: string; desc: [string, string] }
 /** Mejora de un solo intento. */
 export interface PatchDef { id: string; kind: PatchKind; name: string; desc: string; max: number; requires?: string }
+/** Salas entre las que se elige en una bifurcación: un armario con dos cajas o la máquina expendedora. */
+export type RoomKind = 'stash' | 'shop';
+/** Una de las salas de una bifurcación y las casillas de pasillo donde se cierra: la de entrada y la de salida. */
+export interface Door { kind: RoomKind; room: { x: number; y: number; w: number; h: number }; gates: number[] }
+/** `chosen` es la sala en la que has entrado: las demás quedan cerradas. */
+export interface Fork { options: Door[]; chosen?: number; seen?: boolean }
+/** Las puertas de un piso. Si `floor` no es el piso en el que estás, no cuentan. */
+export interface Routes { floor: number; forks: Fork[] }
 export interface ShopEntry { price: number; item?: string; gear?: Gear; sold?: boolean }
 export interface Shop extends Pos { stock: ShopEntry[] }
-export interface Chest extends Pos { open: boolean }
+/** `rare`: la pieza que sale es rara o mejor. */
+export interface Chest extends Pos { open: boolean; rare?: boolean }
 export interface Loot extends Pos { gear: Gear }
 /** Estallido que crece desde un punto y hiere al llegar a cada cuerpo. */
 export interface Pulse extends Pos { age: number; time: number; radius: number; damage: number; kind: 'burst' | 'thorns'; hits: number[] }
@@ -152,6 +163,7 @@ export interface ThemeText {
   noCoins: string; noShop: string; shopFound: string; scanned: string;
   noSellCopy: string;
   floorNamed: (floor: number, name: string) => string;
+  forkSeen: string; sealed: (name: string) => string;
   eliteSeen: (name: string, desc: string) => string; eliteDown: (name: string, shards: number) => string; copyName: (name: string) => string;
 }
 export interface RunReport { className: string; floor: number; level: number; seconds: number; kills: number; cause: string; seed: number }
@@ -176,6 +188,8 @@ export interface ThemeUi {
   rarities: [string, string, string]; slots: Record<Slot, string>;
   coins: string; shards: string; shop: string; shopGreeting: string;
   patchTitle: string; patchHint: string;
+  /** Cómo se anuncia cada sala en su cartel. */
+  rooms: Record<RoomKind, string>;
 }
 export interface Theme {
   id: string; text: ThemeText; ui: ThemeUi;
@@ -261,7 +275,7 @@ export type GameEvent = 'shoot' | 'swing' | 'hit' | 'hurt' | 'kill' | 'pickup' |
   | 'whip' | 'heavy' | 'blast' | 'spread' | 'dodge' | 'evade' | 'warn' | 'bite' | 'quake' | 'lunge'
   | 'chain' | 'burst' | 'chest' | 'equip' | 'patch' | 'buy' | 'sell' | 'elite' | 'guard' | 'shatter' | 'split'
   | 'down' | 'revive' | 'lob' | 'land' | 'grow' | 'zap' | 'unlink'
-  | 'phase' | 'tray' | 'print' | 'lash' | 'strips' | 'surge' | 'slots' | 'hang' | 'ring' | 'shutdown';
+  | 'phase' | 'tray' | 'print' | 'lash' | 'strips' | 'surge' | 'slots' | 'hang' | 'ring' | 'shutdown' | 'seal';
 export interface GameState {
   version: 2; seed: number; rng: number; floor: number; ticks: number; kills: number; nextUid: number;
   w: number; h: number; tiles: number[]; seen: number[]; hazard: number[];
@@ -270,6 +284,8 @@ export interface GameState {
   wave?: Wave | null;
   /** Acto al que pertenece el intento (sin esto, los cinco pisos de siempre) y lo que está cayendo. */
   act?: number; lobs?: Lob[];
+  /** Bifurcaciones del piso y qué has elegido en cada una. */
+  routes?: Routes;
   /** Monedas del intento y moneda permanente ganada en él (`banked`: la parte ya sumada al perfil). */
   coins?: number; shards?: number; banked?: number;
   chests?: Chest[]; loot?: Loot[]; shop?: Shop | null; pulses?: Pulse[];

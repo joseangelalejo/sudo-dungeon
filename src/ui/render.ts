@@ -3,6 +3,8 @@ import { FIREWALL_R, enemyZone, radiusOf, shotTravel, slamRadius, thrustLength }
 import { EFFECTS } from '../engine/gear';
 import { BURST_WARN, CIPHER_GUARD, COPY_BORN, DODGE_SAFE, type Game } from '../engine/game';
 import { cables, lobMarks, lobsInFlight, remains } from './act';
+import { doors, overFog, resetDoors } from './doors';
+import { theme } from '../themes/active';
 import { legacyAir, legacyBody, legacyGround, paper } from './legacy';
 import type { Gear, Mark, Pos, Rarity } from '../engine/types';
 import { look } from '../themes/active';
@@ -36,7 +38,7 @@ function lerp(key: string, now: Pos, a: number): Pos {
 const facings = new Map<number, number>();
 /** Estela de la esquiva: posiciones recientes del jugador, en casillas. */
 let ghosts: { x: number; y: number; at: number }[] = [];
-export function clearTrail() { ghosts = []; previous.clear(); facings.clear(); }
+export function clearTrail() { ghosts = []; previous.clear(); facings.clear(); resetDoors(); }
 
 const DANGER = '#ff5a3c';
 /** Color de cada calidad. Además del color, las épicas llevan rayos y las raras un anillo. */
@@ -356,8 +358,10 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
       stand(sprite(gearSprite(game, o.gear)), x, y + 5 + bob);
     } });
   }
-  /** Nombres de los élites a la vista: se escriben al final, a resolución completa. */
-  const tags: { x: number; y: number; text: string; color: string }[] = [];
+  const gates = doors(g, game, theme.ui.rooms, cx, cy, now);
+  bodies.push(...gates.bodies);
+  /** Nombres de los élites y de las salas a la vista: se escriben al final, a resolución completa. */
+  const tags: { x: number; y: number; text: string; color: string }[] = [...gates.tags];
   for (const e of s.enemies) {
     if (!canSee(s, e)) continue;
     const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha), x = at.x * ART - cx, y = at.y * ART - cy;
@@ -498,6 +502,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   dark.addColorStop(0, mood.near); dark.addColorStop(0.35, mood.mid); dark.addColorStop(1, mood.far);
   l.fillStyle = dark; l.fillRect(0, 0, BW, BH);
   g.drawImage(light, 0, 0);
+  overFog(g, game, cx, cy, now, VIEW_W * ART, VIEW_H * ART);
   scanned(g, game, cx, cy, now, VIEW_W, VIEW_H);
   const tint = fx.damageTint();
   if (tint > 0) {

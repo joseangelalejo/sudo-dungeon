@@ -7,7 +7,7 @@ import './style.css';
 import { DT, Game, INVENTORY, SWING_DONE, floorsOf } from '../engine/game';
 import { bankRun, trackAct } from '../engine/save';
 import { blockedAct, clearRun, keepRun, openRuns } from '../engine/slots';
-import { ACT_ENABLED } from './flags';
+import { ACT_ENABLED, ROUTES_ENABLED } from './flags';
 import { campaignOf, settleRun } from '../engine/meta';
 import { baseScreen, classOf, type BaseScreen } from './base-screen';
 import type { ClassDef, GameState, WeaponDef } from '../engine/types';
@@ -133,7 +133,7 @@ function startCampaign() {
   const cls = classOf(store.data);
   profile.cls = cls.id; profile.nights = (profile.nights ?? 0) + 1;
   const campaign = campaignOf(theme, cls, profile);
-  launch(Game.create(theme, cls.id, newSeed(), profile.loadout[cls.id], ACT_ENABLED && theme.act ? { ...campaign, act: theme.act.id } : campaign));
+  launch(Game.create(theme, cls.id, newSeed(), profile.loadout[cls.id], ACT_ENABLED && theme.act ? { ...campaign, act: theme.act.id, routes: ROUTES_ENABLED } : campaign));
 }
 function enterBase() {
   if (screen === 'game' && game?.s.status === 'playing') saveProgress(true);
@@ -152,7 +152,9 @@ function resume(run: GameState) {
   if (run.lobs) run.lobs = [];
   if (run.pulses) run.pulses = [];
   seenFloor = true;
-  enter(new Game(theme, run));
+  const next = new Game(theme, run);
+  next.routes = ROUTES_ENABLED;
+  enter(next);
 }
 
 let lastSave = 0, lastKills = 0, lastFloor = 1, hudKey = '', hudAt = 0;
@@ -177,7 +179,7 @@ function drain() {
     bankRun(store.data, game.s);
     if (game.s.mode === 'campaign') { settleRun(store.data.profile, game.s); store.data.profile.last = events.has('win') ? 'won' : 'dead'; }
   }
-  const now = (['stairs', 'buy', 'sell', 'patch'] as const).some(e => events.has(e));
+  const now = (['stairs', 'buy', 'sell', 'patch', 'seal'] as const).some(e => events.has(e));
   const soon = (['use', 'pickup', 'equip', 'chest'] as const).some(e => events.has(e));
   if (over || now) saveProgress(true);
   else if (soon || game.s.ticks - lastSave >= 300) saveProgress(false);

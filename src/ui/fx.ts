@@ -4,6 +4,7 @@ import { COPY_BORN } from '../engine/game';
 import { FIREWALL_R, NOVA_REACH, NOVA_TIME, SWING_TIME, ease, swingArc, waveRadius } from '../engine/hitbox';
 import { look, theme } from '../themes/active';
 import { ART, disc, line, ring, sprite } from './art';
+import { slam } from './doors';
 import { eliteColor } from './elite';
 
 type G = CanvasRenderingContext2D;
@@ -290,6 +291,10 @@ export function push(game: Game, list: Fx[]) {
         break;
       case 'hang': label(x, y - 40, theme.ui.legacyHang, '#86c4ff', 1.2, 1.6); break;
       case 'shutdown': shutdown(x, f.y * ART - 3); break;
+      case 'seal': // la persiana baja de golpe y levanta polvo
+        slam(f.targets!, performance.now());
+        for (const t of f.targets!) burst(t.x * ART, t.y * ART + 5, 14, ['#b5ab98', '#8d8880', '#fff3da'], 55, 0.5, 80);
+        break;
       case 'hurt':
         label(x, y - 10, `-${f.value}`, '#ff7a5c', 1.2);
         burst(x, y, 8, ['#e4533f', '#fff3da'], 70, 0.3);
