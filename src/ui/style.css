@@ -35,6 +35,12 @@ input::placeholder { color: #2b1d1799; }
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 h2 { font: 600 18px/1.2 var(--display); }
 .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.floorcard[hidden] { display: none; }
+.sound { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.volumes { display: flex; flex-direction: column; gap: 4px; width: min(300px, 100%); flex: none; color: var(--note); }
+.volumes label { display: grid; grid-template-columns: 4.8em 1fr 3.6em; align-items: center; gap: 10px; min-height: 36px; text-align: left; }
+.volumes input { width: 100%; min-width: 0; height: 28px; accent-color: #ffb347; cursor: pointer; }
+.volumes b { text-align: right; font-weight: 400; }
 
 /* ---------- Menú ---------- */
 .menu { max-width: 960px; margin: 0 auto; padding: 28px 16px 48px; display: flex; flex-direction: column; gap: 22px; align-items: center; text-align: center; }

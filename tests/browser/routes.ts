@@ -134,6 +134,8 @@ export async function descend(s: Session) {
   await s.page.waitForFunction(() => !!document.querySelector('.floorcard'));
   await wait(600);
   const run = (await s.saved()).actRun!;
+  if (await s.page.locator('.overlay.modal button.patch').count()) { await wait(500); await s.press('.overlay.modal button.patch'); await wait(300); }
+  s.check(await s.page.locator('.floorcard').isVisible(), 'al bajar no se ve el cartel del piso nuevo');
   s.check(run.floor === 2, `no se ha bajado (piso ${run.floor})`);
   s.check(enabled ? run.routes?.floor === 2 : run.routes === undefined, enabled ? 'activadas, el piso nuevo no tiene salas' : 'apagadas, el piso nuevo tiene salas');
 }

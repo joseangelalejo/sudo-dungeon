@@ -11,7 +11,7 @@ import { ACT_ENABLED, ROUTES_ENABLED } from './flags';
 import { campaignOf, settleRun } from '../engine/meta';
 import { baseScreen, classOf, type BaseScreen } from './base-screen';
 import type { ClassDef, GameState, WeaponDef } from '../engine/types';
-import { look, theme } from '../themes/active';
+import { look, music, theme } from '../themes/active';
 import * as audio from './audio';
 import { clearTrail, draw, snapshot, sprite, TILE, type View } from './render';
 import { fitView, setViewSize, viewSize, WIDE } from './view';
@@ -39,14 +39,46 @@ let panelNote = '', patchReadyAt = 0, patchTimer = 0;
 
 const muteButton = (after: () => void = () => render()) => button(audio.isMuted() ? '🔇 Sonido' : '🔊 Sonido', () => { audio.toggleMute(); after(); });
 
+/** Volumen de la música y de los efectos por separado. El de los efectos suena al soltarlo, para elegirlo de oído. */
+function volumes() {
+  const row = (channel: audio.Channel, label: string) => {
+    const value = h('b', {}), show = (v: number) => { value.textContent = `${v} %`; };
+    const input = h('input', { type: 'range', min: '0', max: '100', step: '10' });
+    input.value = String(Math.round(audio.getVolume(channel) * 100));
+    show(Number(input.value));
+    input.oninput = () => { audio.unlock(); audio.setVolume(channel, Number(input.value) / 100); show(Number(input.value)); };
+    input.onchange = () => { if (channel === 'sfx') audio.sfx('pickup'); };
+    // Con el ratón o el dedo, las teclas del juego vuelven a funcionar al soltar.
+    input.onpointerup = () => input.blur();
+    return h('label', {}, h('span', {}, label), input, value);
+  };
+  return h('div', { className: 'volumes' }, row('music', 'Música'), row('sfx', 'Efectos'));
+}
+
 const savedRuns = () => openRuns(store.data, theme, ACT_ENABLED);
 /** Piso y total del intento, con el nombre del acto si lo es. */
 const floorCount = () => floorsOf(theme, game!.s);
 /** La música del piso: la clásica se acelera en el último; el acto tiene un tema por piso y otro para su jefe. */
-function tense() {
-  const act = game!.s.act !== undefined;
-  audio.setTrack(act ? audio.FLOOR_TRACKS[(game!.s.floor - 1) % audio.FLOOR_TRACKS.length] : null);
-  audio.setTense(!act && game!.s.floor === floorCount());
+function floorSong() {
+  if (game!.s.status !== 'playing') return;
+  if (game!.s.act !== undefined) audio.setSong(music.floors[(game!.s.floor - 1) % music.floors.length]);
+  else audio.setSong(music.classic, game!.s.floor === floorCount() ? 1.2 : 1);
+}
+/** La capa de combate entra en cuanto un enemigo despierto está cerca y aguanta un poco después. */
+const DANGER_RANGE = 9, DANGER_HOLD = 3000;
+let dangerAt = -Infinity;
+function battle(now: number) {
+  const s = game!.s;
+  if (s.status !== 'playing') return;
+  const boss = s.enemies.find(e => e.boss && e.awake && e.hp > 0);
+  if (boss) {
+    // El jefe manda: su tema, con más capas desde la segunda fase y más deprisa en la última.
+    audio.setSong(music.boss, boss.boss!.phase === 3 ? 1.14 : 1);
+    audio.setCombat(boss.boss!.phase > 1);
+    return;
+  }
+  if (s.enemies.some(e => e.awake && e.hp > 0 && Math.hypot(e.x - s.player.x, e.y - s.player.y) < DANGER_RANGE)) dangerAt = now;
+  audio.setCombat(now - dangerAt < DANGER_HOLD);
 }
 /** La barra del jefe, arriba, con las marcas donde cambia de fase. */
 let bossBar: { root: HTMLElement; name: HTMLElement; fill: HTMLElement; key: string } | null = null;
@@ -68,7 +100,6 @@ function paintBoss() {
   bossBar.name.replaceChildren(h('strong', {}, def.name), ` ${d.names[phase - 1]}`);
   bossBar.fill.style.width = `${Math.max(0, (e.hp / e.maxHp) * 100)}%`;
   bossBar.root.setAttribute('aria-label', `${def.name}: ${Math.round((e.hp / e.maxHp) * 100)} %, fase ${phase}`);
-  audio.setTrack(audio.BOSS_TRACK, phase === 3 ? 1.18 : 1);
 }
 /** Si ya habías llegado antes a este piso, el cartel cuenta lo mismo en corto. */
 let seenFloor = false;
@@ -89,7 +120,8 @@ function floorCard() {
 function enter(next: Game) {
   bossBar?.root.remove(); bossBar = null;
   game = next; screen = 'game'; paused = false; panel = null; shopState.confirm = null; accumulator = 0; freeze = 0; lastSave = 0; lastKills = next.s.kills; lastFloor = next.s.floor;
-  tense();
+  dangerAt = -Infinity;
+  floorSong();
   controls.reset(); fx.clear(); clearTrail(); render(); floorCard();
 }
 const newSeed = () => crypto.getRandomValues(new Int32Array(1))[0];
@@ -137,7 +169,7 @@ function startCampaign() {
 }
 function enterBase() {
   if (screen === 'game' && game?.s.status === 'playing') saveProgress(true);
-  screen = 'base'; paused = false; panel = null; controls.reset(); fx.clear(); audio.setTense(false); audio.setTrack(null); render();
+  screen = 'base'; paused = false; panel = null; controls.reset(); fx.clear(); audio.setSong(music.menu); render();
 }
 const makeBase = () => baseScreen({
   data: () => store.data, persist: () => store.persist(true), button: (label, onclick, className, title) => button(label, onclick, className, title),
@@ -174,6 +206,8 @@ function drain() {
   const events = new Set(game.events); game.events = [];
   events.forEach(e => audio.sfx(e));
   const over = events.has('death') || events.has('win');
+  // Al jefe del acto se le oye apagarse antes del remate.
+  if (over) audio.jingle(events.has('win') ? music.win : music.lose, events.has('win') && game.s.act !== undefined ? 2.4 : 1.2);
   if (events.has('win')) { store.data.meta.wins++; trackAct(store.data.profile, game.s, true); }
   if (over) {
     bankRun(store.data, game.s);
@@ -183,7 +217,7 @@ function drain() {
   const soon = (['use', 'pickup', 'equip', 'chest'] as const).some(e => events.has(e));
   if (over || now) saveProgress(true);
   else if (soon || game.s.ticks - lastSave >= 300) saveProgress(false);
-  if (game.s.floor !== lastFloor) { lastFloor = game.s.floor; seenFloor = reached(game.s); trackAct(store.data.profile, game.s); tense(); floorCard(); }
+  if (game.s.floor !== lastFloor) { lastFloor = game.s.floor; seenFloor = reached(game.s); trackAct(store.data.profile, game.s); dangerAt = -Infinity; floorSong(); floorCard(); }
 }
 const playing = () => screen === 'game' && !paused && !panel && game?.s.status === 'playing' && !game.choosing;
 function command(fn: (g: Game) => void) {
@@ -310,7 +344,7 @@ function menu() {
     h('section', { className: 'card help' }, h('h2', {}, 'Cómo se juega'),
       h('ul', { className: 'keys' }, ...(touchQuery.matches ? TOUCH_HELP : KEYS).map(([keys, text]) => h('li', {}, ...keys.map(k => h('kbd', {}, k)), h('span', {}, text)))),
       h('p', {}, theme.ui.helpNote)),
-    muteButton());
+    h('div', { className: 'sound' }, muteButton(), volumes()));
 }
 
 let canvas: HTMLCanvasElement, hud: HTMLElement, overlay: HTMLElement, touch: TouchHud | null = null;
@@ -443,6 +477,8 @@ function updateOverlay() {
   const modal = mode === 'gear' || mode === 'shop' || mode === 'patch' || mode === 'map';
   overlay.className = `overlay ${modal ? 'modal' : mode === 'won' ? 'won' : mode === 'dead' ? 'panic' : 'pause'}`;
   overlay.replaceChildren();
+  // El cartel del piso va por encima de la pantalla de juego: no puede tapar la pausa ni los paneles.
+  if (card) card.hidden = !!mode;
   bigMap = null;
   if (mode === 'map') {
     const header = h('header', { className: 'modalhead' }, h('h2', { className: 'dymo' }, `Mapa, piso ${s.floor}/${floorCount()}`), button('✕ Cerrar', closePanel, 'close'));
@@ -469,10 +505,11 @@ function updateOverlay() {
     if (game!.s.mode === 'campaign') overlay.append(button('Ir a la base', enterBase));
     if (!game!.choosing) overlay.append(button('🎒 Equipo y mochila', () => openPanel('gear')));
     overlay.append(button('Volver al menú', toMenu));
+    if (!touch) overlay.append(volumes());
     if (touch) {
       // En táctil no hay panel lateral: la pausa enseña un resumen y el registro.
       const full = document.fullscreenEnabled ? button('⛶ Pantalla completa', () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})) : null;
-      overlay.append(h('div', { className: 'row' }, muteButton(() => { overlay.dataset.mode = ''; updateOverlay(); }), full),
+      overlay.append(h('div', { className: 'row' }, muteButton(() => { overlay.dataset.mode = ''; updateOverlay(); }), full), volumes(),
         h('div', { className: 'sheet' }, h('p', {}, `${game!.cls.name}. ${summary()} Llevas: ${loadoutText()}.`),
           h('ul', { className: 'log' }, ...s.log.slice(-5).reverse().map(l => h('li', {}, l))),
           h('p', { className: 'sync' }, store.syncStatus)));
@@ -492,7 +529,7 @@ function updateOverlay() {
 }
 function toMenu() {
   if (screen === 'game' && game?.s.status === 'playing') saveProgress(true);
-  screen = 'menu'; controls.reset(); audio.setTense(false); audio.setTrack(null); render();
+  screen = 'menu'; controls.reset(); audio.setSong(music.menu); render();
 }
 function render() {
   document.body.classList.toggle('playing', screen === 'game' && touchQuery.matches);
@@ -566,8 +603,9 @@ function loop(now: number) {
     view = draw(canvas, game, now, playing() && !frozen && freeze <= 0 ? accumulator / DT : 1, !!(input.mx || input.my) && !paused && !panel && !game.choosing);
     paintMaps(now);
     paintBoss();
+    battle(now);
   }
   requestAnimationFrame(loop);
 }
 app.textContent = 'Cargando…';
-void store.load().finally(() => { render(); requestAnimationFrame(loop); });
+void store.load().finally(() => { audio.setSong(music.menu); render(); requestAnimationFrame(loop); });

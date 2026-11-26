@@ -4,6 +4,7 @@
  * Para una parte: npm run e2e -- minimapa movil. Capturas en tests/browser/shots/.
  */
 import * as act from './act';
+import * as music from './music';
 import * as routes from './routes';
 import { basics } from './basics';
 import { checkCount, DEVICES, failures, launch, serve, SHOTS, withPage, type Session } from './lib';
@@ -35,6 +36,10 @@ const WITH_ACT: typeof SCENARIOS = [
   { id: 'rutas-cerrada', save: routes.shutSave, run: routes.shut },
   { id: 'rutas-tienda', save: routes.shopSave, run: routes.shopRoom },
   { id: 'rutas-bajar', save: routes.stairsSave, run: routes.descend },
+  { id: 'musica-menu', run: music.menu },
+  { id: 'musica-combate', save: act.zombieSave, run: music.combat },
+  { id: 'musica-jefe', save: act.phaseSave, run: music.boss },
+  { id: 'musica-final', save: act.endSave, run: music.ending },
 ];
 // La compilación decide qué hay que comprobar: la misma variable activa el acto en el juego.
 SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.disabledSave, run: act.disabled }] : WITH_ACT));

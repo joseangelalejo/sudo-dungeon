@@ -1,7 +1,17 @@
 /** Todo el audio se sintetiza con WebAudio: sin archivos ni licencias de terceros. */
 import type { GameEvent } from '../engine/types';
-let ctx: AudioContext | null = null, master: GainNode, timer: number | undefined, step = 0, nextAt = 0, tense = false;
-let muted = (() => { try { return localStorage.getItem('sd-muted') === '1'; } catch { return false; } })();
+import type { Song } from '../themes/active';
+import { createPlayer } from './music';
+let ctx: AudioContext | null = null, master: GainNode, effects: GainNode, backing: GainNode, timer: number | undefined;
+const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+const keep = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* sin almacenamiento */ } };
+let muted = read('sd-muted') === '1';
+export type Channel = 'music' | 'sfx';
+/** Volumen elegido, de 0 a 1. 1 es la mezcla de fábrica. */
+const level = (channel: Channel) => { const v = Number(read(`sd-vol-${channel}`) ?? 1); return v >= 0 && v <= 1 ? v : 1; };
+const volume: Record<Channel, number> = { music: level('music'), sfx: level('sfx') };
+/** La música de fábrica queda por debajo de los efectos: los avisos de ataque tienen que oírse siempre. */
+const MUSIC_MIX = 0.45;
 
 function tone(freq: number, dur: number, type: OscillatorType = 'square', vol = 0.2, at = 0, slideTo?: number) {
   if (!ctx) return;
@@ -9,56 +19,45 @@ function tone(freq: number, dur: number, type: OscillatorType = 'square', vol = 
   o.type = type; o.frequency.setValueAtTime(freq, t);
   if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(master); o.start(t); o.stop(t + dur);
+  o.connect(g).connect(effects); o.start(t); o.stop(t + dur);
 }
 const hz = (n: number) => 440 * 2 ** ((n - 69) / 12);
-const BASS = [45, 45, 57, 45, 48, 48, 60, 48, 41, 41, 53, 41, 43, 43, 55, 43];
-const LEAD = [69, 0, 72, 0, 76, 0, 72, 0, 0, 74, 0, 72, 0, 69, 0, 0, 65, 0, 69, 0, 72, 0, 69, 0, 67, 0, 71, 0, 74, 0, 76, 0];
 
-/** Una variación de la música: línea de bajo, melodía (0 es silencio), duración del paso y timbres. */
-export interface Track {
-  bass: number[]; lead: number[]; beat: number; low: OscillatorType; high: OscillatorType; vol: [number, number];
-  /** Cada cuántos pasos suena un golpe seco, como un cabezal de impresora. */
-  click?: number;
-}
-/** Un tema por piso del acto, en orden. Sin acto suena el de siempre. */
-export const FLOOR_TRACKS: Track[] = [
-  // Cableado: como el de siempre, más seco y con huecos.
-  { beat: 0.19, low: 'triangle', high: 'square', vol: [0.16, 0.03], click: 8,
-    bass: [45, 0, 45, 57, 45, 0, 52, 0, 43, 0, 43, 55, 43, 0, 50, 0], lead: [69, 0, 0, 72, 0, 0, 76, 0, 0, 74, 0, 0, 69, 0, 0, 0] },
-  // Cintas: lento y hondo, una melodía que baja como un carrete.
-  { beat: 0.235, low: 'sine', high: 'triangle', vol: [0.2, 0.06],
-    bass: [41, 0, 0, 41, 48, 0, 0, 0, 39, 0, 0, 39, 46, 0, 0, 0], lead: [72, 0, 68, 0, 67, 0, 65, 0, 63, 0, 0, 0, 60, 0, 0, 0] },
-  // Sin refrigeración: más rápido y agobiante.
-  { beat: 0.155, low: 'sawtooth', high: 'square', vol: [0.07, 0.028], click: 4,
-    bass: [40, 40, 52, 40, 41, 41, 53, 41, 40, 40, 52, 40, 43, 43, 42, 41], lead: [76, 0, 0, 0, 77, 0, 0, 0, 76, 0, 79, 0, 77, 0, 76, 0] },
-  // Sin inventariar: casi vacío, con intervalos que no resuelven.
-  { beat: 0.21, low: 'triangle', high: 'sine', vol: [0.17, 0.08],
-    bass: [38, 0, 0, 0, 44, 0, 0, 0, 38, 0, 0, 0, 37, 0, 43, 0], lead: [74, 0, 0, 80, 0, 0, 0, 0, 73, 0, 0, 79, 0, 0, 0, 0, 62, 0, 0, 0, 0, 0, 0, 0] },
-];
-export const BOSS_TRACK: Track = { beat: 0.135, low: 'sawtooth', high: 'square', vol: [0.085, 0.036], click: 2,
-  bass: [33, 33, 45, 33, 33, 45, 34, 46, 33, 33, 45, 33, 36, 48, 35, 47], lead: [69, 0, 69, 70, 0, 69, 0, 0, 76, 0, 75, 0, 72, 70, 69, 0, 69, 0, 69, 70, 0, 69, 0, 0, 81, 0, 80, 0, 77, 76, 75, 0] };
-const CLASSIC: Track = { bass: BASS, lead: LEAD, beat: 0.18, low: 'triangle', high: 'square', vol: [0.16, 0.035] };
-let track = CLASSIC, haste = 1;
-/** Cambia de tema. `faster` acelera el paso (última fase del jefe). */
-export function setTrack(next: Track | null, faster = 1) {
-  const wanted = next ?? CLASSIC;
-  if (wanted !== track) step = 0;
-  track = wanted; haste = faster;
-}
-
-function schedule() {
-  if (!ctx) return;
-  const hurry = tense && track === CLASSIC, beat = (hurry ? 0.13 : track.beat) / haste;
-  if (nextAt < ctx.currentTime) nextAt = ctx.currentTime + 0.05;
-  while (nextAt < ctx.currentTime + 0.3) {
-    const b = track.bass[step % track.bass.length], n = track.lead[step % track.lead.length];
-    if (b) tone(hz(b), beat * 0.9, track.low, track.vol[0], nextAt);
-    if (n) tone(hz(n - (hurry ? 1 : 0)), beat * 1.4, track.high, track.vol[1], nextAt);
-    if (track.click && step % track.click === 0) noiseHit(0.025, 5200, 0.045, 'highpass', undefined, nextAt);
-    nextAt += beat; step++;
+type Player = ReturnType<typeof createPlayer>;
+let playing: { song: Song; player: Player } | null = null;
+let wanted: { song: Song; speed: number; loop: boolean; at: number } | null = null;
+let combat = false;
+/** Pone en marcha lo que se haya pedido. Antes del primer gesto del usuario solo queda apuntado. */
+function sync() {
+  if (!ctx || !wanted) return;
+  if (playing?.song !== wanted.song) {
+    if (ctx.currentTime < wanted.at) return;
+    const player = createPlayer(ctx, backing, wanted.song, { loop: wanted.loop });
+    if (combat) player.setCombat(true);
+    playing = { song: wanted.song, player };
   }
+  playing.player.setSpeed(wanted.speed);
+  playing.player.schedule(ctx.currentTime + 0.3);
 }
+function silence() { playing?.player.stop(0.6); playing = null; }
+/** Cambia de tema; si ya está sonando, sigue por donde iba. `speed` lo acelera (última fase del jefe). */
+export function setSong(song: Song, speed = 1) {
+  if (playing && playing.song !== song) silence();
+  if (wanted?.song !== song) combat = false;
+  wanted = { song, speed, loop: true, at: 0 };
+  sync();
+}
+/** Un remate que suena una sola vez, dejando antes sitio al sonido de lo que acaba de pasar. */
+export function jingle(song: Song, delay: number) {
+  silence(); combat = false;
+  wanted = { song, speed: 1, loop: false, at: (ctx?.currentTime ?? 0) + delay };
+}
+/** La capa de combate del tema que suena. */
+export function setCombat(on: boolean) {
+  if (on === combat) return;
+  combat = on; playing?.player.setCombat(on);
+}
+
 let hiss: AudioBuffer | null = null;
 /** Ruido filtrado: golpes, latigazos y soplidos. */
 function noiseHit(dur: number, freq: number, vol: number, type: BiquadFilterType = 'bandpass', slideTo?: number, at = 0) {
@@ -73,23 +72,31 @@ function noiseHit(dur: number, freq: number, vol: number, type: BiquadFilterType
   filter.frequency.setValueAtTime(freq, t);
   if (slideTo) filter.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  src.connect(filter).connect(g).connect(master); src.start(t, Math.random() * 0.5); src.stop(t + dur);
+  src.connect(filter).connect(g).connect(effects); src.start(t, Math.random() * 0.5); src.stop(t + dur);
 }
 /** Los navegadores solo dejan sonar tras un gesto del usuario. */
 export function unlock() {
   if (!ctx) {
     ctx = new AudioContext(); master = ctx.createGain(); master.gain.value = muted ? 0 : 0.6; master.connect(ctx.destination);
-    timer ??= window.setInterval(schedule, 100);
+    effects = ctx.createGain(); effects.gain.value = volume.sfx; effects.connect(master);
+    backing = ctx.createGain(); backing.gain.value = MUSIC_MIX * volume.music; backing.connect(master);
+    timer ??= window.setInterval(sync, 100);
+    sync();
   }
   if (ctx.state === 'suspended') void ctx.resume();
 }
 export const isMuted = () => muted;
 export function toggleMute() {
   muted = !muted;
-  try { localStorage.setItem('sd-muted', muted ? '1' : '0'); } catch { /* sin almacenamiento */ }
+  keep('sd-muted', muted ? '1' : '0');
   if (ctx) master.gain.value = muted ? 0 : 0.6;
 }
-export const setTense = (v: boolean) => { tense = v; };
+export const getVolume = (channel: Channel) => volume[channel];
+export function setVolume(channel: Channel, value: number) {
+  volume[channel] = Math.max(0, Math.min(1, value));
+  keep(`sd-vol-${channel}`, String(volume[channel]));
+  if (ctx) (channel === 'music' ? backing : effects).gain.value = (channel === 'music' ? MUSIC_MIX : 1) * volume[channel];
+}
 const arp = (notes: number[], gap: number, type: OscillatorType = 'square') =>
   ctx && notes.forEach((n, i) => tone(hz(n), gap * 1.8, type, 0.18, ctx!.currentTime + i * gap));
 /** Cada suceso tiene su propio sonido, para distinguirlos sin mirar. */
@@ -177,9 +184,9 @@ export function sfx(e: GameEvent) {
 }
 /** Pruebas: permite pintar un sonido en un contexto sin altavoces y comprobar que suena. */
 export function renderSound(offline: OfflineAudioContext, e: GameEvent) {
-  const saved = { ctx, master, hiss };
-  ctx = offline as unknown as AudioContext; master = ctx.createGain(); master.connect(ctx.destination); hiss = null;
+  const saved = { ctx, effects, hiss };
+  ctx = offline as unknown as AudioContext; effects = ctx.createGain(); effects.connect(ctx.destination); hiss = null;
   SOUNDS[e]();
-  ({ ctx, master, hiss } = saved);
+  ({ ctx, effects, hiss } = saved);
 }
 export const EVENTS = Object.keys(SOUNDS) as GameEvent[];
