@@ -15,14 +15,47 @@ const hz = (n: number) => 440 * 2 ** ((n - 69) / 12);
 const BASS = [45, 45, 57, 45, 48, 48, 60, 48, 41, 41, 53, 41, 43, 43, 55, 43];
 const LEAD = [69, 0, 72, 0, 76, 0, 72, 0, 0, 74, 0, 72, 0, 69, 0, 0, 65, 0, 69, 0, 72, 0, 69, 0, 67, 0, 71, 0, 74, 0, 76, 0];
 
+/** Una variación de la música: línea de bajo, melodía (0 es silencio), duración del paso y timbres. */
+export interface Track {
+  bass: number[]; lead: number[]; beat: number; low: OscillatorType; high: OscillatorType; vol: [number, number];
+  /** Cada cuántos pasos suena un golpe seco, como un cabezal de impresora. */
+  click?: number;
+}
+/** Un tema por piso del acto, en orden. Sin acto suena el de siempre. */
+export const FLOOR_TRACKS: Track[] = [
+  // Cableado: como el de siempre, más seco y con huecos.
+  { beat: 0.19, low: 'triangle', high: 'square', vol: [0.16, 0.03], click: 8,
+    bass: [45, 0, 45, 57, 45, 0, 52, 0, 43, 0, 43, 55, 43, 0, 50, 0], lead: [69, 0, 0, 72, 0, 0, 76, 0, 0, 74, 0, 0, 69, 0, 0, 0] },
+  // Cintas: lento y hondo, una melodía que baja como un carrete.
+  { beat: 0.235, low: 'sine', high: 'triangle', vol: [0.2, 0.06],
+    bass: [41, 0, 0, 41, 48, 0, 0, 0, 39, 0, 0, 39, 46, 0, 0, 0], lead: [72, 0, 68, 0, 67, 0, 65, 0, 63, 0, 0, 0, 60, 0, 0, 0] },
+  // Sin refrigeración: más rápido y agobiante.
+  { beat: 0.155, low: 'sawtooth', high: 'square', vol: [0.07, 0.028], click: 4,
+    bass: [40, 40, 52, 40, 41, 41, 53, 41, 40, 40, 52, 40, 43, 43, 42, 41], lead: [76, 0, 0, 0, 77, 0, 0, 0, 76, 0, 79, 0, 77, 0, 76, 0] },
+  // Sin inventariar: casi vacío, con intervalos que no resuelven.
+  { beat: 0.21, low: 'triangle', high: 'sine', vol: [0.17, 0.08],
+    bass: [38, 0, 0, 0, 44, 0, 0, 0, 38, 0, 0, 0, 37, 0, 43, 0], lead: [74, 0, 0, 80, 0, 0, 0, 0, 73, 0, 0, 79, 0, 0, 0, 0, 62, 0, 0, 0, 0, 0, 0, 0] },
+];
+export const BOSS_TRACK: Track = { beat: 0.135, low: 'sawtooth', high: 'square', vol: [0.085, 0.036], click: 2,
+  bass: [33, 33, 45, 33, 33, 45, 34, 46, 33, 33, 45, 33, 36, 48, 35, 47], lead: [69, 0, 69, 70, 0, 69, 0, 0, 76, 0, 75, 0, 72, 70, 69, 0, 69, 0, 69, 70, 0, 69, 0, 0, 81, 0, 80, 0, 77, 76, 75, 0] };
+const CLASSIC: Track = { bass: BASS, lead: LEAD, beat: 0.18, low: 'triangle', high: 'square', vol: [0.16, 0.035] };
+let track = CLASSIC, haste = 1;
+/** Cambia de tema. `faster` acelera el paso (última fase del jefe). */
+export function setTrack(next: Track | null, faster = 1) {
+  const wanted = next ?? CLASSIC;
+  if (wanted !== track) step = 0;
+  track = wanted; haste = faster;
+}
+
 function schedule() {
   if (!ctx) return;
-  const beat = tense ? 0.13 : 0.18;
+  const hurry = tense && track === CLASSIC, beat = (hurry ? 0.13 : track.beat) / haste;
   if (nextAt < ctx.currentTime) nextAt = ctx.currentTime + 0.05;
   while (nextAt < ctx.currentTime + 0.3) {
-    tone(hz(BASS[step % BASS.length]), beat * 0.9, 'triangle', 0.16, nextAt);
-    const n = LEAD[step % LEAD.length];
-    if (n) tone(hz(n - (tense ? 1 : 0)), beat * 1.4, 'square', 0.035, nextAt);
+    const b = track.bass[step % track.bass.length], n = track.lead[step % track.lead.length];
+    if (b) tone(hz(b), beat * 0.9, track.low, track.vol[0], nextAt);
+    if (n) tone(hz(n - (hurry ? 1 : 0)), beat * 1.4, track.high, track.vol[1], nextAt);
+    if (track.click && step % track.click === 0) noiseHit(0.025, 5200, 0.045, 'highpass', undefined, nextAt);
     nextAt += beat; step++;
   }
 }
@@ -114,6 +147,22 @@ const SOUNDS: Record<GameEvent, () => void> = {
   // Descarga del cable y cable que se suelta.
   zap: () => { noiseHit(0.22, 6200, 0.18, 'highpass'); tone(92, 0.26, 'sawtooth', 0.14, 0, 110); },
   unlink: () => { noiseHit(0.08, 3000, 0.22, 'bandpass', 700); tone(880, 0.16, 'square', 0.09, 0, 1760); },
+  // El jefe del acto: cambio de fase, con un pitido de placa base.
+  phase: () => { const t = ctx!.currentTime; tone(988, 0.12, 'square', 0.16, t); tone(988, 0.12, 'square', 0.16, t + 0.2); tone(740, 0.4, 'square', 0.16, t + 0.4); noiseHit(0.7, 200, 0.2, 'lowpass', 1400); },
+  // Bandeja que sale disparada.
+  tray: () => { tone(160, 0.2, 'sawtooth', 0.16, 0, 620); noiseHit(0.24, 900, 0.24, 'bandpass', 3400); },
+  // Impresora matricial: una ristra de agujazos.
+  print: () => { const t = ctx!.currentTime; for (let i = 0; i < 7; i++) tone(i % 2 ? 1750 : 2100, 0.022, 'square', 0.07, t + i * 0.028); },
+  lash: () => { noiseHit(0.18, 500, 0.34, 'bandpass', 6000); tone(110, 0.18, 'square', 0.16, 0, 55); },
+  // Corriente que se prepara bajo el suelo, y que salta.
+  strips: () => { tone(55, 0.85, 'sawtooth', 0.13, 0, 220); noiseHit(0.8, 3000, 0.06, 'highpass'); },
+  surge: () => { noiseHit(0.3, 5200, 0.26, 'highpass'); tone(100, 0.36, 'sawtooth', 0.2, 0, 96); },
+  // Ranuras que se abren para soltar procesos.
+  slots: () => { noiseHit(0.1, 1500, 0.2); arp([48, 43, 36], 0.09, 'triangle'); },
+  hang: () => { tone(220, 0.7, 'square', 0.12, 0, 218); arp([52, 46, 40], 0.14, 'triangle'); },
+  ring: () => { tone(900, 0.5, 'sine', 0.22, 0, 120); noiseHit(0.5, 2400, 0.14, 'bandpass', 300); },
+  // Se apaga por partes: ventiladores que paran y un último clic.
+  shutdown: () => { const t = ctx!.currentTime; noiseHit(1.6, 900, 0.3, 'lowpass', 60); tone(240, 1.6, 'sawtooth', 0.16, t, 28); tone(1400, 0.05, 'square', 0.14, t + 1.75); },
 };
 const lastPlayed = new Map<GameEvent, number>();
 export function sfx(e: GameEvent) {

@@ -42,18 +42,52 @@ const muteButton = (after: () => void = () => render()) => button(audio.isMuted(
 const savedRuns = () => openRuns(store.data, theme, ACT_ENABLED);
 /** Piso y total del intento, con el nombre del acto si lo es. */
 const floorCount = () => floorsOf(theme, game!.s);
-const tense = () => audio.setTense(game!.s.floor === floorCount());
-/** Al entrar en un piso del acto, un cartel dice dónde estás. No tapa el centro ni recoge toques. */
+/** La música del piso: la clásica se acelera en el último; el acto tiene un tema por piso y otro para su jefe. */
+function tense() {
+  const act = game!.s.act !== undefined;
+  audio.setTrack(act ? audio.FLOOR_TRACKS[(game!.s.floor - 1) % audio.FLOOR_TRACKS.length] : null);
+  audio.setTense(!act && game!.s.floor === floorCount());
+}
+/** La barra del jefe, arriba, con las marcas donde cambia de fase. */
+let bossBar: { root: HTMLElement; name: HTMLElement; fill: HTMLElement; key: string } | null = null;
+function paintBoss() {
+  const e = game?.s.status === 'playing' ? game.s.enemies.find(o => o.boss && o.awake) : undefined;
+  if (!e) { bossBar?.root.remove(); bossBar = null; return; }
+  const def = game!.enemyDef(e), d = def.legacy!, phase = e.boss!.phase;
+  if (!bossBar || !bossBar.root.isConnected) {
+    const name = h('span', {}), fill = h('i', {});
+    const marks = d.at.map(at => { const m = h('b', {}); m.style.left = `${at * 100}%`; return m; });
+    const root = h('div', { className: 'bossbar' }, name, h('div', {}, fill, ...marks));
+    canvas.parentElement!.append(root); bossBar = { root, name, fill, key: '' };
+    // Con el jefe despierto, el cartel del piso estorba.
+    card?.remove(); card = null;
+  }
+  const key = `${e.hp}:${phase}`;
+  if (bossBar.key === key) return;
+  bossBar.key = key;
+  bossBar.name.replaceChildren(h('strong', {}, def.name), ` ${d.names[phase - 1]}`);
+  bossBar.fill.style.width = `${Math.max(0, (e.hp / e.maxHp) * 100)}%`;
+  bossBar.root.setAttribute('aria-label', `${def.name}: ${Math.round((e.hp / e.maxHp) * 100)} %, fase ${phase}`);
+  audio.setTrack(audio.BOSS_TRACK, phase === 3 ? 1.18 : 1);
+}
+/** Si ya habías llegado antes a este piso, el cartel cuenta lo mismo en corto. */
+let seenFloor = false;
+const reached = (run: GameState) => run.act !== undefined && (store.data.profile.acts?.[run.act]?.deepest ?? 0) >= run.floor;
+/** Al entrar en un piso del acto, un cartel dice dónde estás y qué encuentras. No tapa el centro ni recoge toques. */
 let card: HTMLElement | null = null, cardTimer = 0;
 function floorCard() {
   card?.remove(); card = null; clearTimeout(cardTimer);
   if (!game || game.s.act === undefined || game.s.status !== 'playing' || !game.floorDef) return;
-  const el = h('div', { className: 'floorcard' }, h('small', {}, `Acto ${game.s.act}, piso ${game.s.floor} de ${floorCount()}`), h('strong', {}, game.floorDef.name));
+  const floor = game.floorDef, time = seenFloor ? 4200 : 7000;
+  const el = h('div', { className: 'floorcard' }, h('small', {}, `Acto ${game.s.act}, piso ${game.s.floor} de ${floorCount()}`), h('strong', {}, floor.name),
+    h('p', {}, seenFloor ? floor.again : floor.line), h('span', { className: 'note' }, floor.note));
+  el.style.animationDuration = `${time}ms`;
   el.setAttribute('role', 'status');
   canvas.parentElement!.append(el); card = el;
-  cardTimer = window.setTimeout(() => el.remove(), 2800);
+  cardTimer = window.setTimeout(() => el.remove(), time);
 }
 function enter(next: Game) {
+  bossBar?.root.remove(); bossBar = null;
   game = next; screen = 'game'; paused = false; panel = null; shopState.confirm = null; accumulator = 0; freeze = 0; lastSave = 0; lastKills = next.s.kills; lastFloor = next.s.floor;
   tense();
   controls.reset(); fx.clear(); clearTrail(); render(); floorCard();
@@ -73,6 +107,7 @@ function abandon() {
   store.persist(true);
 }
 function launch(next: Game) {
+  seenFloor = reached(next.s);
   store.data.meta.runs++;
   keepRun(store.data, next.s);
   trackAct(store.data.profile, next.s);
@@ -102,7 +137,7 @@ function startCampaign() {
 }
 function enterBase() {
   if (screen === 'game' && game?.s.status === 'playing') saveProgress(true);
-  screen = 'base'; paused = false; panel = null; controls.reset(); fx.clear(); audio.setTense(false); render();
+  screen = 'base'; paused = false; panel = null; controls.reset(); fx.clear(); audio.setTense(false); audio.setTrack(null); render();
 }
 const makeBase = () => baseScreen({
   data: () => store.data, persist: () => store.persist(true), button: (label, onclick, className, title) => button(label, onclick, className, title),
@@ -116,6 +151,7 @@ function resume(run: GameState) {
   run.wave = null; run.player.dash = null; run.player.dashBuffer = 0;
   if (run.lobs) run.lobs = [];
   if (run.pulses) run.pulses = [];
+  seenFloor = true;
   enter(new Game(theme, run));
 }
 
@@ -145,7 +181,7 @@ function drain() {
   const soon = (['use', 'pickup', 'equip', 'chest'] as const).some(e => events.has(e));
   if (over || now) saveProgress(true);
   else if (soon || game.s.ticks - lastSave >= 300) saveProgress(false);
-  if (game.s.floor !== lastFloor) { lastFloor = game.s.floor; trackAct(store.data.profile, game.s); tense(); floorCard(); }
+  if (game.s.floor !== lastFloor) { lastFloor = game.s.floor; seenFloor = reached(game.s); trackAct(store.data.profile, game.s); tense(); floorCard(); }
 }
 const playing = () => screen === 'game' && !paused && !panel && game?.s.status === 'playing' && !game.choosing;
 function command(fn: (g: Game) => void) {
@@ -441,7 +477,9 @@ function updateOverlay() {
     }
   } else if (mode) {
     const data = { className: game!.cls.name, floor: s.floor, level: p.level, seconds: game!.seconds, kills: s.kills, cause: s.cause, seed: s.seed };
-    const report = mode === 'won' ? theme.ui.winReport(data) : theme.ui.deathReport(data);
+    const report = mode === 'won' ? (s.act !== undefined ? theme.ui.actWinReport(data) : theme.ui.winReport(data)) : theme.ui.deathReport(data);
+    // Al jefe del acto se le ve apagarse antes de que salga el informe.
+    if (mode === 'won' && s.act !== undefined) overlay.classList.add('late');
     overlay.append(h('pre', {}, report), h('p', { className: 'earned' }, `${theme.ui.shards} guardados: +${s.shards ?? 0} (tienes ${store.data.profile.shards ?? 0}).`));
     if (s.mode === 'campaign') {
       overlay.append(h('div', { className: 'kept' }, h('p', {}, theme.ui.base.keeps), h('p', {}, theme.ui.base.loses)),
@@ -452,7 +490,7 @@ function updateOverlay() {
 }
 function toMenu() {
   if (screen === 'game' && game?.s.status === 'playing') saveProgress(true);
-  screen = 'menu'; controls.reset(); render();
+  screen = 'menu'; controls.reset(); audio.setTense(false); audio.setTrack(null); render();
 }
 function render() {
   document.body.classList.toggle('playing', screen === 'game' && touchQuery.matches);
@@ -525,6 +563,7 @@ function loop(now: number) {
     if (!paused && !panel && (!frozen || game.s.status !== 'playing')) fx.update(elapsed);
     view = draw(canvas, game, now, playing() && !frozen && freeze <= 0 ? accumulator / DT : 1, !!(input.mx || input.my) && !paused && !panel && !game.choosing);
     paintMaps(now);
+    paintBoss();
   }
   requestAnimationFrame(loop);
 }

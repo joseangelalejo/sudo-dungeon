@@ -10,7 +10,7 @@ import { BAG, Game, IDLE } from '../src/engine/game';
 import { armorPower, hasRoom } from '../src/engine/gear';
 import { FLOOR } from '../src/engine/map';
 import { UPGRADE_COSTS, UPGRADE_KINDS, type Campaign } from '../src/engine/meta';
-import { enemyZone, radiusOf, touchCircle, touchSegment } from '../src/engine/hitbox';
+import { enemyZone, inGap, radiusOf, ringRadius, stripBands, touchCircle, touchRect, touchSegment } from '../src/engine/hitbox';
 import type { Input, Pos } from '../src/engine/types';
 import { sysadmin } from '../src/themes/sysadmin';
 
@@ -41,6 +41,25 @@ function danger(g: Game): Pos | null {
     if (c.phase === 'rest' || !c.connected || (c.phase === 'warn' && c.k < 0.4) || !touchSegment(c.a, c.b, c.width + 0.15, p, BODY)) continue;
     const dx = c.b.x - c.a.x, dy = c.b.y - c.a.y, len = Math.hypot(dx, dy) || 1;
     return sideStep(g, c.a, { x: dx / len, y: dy / len });
+  }
+  for (const e of g.s.enemies) {
+    const m = e.boss?.move, d = g.enemyDef(e).legacy;
+    if (!m || !d || m.age < REACT) continue;
+    if (m.kind === 'tray' && m.age < d.tray.aim + d.tray.out && touchSegment(e, { x: e.x + m.dx * (m.length ?? 0), y: e.y + m.dy * (m.length ?? 0) }, d.tray.width / 2 + 0.15, p, BODY))
+      return sideStep(g, e, { x: m.dx, y: m.dy });
+    if (m.kind === 'whip' && touchCircle(e, d.whip.radius + 0.1, p, BODY)) return away(g, e);
+    if (m.kind === 'strips') {
+      const bands = stripBands(d, e.boss!.area, m), on = (at: Pos) => bands.some(q => touchRect(q, at, BODY * 0.7));
+      // Al hueco más cercano, a lo largo del eje que cruza las franjas.
+      if (on(p)) for (let step = 0.2; step < 3; step += 0.2) for (const side of [1, -1]) {
+        const v = m.axis === 'y' ? { x: 0, y: side } : { x: side, y: 0 }, at = { x: p.x + v.x * step, y: p.y + v.y * step };
+        if (!on(at) && g.fits(at.x, at.y, 0.25)) return v;
+      }
+    }
+    if (m.kind === 'ring' && !m.hit) {
+      const r = ringRadius(d, m), dist = Math.hypot(p.x - e.x, p.y - e.y);
+      if (r && dist > r && dist - r < 0.6 && !inGap(Math.atan2(p.y - e.y, p.x - e.x), m.angle!, d.ring.gap)) return { x: e.x - p.x, y: e.y - p.y };
+    }
   }
   for (const e of g.s.enemies) {
     const act = e.act;
@@ -117,7 +136,8 @@ function think(g: Game, careful: boolean): Input {
     near.sort((a, b) => Number(b.down !== undefined) - Number(a.down !== undefined));
     if (p.cls === 'sysadmin' && near.length > 1 && !p.shield) g.skill(1);
     if (p.cls !== 'devops' || g.targets(2.6).length > 1) g.skill(0);
-    const t = near[0], d = Math.hypot(t.x - p.x, t.y - p.y);
+    // A un jefe enorme se le mide desde su borde.
+    const t = near[0], d = Math.hypot(t.x - p.x, t.y - p.y) - (t.boss ? g.hurtRadius(t) - 0.42 : 0);
     // Distancia a la que se planta según el arma: la de su alcance, con algo de margen.
     const keep = w.kind === 'shot' ? Math.min(3.5, w.range * 0.75) : w.kind === 'thrust' ? w.reach * 0.8 : Number(process.env.KEEP ?? 1.15);
     // Si lleva un rato sin acertar (esquinas), se acerca por el pasillo en vez de mantener la distancia.

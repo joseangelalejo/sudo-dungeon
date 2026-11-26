@@ -20,7 +20,60 @@ function walker(top: string[], leg: string, boot: string): string[][] {
   return [[...t, ...stand], [...t, ...left], [...t, ...right]];
 }
 
+/**
+ * El Legacy es demasiado grande para escribirlo letra a letra: se monta con rectángulos de la paleta.
+ * `screen` es lo que muestra su monitor y `power`, lo que sigue encendido mientras se apaga.
+ */
+const LEGACY_W = 40, LEGACY_H = 44;
+function legacy(screen: 'run' | 'hang' | 'off', power: { fans: boolean; leds: boolean }, tick: number): string[] {
+  const px = Array.from({ length: LEGACY_H }, () => Array<string>(LEGACY_W).fill('.'));
+  const box = (x: number, y: number, w: number, h: number, c: string) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) px[j][i] = c; };
+  // Armario: frente beige amarillento, canto en sombra y rejillas.
+  box(3, 18, 34, 23, 'a'); box(3, 18, 34, 1, 'w'); box(3, 19, 2, 22, 'w'); box(33, 19, 4, 22, 'A'); box(3, 40, 34, 1, 'A');
+  box(6, 41, 6, 3, 'k'); box(28, 41, 6, 3, 'k');
+  for (const y of [38, 39]) for (let x = 15; x < 25; x += 2) box(x, y, 1, 1, 'A');
+  // Bandeja de CD y su botón.
+  box(9, 20, 18, 4, 'A'); box(10, 21, 16, 2, 'k'); box(11, 21, 14, 1, 'A'); box(28, 21, 3, 2, 'k'); box(29, 21, 1, 1, power.leds ? 'g' : 'A');
+  // Fila de luces.
+  for (let i = 0; i < 7; i++) {
+    const on = power.leds && (screen === 'hang' ? tick === 0 : (i + tick) % 3 !== 0);
+    box(7 + i * 4, 26, 2, 2, on ? (i === 5 ? 'r' : i % 3 ? 'g' : 'y') : 'A');
+  }
+  // Dos ventiladores: las aspas cambian de sitio si giran.
+  for (const cx of [10, 26]) {
+    for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) if (i * i + j * j <= 19) px[33 + j][cx + i] = 'k';
+    const turn = power.fans ? tick : 0;
+    for (let k = -3; k <= 3; k++) { if (!k) continue; if (turn) { px[33 + k][cx + k] = 'A'; px[33 - k][cx + k] = 'A'; } else { px[33][cx + k] = 'A'; px[33 + k][cx] = 'A'; } }
+    box(cx, 33, 1, 1, 'w');
+  }
+  // Impresora matricial al hombro, con su papel continuo.
+  box(0, 12, 9, 6, 'A'); box(0, 12, 9, 1, 'a'); box(1, 15, 7, 1, 'k');
+  box(2, 5, 5, 7, 'w'); for (let y = 6; y < 12; y += 2) box(3, y, 3, 1, 'a');
+  box(1, 5, 1, 7, 'a'); box(7, 5, 1, 7, 'a');
+  // Cables que salen del otro hombro.
+  for (const [x, c, drop] of [[32, 'r', 14], [34, 'y', 13], [36, 'b', 15]] as const) { box(x, 12, 1, 7, c); box(x + 1, 11, 2, 1, c); box(x + 3, 12, 1, drop, c); }
+  // Monitor de tubo.
+  box(10, 0, 21, 16, 'a'); box(10, 0, 21, 1, 'w'); box(29, 1, 2, 15, 'A'); box(16, 16, 9, 2, 'A'); box(13, 2, 15, 11, 'k');
+  if (screen === 'hang') {
+    box(14, 3, 13, 9, 'b'); box(18, 4, 5, 2, 'w');
+    for (const [y, w] of [[7, 11], [9, 8], [10, 10]]) box(15, y, w, 1, 'w');
+  } else if (screen === 'run') {
+    for (let i = 0; i < 4; i++) box(15, 3 + i * 2, [7, 10, 5, 8][(i + tick) % 4], 1, 'G');
+    // Una cara de pocos amigos hecha de texto.
+    box(16, 4, 3, 2, 'g'); box(22, 4, 3, 2, 'g'); box(17, 5, 1, 1, 'k'); box(23, 5, 1, 1, 'k'); box(16, 3, 2, 1, 'g'); box(23, 3, 2, 1, 'g');
+    if (!tick) box(15, 11, 2, 1, 'g');
+  } else box(15, 3, 2, 1, 'A');
+  box(25, 14, 2, 1, power.leds ? 'o' : 'A');
+  // Una pegatina que alguien le puso hace años.
+  box(17, 29, 3, 8, 'y'); box(18, 30, 1, 4, 'k'); box(18, 35, 1, 1, 'k');
+  return px.map(r => r.join(''));
+}
+
 export const sprites: Record<string, string[][]> = {
+  legacy: [0, 1].map(t => legacy('run', { fans: true, leds: true }, t)),
+  legacy_hang: [0, 1].map(t => legacy('hang', { fans: true, leds: true }, t)),
+  // Se apaga por partes: primero los ventiladores, luego las luces y al final el monitor.
+  legacy_off: [legacy('run', { fans: false, leds: true }, 0), legacy('run', { fans: false, leds: false }, 0), legacy('off', { fans: false, leds: false }, 0)],
   // Barba, gafas, cascos y sudadera.
   sysadmin: walker(['........', '.....nnn', '....nnnn', '...Annss', '..AAkkkk', '..AAkwks', '...AsNNN', '....nnnn', '..BBbnnn', '.BBbbbnw', '.sBbbbbw', '.sBbbbyy', '...BBBBB'], 'A', 'N'),
   // Capucha, ojos encendidos y bufanda.

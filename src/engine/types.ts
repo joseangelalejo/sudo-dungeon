@@ -59,12 +59,50 @@ export interface EnemyDef {
   revive?: { after: number; hp: number; remains: number };
   /** Cada `every` s despierto crece un tamaño, hasta `stages` más: suma `hp` (parte de la inicial), `atk` y `size` al cuerpo y al golpe. */
   grow?: { every: number; stages: number; hp: number; atk: number; size: number };
+  /** Jefe por fases: no se mueve hasta la última y no usa la ráfaga del jefe de siempre. */
+  legacy?: LegacyDef;
   /** Va en pareja, unida por un cable que alterna reposo, aviso y descarga. Si cae uno, el otro se acelera `haste`. */
   link?: { rest: number; warn: number; live: number; width: number; haste: number };
+}
+/** Cifras del jefe por fases. Los tiempos van en segundos y las distancias en casillas. */
+export interface LegacyDef {
+  /** Parte de la vida en la que empiezan la segunda y la tercera fase, y el nombre de las tres. */
+  at: [number, number]; names: [string, string, string];
+  /** Radio del cuerpo para chocar y para recibir golpes. */
+  body: number; hurt: number;
+  /** Al cambiar de fase es intocable este rato. */
+  shift: number;
+  /** Descanso entre ataques en cada fase, y lo que se arrastra por segundo en la última. */
+  rest: [number, number, number]; crawl: number;
+  tray: { aim: number; lock: number; out: number; hold: number; back: number; length: number; width: number };
+  print: { warn: number; bursts: number; count: number; spread: number; speed: number; range: number };
+  whip: { windup: number; radius: number; near: number };
+  strips: { warn: number; live: number; width: number; period: number };
+  summon: { open: number; max: number; id: string };
+  hang: { every: number; time: number; bonus: number };
+  ring: { charge: number; speed: number; width: number; gap: number; reach: number };
+}
+export type LegacyMoveKind = 'tray' | 'print' | 'whip' | 'strips' | 'summon' | 'hang' | 'ring';
+export interface LegacyMove {
+  kind: LegacyMoveKind; age: number; dx: number; dy: number; hit?: boolean;
+  /** Bandeja: hasta dónde llega. Impresora: ráfaga por la que va. */
+  length?: number; burst?: number;
+  /** Franjas: hacia dónde corren y dónde empieza la primera. Anillo: hacia dónde queda el hueco. */
+  axis?: 'x' | 'y'; offset?: number; angle?: number;
+}
+export interface Rect { x0: number; y0: number; x1: number; y1: number }
+export interface LegacyState {
+  phase: 1 | 2 | 3; shift: number; rest: number; move: LegacyMove | null;
+  /** Por dónde va la rotación de ataques, el último y cuántos lleva desde que se colgó. */
+  next: number; last?: LegacyMoveKind; count: number;
+  /** La sala que ocupa: por ahí van las franjas del suelo. */
+  area: Rect;
 }
 /** Un piso de un acto: quién sale en él y qué tiene. */
 export interface ActFloor {
   id: string; name: string;
+  /** Lo que descubres al entrar, su versión corta si ya habías llegado, y la nota pegada que lo acompaña. */
+  line: string; again: string; note: string;
   /** El enemigo que presenta el piso, con cuántos salen seguro; el resto sale de `pool`. */
   signature: { id: string; count: number }; pool: string[];
   /** Mínimo y máximo de élites, si hay máquina expendedora y la moneda permanente que da llegar. */
@@ -133,6 +171,8 @@ export interface ThemeUi {
   base: ThemeBase;
   tagline: string; helpNote: string; levelUpShout: string; evadeShout: string; interruptShout: string; shatterShout: string;
   deathReport: (r: RunReport) => string; winReport: (r: RunReport) => string;
+  /** El final del acto, y lo que grita el jefe al soltar procesos y al colgarse. */
+  actWinReport: (r: RunReport) => string; legacySlots: string; legacyHang: string;
   rarities: [string, string, string]; slots: Record<Slot, string>;
   coins: string; shards: string; shop: string; shopGreeting: string;
   patchTitle: string; patchHint: string;
@@ -166,11 +206,15 @@ export interface Enemy extends Pos {
   link?: number; wire?: number; zapped?: boolean;
   /** Se ha quedado sin pareja y va acelerado. */
   solo?: boolean;
+  /** Estado del jefe por fases. `heir`: invocado por él; no da premio. */
+  boss?: LegacyState; heir?: boolean;
 }
 export interface EnemyAct { kind: 'melee' | 'shot' | 'lob'; phase: 'wind' | 'strike'; age: number; dx: number; dy: number; hit?: boolean }
 export interface Projectile extends Pos {
   uid: number; vx: number; vy: number; ttl: number; damage: number;
   friendly: boolean; pierce: boolean; source: string; hits: number[];
+  /** Cómo se dibuja un disparo enemigo que no es el de siempre. */
+  look?: 'paper';
   /** Opcionales (según el arma): radio de impacto, empujón, aturdimiento y parte de la defensa que resta. */
   r?: number; knock?: number; stun?: number; armor?: number;
 }
@@ -216,7 +260,8 @@ export interface Player extends Pos {
 export type GameEvent = 'shoot' | 'swing' | 'hit' | 'hurt' | 'kill' | 'pickup' | 'use' | 'skill' | 'stairs' | 'levelup' | 'death' | 'win' | 'deny' | 'block' | 'burn' | 'rewind'
   | 'whip' | 'heavy' | 'blast' | 'spread' | 'dodge' | 'evade' | 'warn' | 'bite' | 'quake' | 'lunge'
   | 'chain' | 'burst' | 'chest' | 'equip' | 'patch' | 'buy' | 'sell' | 'elite' | 'guard' | 'shatter' | 'split'
-  | 'down' | 'revive' | 'lob' | 'land' | 'grow' | 'zap' | 'unlink';
+  | 'down' | 'revive' | 'lob' | 'land' | 'grow' | 'zap' | 'unlink'
+  | 'phase' | 'tray' | 'print' | 'lash' | 'strips' | 'surge' | 'slots' | 'hang' | 'ring' | 'shutdown';
 export interface GameState {
   version: 2; seed: number; rng: number; floor: number; ticks: number; kills: number; nextUid: number;
   w: number; h: number; tiles: number[]; seen: number[]; hazard: number[];

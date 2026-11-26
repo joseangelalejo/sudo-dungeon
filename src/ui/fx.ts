@@ -253,11 +253,43 @@ export function push(game: Game, list: Fx[]) {
         burst(x, y, 7, look.blood[f.id!] ?? ['#fff3da'], 80, 0.35, 120, f.angle, 2.2);
         add(0.14, g => { for (let i = 0; i < 4; i++) { const b = i * 1.571 + 0.78; line(g, x + Math.cos(b) * 3, y + Math.sin(b) * 3, x + Math.cos(b) * 8, y + Math.sin(b) * 8, '#fff3da'); } });
         break;
-      case 'die':
-        burst(x, y, f.id === theme.bossId ? 120 : 24, look.blood[f.id!] ?? ['#fff3da'], f.id === theme.bossId ? 170 : 100, 0.7, 160);
+      case 'die': {
+        const big = f.id === theme.bossId || f.id === theme.act?.bossId;
+        burst(x, y, big ? 120 : 24, look.blood[f.id!] ?? ['#fff3da'], big ? 170 : 100, 0.7, 160);
         add(0.35, (g, t) => ring(g, x, y, 3 + ease(t) * 15, t < 0.5 ? '#fff3da' : '#c9a98a', t < 0.6 ? 2 : 1));
-        if (f.id === theme.bossId) shake = 7;
+        if (big) shake = 7;
         break;
+      }
+      case 'phase': {
+        label(x, y - 36, f.text!, '#fff3da', 1.25, 2);
+        add(0.9, (g, t) => { ring(g, x, y, 20 + ease(t) * 70, `rgba(255,243,218,${1 - t})`, t < 0.4 ? 4 : 2); ring(g, x, y, 14 + ease(t) * 46, `rgba(251,211,74,${1 - t})`, 2); });
+        burst(x, y - 10, 40, ['#fbd34a', '#fff3da', '#86f3e6'], 150, 0.7, 60);
+        shake = Math.max(shake, 6);
+        break;
+      }
+      case 'lash': {
+        const r = (f.value ?? 2) * ART, gy = f.y * ART - 3;
+        add(0.3, (g, t) => {
+          for (const [i, color] of ['#e4533f', '#fbd34a', '#4796a0'].entries()) {
+            const from = t * 7 + (i * Math.PI * 2) / 3;
+            ring(g, x, gy, r - 2 - i * 4, color, 3 - Math.floor(t * 2), from, from + 2.4 * (1 - t) + 0.4);
+          }
+          ring(g, x, gy, r, `rgba(255,243,218,${1 - t})`, t < 0.4 ? 2 : 1);
+        });
+        burst(x, gy, 22, ['#fff3da', '#86f3e6'], 140, 0.35, 40);
+        shake = Math.max(shake, 3);
+        break;
+      }
+      case 'surge':
+        burst(x, y, 20, ['#86f3e6', '#fff3da'], 120, 0.4, 30);
+        shake = Math.max(shake, 2.5);
+        break;
+      case 'slots':
+        label(x, y - 36, theme.ui.legacySlots, '#9ad94f', 0.9, 1.1);
+        burst(x, y + 8, 18, ['#9ad94f', '#4e8f2e'], 90, 0.5, 80);
+        break;
+      case 'hang': label(x, y - 40, theme.ui.legacyHang, '#86c4ff', 1.2, 1.6); break;
+      case 'shutdown': shutdown(x, f.y * ART - 3); break;
       case 'hurt':
         label(x, y - 10, `-${f.value}`, '#ff7a5c', 1.2);
         burst(x, y, 8, ['#e4533f', '#fff3da'], 70, 0.3);
@@ -281,6 +313,24 @@ export function push(game: Game, list: Fx[]) {
       case 'skill': skill(game, f, x, y); break;
     }
   }
+}
+
+/** El jefe se apaga por partes: ventiladores, luces y, al final, el monitor. Se queda ahí, apagado. */
+function shutdown(x: number, y: number) {
+  const LIFE = 60;
+  add(LIFE, (g, t) => {
+    const age = t * LIFE, stage = age < 0.7 ? 0 : age < 1.4 ? 1 : 2;
+    const img = sprite('legacy_off', stage), sink = Math.round(Math.min(1, age / 2.2) * 2);
+    disc(g, x, y + 14, 21, 'rgba(18,9,6,.42)', 0.36);
+    g.drawImage(img, Math.round(x - img.width / 2), Math.round(y + 17 - img.height) + sink);
+    // El monitor se cierra como una tele vieja: una raya y luego un punto.
+    if (age > 1.4 && age < 2.1) {
+      const k = (age - 1.4) / 0.7, w = k < 0.5 ? 14 : 14 * (1 - (k - 0.5) * 2);
+      g.fillStyle = '#fff3da'; g.fillRect(Math.round(x - w / 2 + 0.5), Math.round(y - 20) + sink, Math.max(1, Math.round(w)), 1);
+    }
+    if (age < 2.6) for (let i = 0; i < 5; i++) { const s = (age * 0.8 + i / 5) % 1; disc(g, x - 12 + i * 6, y - 16 - s * 22, 2 + s * 4, `rgba(190,180,170,${0.35 * (1 - s) * Math.min(1, age)})`); }
+  });
+  for (const [dx, dy] of [[-10, 6], [8, 6], [-4, -4]]) burst(x + dx, y + dy, 16, ['#fbd34a', '#fff3da', '#86f3e6'], 100, 0.8, 120);
 }
 
 function item(f: Fx, x: number, y: number) {

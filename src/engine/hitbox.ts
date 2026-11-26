@@ -1,5 +1,5 @@
 /** Geometría de los ataques. La usan las reglas para herir y la interfaz para dibujar: así coinciden. */
-import type { EnemyAttack, Pos } from './types';
+import type { EnemyAttack, LegacyDef, LegacyMove, Pos, Rect } from './types';
 
 const TAU = Math.PI * 2;
 /** Radio exterior de la media luna del golpe cuerpo a cuerpo, en casillas. */
@@ -68,3 +68,28 @@ export function enemyZone(attack: EnemyAttack, at: Pos, dir: Pos): { x: number; 
   if (attack.kind === 'bite') return { x: at.x + dir.x * attack.offset, y: at.y + dir.y * attack.offset, r: attack.radius };
   return null;
 }
+
+/** Largo de la bandeja de CD según el tiempo del ataque: 0 mientras apunta, sale, se queda fuera y vuelve. */
+export function trayLength(def: LegacyDef, move: LegacyMove): number {
+  const t = def.tray, full = move.length ?? t.length, age = move.age - t.aim;
+  if (age <= 0) return 0;
+  if (age < t.out) return full * (age / t.out);
+  if (age < t.out + t.hold) return full;
+  return full * Math.max(0, 1 - (age - t.out - t.hold) / t.back);
+}
+/** Las franjas del suelo, recortadas a la sala. Entre una y otra queda siempre hueco. */
+export function stripBands(def: LegacyDef, area: Rect, move: LegacyMove): Rect[] {
+  const { width, period } = def.strips, along = move.axis === 'y';
+  const from = along ? area.y0 : area.x0, to = along ? area.y1 : area.x1, out: Rect[] = [];
+  for (let a = from + (move.offset ?? 0) - period; a < to; a += period) {
+    const lo = Math.max(from, a), hi = Math.min(to, a + width);
+    if (hi > lo) out.push(along ? { x0: area.x0, x1: area.x1, y0: lo, y1: hi } : { x0: lo, x1: hi, y0: area.y0, y1: area.y1 });
+  }
+  return out;
+}
+/** ¿Toca el cuerpo la franja? Basta con que se meta un poco: media huella. */
+export const touchRect = (q: Rect, body: Pos, r: number) => body.x > q.x0 - r && body.x < q.x1 + r && body.y > q.y0 - r && body.y < q.y1 + r;
+/** Radio del anillo de la pantalla azul; 0 mientras carga. */
+export const ringRadius = (def: LegacyDef, move: LegacyMove) => (move.age < def.ring.charge ? 0 : def.body + (move.age - def.ring.charge) * def.ring.speed);
+/** ¿Cae ese ángulo dentro del hueco? */
+export const inGap = (angle: number, centre: number, width: number) => Math.abs(Math.atan2(Math.sin(angle - centre), Math.cos(angle - centre))) <= width / 2;

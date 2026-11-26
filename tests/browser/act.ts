@@ -50,6 +50,71 @@ export const cableSave = stage(4, (_, put) => {
   const a = put('dependency', 11.5, 12.5, { stun: 99 }), b = put('dependency', 17.5, 12.5, { stun: 99 });
   a.link = b.uid; b.link = a.uid; a.wire = 0.8;
 });
+/** El Legacy en una fase concreta, a `dist` casillas del jugador. Al continuar tarda 1,2 s en atacar. */
+const bossStage = (dist: number, set: (g: Game, e: Enemy) => void) => stage(4, (g, put) => {
+  const e = put('legacy', 14.5 + dist, 12.5);
+  e.boss!.area = { x0: 9, y0: 8, x1: 24, y1: 17 };
+  set(g, e);
+});
+/** Qué hay que preparar para que lo primero que haga sea cada ataque. */
+export const BOSS_MOVES = {
+  bandeja: bossStage(4.5, () => {}),
+  impresora: bossStage(4.5, (_, e) => { e.boss!.next = 1; }),
+  latigazo: bossStage(2, () => {}),
+  franjas: bossStage(4.5, (_, e) => { e.boss!.phase = 2; e.hp = Math.round(e.maxHp * 0.5); }),
+  zombis: bossStage(4.5, (_, e) => { Object.assign(e.boss!, { phase: 2, next: 2 }); e.hp = Math.round(e.maxHp * 0.5); }),
+  cuelgue: bossStage(4.5, (_, e) => { Object.assign(e.boss!, { phase: 2, count: 3 }); e.hp = Math.round(e.maxHp * 0.5); }),
+  anillo: bossStage(4.5, (_, e) => { e.boss!.phase = 3; e.hp = Math.round(e.maxHp * 0.2); }),
+};
+/** El cortafuegos del jugador lo remata sin pulsar nada: así se ven el cambio de fase y el apagado. */
+const burning = (g: Game) => Object.assign(g.s.player, { shield: 4, shieldTurns: 5 });
+export const phaseSave = bossStage(2, (g, e) => { burning(g); e.hp = Math.round(e.maxHp * 0.65) + 1; });
+export const endSave = bossStage(2, (g, e) => { burning(g); e.boss!.phase = 3; e.hp = 1; });
+
+/** El mensaje del momento no tapa lo que hay arriba. */
+async function apart(s: Session, selector: string, what: string) {
+  const free = await s.page.evaluate(sel => {
+    const toast = document.querySelector('.toast'), other = document.querySelector(sel)!.getBoundingClientRect();
+    if (!toast) return true;
+    const t = toast.getBoundingClientRect();
+    return t.top >= other.bottom || t.bottom <= other.top || !toast.classList.contains('show');
+  }, selector);
+  s.check(free, `el mensaje tapa ${what}`);
+}
+
+export const bossMove = (name: string) => async (s: Session) => {
+  await resume(s);
+  await s.page.waitForSelector('.bossbar');
+  await inside(s, ['.bossbar'], 'barra del jefe'); await noSideScroll(s, `jefe ${name}`);
+  const clear = await s.page.evaluate(() => {
+    const a = document.querySelector('.bossbar')!.getBoundingClientRect(), b = document.querySelector('.minimap')!.getBoundingClientRect();
+    return a.right <= b.left + 1 || a.top >= b.bottom || a.bottom <= b.top;
+  });
+  s.check(clear, 'la barra del jefe pisa el minimapa');
+  if (s.device.touch) await apart(s, '.bossbar', 'la barra del jefe');
+  s.check((await s.page.locator('.bossbar').innerText()).includes('El Legacy'), 'la barra no nombra al jefe');
+  s.check(!(await s.page.locator('.floorcard').count()), 'el cartel tapa la pelea');
+  await wait(700);
+  await burst(s, `jefe-${name}`, 8, 300);
+};
+export async function bossPhase(s: Session) {
+  await resume(s);
+  await burst(s, 'jefe-fase', 4, 220);
+  s.check((await s.page.locator('.bossbar').innerText()).includes('Parche en caliente'), 'no ha cambiado de fase');
+}
+export async function bossEnd(s: Session) {
+  const { page } = s;
+  await resume(s);
+  await burst(s, 'jefe-apagado', 5, 420);
+  await wait(2200);
+  const report = await page.locator('.overlay pre').innerText();
+  s.check(report.includes('pedido por: host desconocido') && report.includes('Despiertas a las 3:00'), 'el informe no es el del acto');
+  s.check(!(await page.locator('.bossbar').count()), 'la barra sigue tras ganar');
+  await noSideScroll(s, 'victoria del acto'); await s.shot('jefe-informe');
+  const save = await s.saved();
+  s.check(!save.actRun && save.profile.acts?.['1']?.wins === 1, 'la victoria no se ha apuntado');
+}
+
 export const bothSave = () => {
   const old = saveWith(g => { g.s.mode = 'campaign'; });
   return { ...old, actRun: actGame(2).s };
@@ -76,18 +141,23 @@ export async function newRun(s: Session) {
   await page.waitForSelector('.floorcard');
   await wait(500);
   await inside(s, ['.floorcard'], 'cartel del piso'); await noSideScroll(s, 'acto');
-  s.check((await page.locator('.floorcard').innerText()).includes('Cuarto de cableado'), 'el cartel no nombra el piso');
+  const card = await page.locator('.floorcard').innerText();
+  s.check(card.toLowerCase().includes('cuarto de cableado') && card.includes('no está en el esquema') && card.includes('Si parpadea'), 'al cartel le falta el nombre, la frase o la nota');
   await s.shot('acto-cartel');
   const save = await s.saved();
   s.check(save.actRun?.act === 1 && !save.run, 'el intento no se ha guardado en actRun');
   s.check(save.profile.acts?.['1']?.deepest === 1, 'no se ha apuntado el avance del acto');
-  await wait(2800);
+  await wait(7000);
   s.check(!(await page.locator('.floorcard').count()), 'el cartel no se quita');
   s.check(/1\/4/.test(await page.locator(s.device.touch ? '.play' : 'aside').innerText()), 'el marcador no dice piso 1/4');
 }
 export const floorRun = (floor: number) => async (s: Session) => {
   await resume(s);
-  await wait(3200);
+  await wait(900);
+  await inside(s, ['.floorcard'], 'cartel del piso');
+  if (s.device.touch) await apart(s, '.floorcard', 'el cartel del piso');
+  await s.shot(`acto-piso${floor}-cartel`);
+  await wait(3800);
   await noSideScroll(s, `piso ${floor}`);
   await s.shot(`acto-piso${floor}`);
   const save = await s.saved();

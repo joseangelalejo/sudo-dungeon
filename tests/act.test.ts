@@ -76,12 +76,13 @@ describe('los cuatro pisos del acto', () => {
     const g = actGame(11);
     down(g); down(g); down(g);
     const boss = g.s.enemies.find(e => e.def === act.bossId)!;
-    hurt(g, boss);
+    // El Legacy va por fases: cada golpe, por grande que sea, se queda en la siguiente marca.
+    for (let i = 0; i < 3; i++) { if (boss.boss) boss.boss.shift = 0; hurt(g, boss); }
     expect(g.s.status).toBe('won');
   });
   it('la partida clásica no ve nunca a los enemigos del acto y sigue con sus cinco pisos', () => {
     const only = new Set(sysadmin.enemies.filter(e => e.actOnly).map(e => e.id));
-    expect(only.size).toBe(4);
+    expect(only.size).toBe(5);
     for (const seed of SEEDS.slice(0, 20)) {
       const g = Game.create(sysadmin, cls.id, seed);
       expect(g.floors).toBe(sysadmin.floors);

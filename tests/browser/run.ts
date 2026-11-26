@@ -1,6 +1,6 @@
 /**
- * Pruebas en navegador en PC, tablet y móvil simulados: npm run e2e (como se publica, sin el acto)
- * y npm run e2e:act (con el acto 1 activado).
+ * Pruebas en navegador en PC, tablet y móvil simulados: npm run e2e (como se publica, con el acto 1)
+ * y npm run e2e:sin-acto (compilado sin él).
  * Para una parte: npm run e2e -- minimapa movil. Capturas en tests/browser/shots/.
  */
 import * as act from './act';
@@ -24,11 +24,14 @@ const WITH_ACT: typeof SCENARIOS = [
   { id: 'acto-cinta', save: act.tapeSave, run: act.showcase('cinta', 8, 220) },
   { id: 'acto-fuga', save: act.leakSave, run: act.showcase('fuga', 8, 220) },
   { id: 'acto-cable', save: act.cableSave, run: act.showcase('cable', 8, 220) },
+  ...Object.entries(act.BOSS_MOVES).map(([name, save]) => ({ id: `jefe-${name}`, save, run: act.bossMove(name) })),
+  { id: 'jefe-fase', save: act.phaseSave, run: act.bossPhase },
+  { id: 'jefe-apagado', save: act.endSave, run: act.bossEnd },
   { id: 'acto-dos', save: act.bothSave, run: act.both },
   { id: 'acto-desconocido', save: act.unknownSave, run: act.unknown },
 ];
 // La compilación decide qué hay que comprobar: la misma variable activa el acto en el juego.
-SCENARIOS.push(...(process.env.VITE_ACT1 === '1' ? WITH_ACT : [{ id: 'sin-acto', save: act.disabledSave, run: act.disabled }]));
+SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.disabledSave, run: act.disabled }] : WITH_ACT));
 
 const wanted = process.argv.slice(2);
 const ids = (list: { id: string }[]) => list.filter(x => wanted.includes(x.id)).map(x => x.id);

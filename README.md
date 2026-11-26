@@ -1,15 +1,17 @@
 # > sudo Dungeon_
 
-Roguelike dungeon crawler de acción en tiempo real para el navegador. Eres quien tiene que limpiar un servidor infectado: cinco pisos, muerte permanente y un ransomware al final. Si mueres: **KERNEL PANIC**.
+Roguelike dungeon crawler de acción en tiempo real para el navegador. Eres quien tiene que limpiar un servidor infectado: bajas piso a piso, con muerte permanente y un jefe al fondo. Si mueres: **KERNEL PANIC**.
 
 ## Qué incluye
 - 3 clases (SysAdmin, Pentester, DevOps) con 2 armas a elegir y 2 habilidades cada una
 - Esquiva con un instante de invulnerabilidad; cada ataque enemigo se avisa antes de golpear
-- 5 enemigos y un jefe, incluidos un troyano disfrazado de backup y gusanos que propagan infección
+- Enemigos que cambian la forma de pelear, como un troyano disfrazado de backup o gusanos que propagan infección
 - Equipo con ranuras de arma, armadura y dos módulos; mochila para comparar y cambiar piezas sin perderlas
 - Cajas y botín en tres calidades, con ocho efectos que cambian la forma de jugar
 - Un parche a elegir entre tres cada vez que bajas de piso
 - Créditos para gastar en la máquina expendedora y commits, la moneda que se conserva entre intentos
+- Acto 1 de la campaña: cuatro pisos con ambiente y música propios, cuatro enemigos nuevos y un jefe en tres fases, «El Legacy»
+- Partida clásica aparte: cinco pisos y un ransomware al final
 - Campaña con una base que se recorre andando: mejoras permanentes, almacén y rescate de equipo (la partida clásica sigue aparte)
 - Curación, CPU, antivirus, 3 armas y 3 armaduras, experiencia y niveles
 - Minimapa de lo explorado; al ampliarlo el tiempo se para
@@ -40,7 +42,9 @@ Táctil: joystick en cualquier punto de su zona · ⚔ (mantener) ataca al más 
 
 ## Campaña: la guardia
 - En la base hay cinco puestos: tu mesa, las taquillas (clase y arma), el terminal de mejoras, el almacén y el servidor. Se llega andando (WASD o flechas), tocando el suelo o con los botones.
-- De momento el servidor lleva a los cinco pisos de la partida clásica.
+- El servidor lleva al acto 1: cuarto de cableado, archivo de cintas, CPD sin refrigeración y sala sin inventariar, donde espera «El Legacy».
+- Una campaña empezada antes del acto termina sus cinco pisos; las bajadas nuevas son del acto.
+- El intento del acto se guarda en `actRun`, aparte de `run`, para que una versión antigua no lo pise.
 - Al acabar un intento eliges qué equipo guardas: 1 pieza si caes o abandonas y 3 si ganas. La elección no se pierde si cierras el juego.
 - En cada bajada sacas una copia de una pieza del almacén (dos con la mejora). El original no se pierde. La copia de un arma entra con +2 de ataque como mucho y la de una armadura con 2 de defensa; no se puede vender ni rescatar.
 - Una pieza del almacén solo desaparece si la reciclas, con confirmación, a cambio de commits.
@@ -53,17 +57,11 @@ npm run dev       # solo el juego (modo invitado)
 npm run local     # build + API con Postgres en memoria en http://localhost:4173
 npm test          # motor, mapas, sprites y API
 npm run e2e       # PC, tablet y móvil simulados en Chrome (usa el ya instalado, o CHROME_PATH)
-npm run e2e:act   # lo mismo con el acto 1 activado
+npm run e2e:sin-acto # compilado con VITE_ACT1=0: el intento del acto se conserva sin asomar
 npm run balance   # un bot juega 80 partidas por arma, sin y con esquiva (compara cambios; no mide la dificultad humana)
 ```
 
-### Acto 1 (en construcción)
-Los cuatro pisos nuevos y sus enemigos están terminados; falta su jefe, «El Legacy». En lo publicado va desactivado y la campaña sigue con los cinco pisos. Para probarlo en local:
-```bash
-VITE_ACT1=1 npm run dev     # solo el juego, en modo invitado
-VITE_ACT1=1 npm run local   # con cuentas, sobre Postgres en memoria
-```
-No pongas esa variable en Vercel ni al generar el ZIP. Mientras no esté su jefe, el acto termina en el Ransomware. Para el bot: `ACT=1 npm run balance`.
+Para el bot en el acto 1: `ACT=1 npm run balance`. El acto va activado; compilar con `VITE_ACT1=0` lo oculta (no hace falta ninguna variable en Vercel ni al generar el ZIP).
 
 ## Despliegue en Vercel
 1. Importa el repo (framework: Vite).

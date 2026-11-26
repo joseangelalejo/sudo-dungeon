@@ -3,6 +3,7 @@ import { FIREWALL_R, enemyZone, radiusOf, shotTravel, slamRadius, thrustLength }
 import { EFFECTS } from '../engine/gear';
 import { BURST_WARN, CIPHER_GUARD, COPY_BORN, DODGE_SAFE, type Game } from '../engine/game';
 import { cables, lobMarks, lobsInFlight, remains } from './act';
+import { legacyAir, legacyBody, legacyGround, paper } from './legacy';
 import type { Gear, Mark, Pos, Rarity } from '../engine/types';
 import { look } from '../themes/active';
 import { ART, disc, frames, line, makeCanvas, noise, ring, sprite } from './art';
@@ -310,6 +311,8 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   if (!fx.reducedMotion()) for (let y = y0; y < Math.min(s.h, y0 + VIEW_H + 3); y++) for (let x = x0; x < Math.min(s.w, x0 + VIEW_W + 2); x++) look.ambient(g, s, x, y, now, cx, cy);
   const warnings = telegraphs(g, game, cx, cy, now, alpha);
   lobMarks(g, game, cx, cy, now);
+  const where = (uid: number, at: Pos) => lerp(`e${uid}`, at, alpha);
+  legacyGround(g, game, cx, cy, now, where);
   const wires = cables(g, game, cx, cy, now, (uid, at) => lerp(`e${uid}`, at, alpha));
   thrustBand(g, game, me, cx, cy);
   pulses(g, game, cx, cy);
@@ -359,6 +362,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     if (!canSee(s, e)) continue;
     const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha), x = at.x * ART - cx, y = at.y * ART - cy;
     if (d.behaviour === 'ambush' && !e.awake) { bodies.push({ y, draw: () => { shadow(x, y + 6, 5); stand(sprite(d.disguise ?? d.sprite), x, y + 5 + Math.round(Math.sin(now / 300 + Math.floor(at.x) * 3) * 1.5)); } }); continue; }
+    if (e.boss) { bodies.push({ y, draw: () => legacyBody(g, game, e, x, y, now) }); continue; }
     if (e.down !== undefined) { bodies.push({ y: y - 2, draw: () => remains(g, game, e, x, y, now) }); continue; }
     bodies.push({ y, draw: () => {
       const boss = d.behaviour === 'boss', flying = d.behaviour === 'shooter';
@@ -460,6 +464,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   bodies.sort((a, b) => a.y - b.y).forEach(b => b.draw());
   warnings();
   wires();
+  legacyAir(g, game, cx, cy, now, where);
   weaponArea(g, game, me, cx, cy);
 
   for (const b of s.projectiles) {
@@ -468,6 +473,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     const [outer, mid] = !b.friendly ? ['#8c2468', '#f2599f'] : b.pierce ? ['#a9561b', '#fbd34a'] : ['#4e8f2e', '#a8ec5a'];
     const r = radiusOf(b) * ART - 1; // el borde dibujado (r + 1) es el que impacta
     shadow(x, y + 9, r);
+    if (b.look === 'paper') { paper(g, x, y, Math.round(r) + 1, now, b.uid); continue; }
     for (let i = 4; i >= 1; i--) disc(g, x - ux * i * (b.pierce ? 5 : 3), y - uy * i * (b.pierce ? 5 : 3), Math.max(0.6, r - i * 0.6), outer);
     disc(g, x, y, r + 1, outer); disc(g, x, y, r, mid); disc(g, x, y, Math.max(0, r - 1.8), '#fff3da');
   }

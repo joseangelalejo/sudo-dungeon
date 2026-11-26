@@ -6,6 +6,7 @@ import type { ActFloor, ClassId, EliteKind, Enemy, EnemyAct, EnemyAttack, GameEv
 import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, gearTitle, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
 import { PERKS, carryCopy, type Campaign } from './meta';
+import { legacyArea, legacyDamage, legacyPhase, legacyPush, legacyResume, newLegacy, updateLegacy } from './legacy';
 
 export const MAP_W = 40, MAP_H = 26, HAZARD_DAMAGE = 2;
 /** Hasta dónde hay que acercarse a la tienda y a un cofre. */
@@ -70,7 +71,8 @@ export interface Fx {
   kind: 'slash' | 'muzzle' | 'impact' | 'damage' | 'die' | 'hurt' | 'wake' | 'enemyshot' | 'nova' | 'skill' | 'item' | 'text' | 'levelup' | 'wall'
     | 'dodge' | 'evade' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt' | 'chain' | 'burst' | 'chest' | 'coins' | 'equip'
     | 'block' | 'burn' | 'drain' | 'elite' | 'spoils' | 'guard' | 'shatter' | 'split' | 'ooze'
-    | 'down' | 'revive' | 'land' | 'grow' | 'zap' | 'unlink';
+    | 'down' | 'revive' | 'land' | 'grow' | 'zap' | 'unlink'
+    | 'phase' | 'lash' | 'surge' | 'slots' | 'hang' | 'shutdown';
   x: number; y: number; angle?: number; value?: number; text?: string; id?: string; targets?: Pos[];
 }
 
@@ -101,6 +103,7 @@ export class Game {
       if ((p.gear.armor?.base ?? null) !== p.armor) p.gear.armor = p.armor ? piece('armor', p.armor, 0) : null;
     }
     this.mirror();
+    for (const e of s.enemies) legacyResume(e);
   }
 
   /** Copia el equipo a los campos que entienden las versiones anteriores. */
@@ -168,7 +171,7 @@ export class Game {
     this.mirror();
   }
 
-  private show(kind: Fx['kind'], at: Pos, extra: Partial<Fx> = {}) {
+  show(kind: Fx['kind'], at: Pos, extra: Partial<Fx> = {}) {
     this.fx.push({ ...extra, kind, x: at.x, y: at.y });
     if (this.fx.length > 120) this.fx.shift();
   }
@@ -179,7 +182,7 @@ export class Game {
   /** Como se le llama: con su modificador si es de élite. */
   enemyName(e: Enemy) {
     const name = this.enemyDef(e).name, elite = this.eliteDef(e);
-    return elite ? `${name} ${elite.name}` : e.copy ? this.theme.text.copyName(name) : name;
+    return elite ? `${name} ${elite.name}` : e.copy && !e.heir ? this.theme.text.copyName(name) : name;
   }
   /** No se le puede empujar, aturdir ni cortar el ataque. */
   private anchored(e: Enemy) { return e.elite === 'root' || this.enemyDef(e).behaviour === 'boss'; }
@@ -187,14 +190,14 @@ export class Game {
   private rest(e: Enemy) { return (e.elite === 'turbo' ? TURBO_REST : 1) * (e.solo ? SOLO_REST : 1); }
   /** Cuánto ha crecido su cuerpo respecto al de salida: 1 si no crece. */
   scale(e: Enemy) { return 1 + (this.enemyDef(e).grow?.size ?? 0) * (e.size ?? 0); }
-  radius(e: Enemy) { return this.enemyDef(e).behaviour === 'boss' ? BOSS_R : Math.min(GROWN_R, ENEMY_R * this.scale(e)); }
+  radius(e: Enemy) { const d = this.enemyDef(e); return d.behaviour === 'boss' ? d.legacy?.body ?? BOSS_R : Math.min(GROWN_R, ENEMY_R * this.scale(e)); }
   /** Su golpe tal como es ahora: el círculo de quien crece, crece con él. */
   meleeOf(e: Enemy): EnemyAttack {
     const a = this.enemyDef(e).melee, k = this.scale(e);
     return k === 1 || a.kind !== 'slam' ? a : { ...a, radius: a.radius * k };
   }
   /** Mientras sale de una copia o se está desplomando no se le puede tocar. */
-  ghost(e: Enemy) { return !!e.born || (e.down !== undefined && e.down > this.enemyDef(e).revive!.after - DOWN_SAFE); }
+  ghost(e: Enemy) { return !!e.born || !!e.boss?.shift || (e.down !== undefined && e.down > this.enemyDef(e).revive!.after - DOWN_SAFE); }
   /** Pisos de este intento y, si es de un acto, cómo es el piso en el que estás. */
   get floors() { return floorsOf(this.theme, this.s); }
   get floorDef(): ActFloor | undefined { return this.s.act !== undefined ? this.theme.act?.floors[this.s.floor - 1] : undefined; }
@@ -249,7 +252,7 @@ export class Game {
     return this.isFloor(x - r, y - r) && this.isFloor(x + r, y - r) && this.isFloor(x - r, y + r) && this.isFloor(x + r, y + r);
   }
   /** Mueve por ejes para poder deslizarse por las paredes. */
-  private slide(o: Pos, dx: number, dy: number, r: number) {
+  slide(o: Pos, dx: number, dy: number, r: number) {
     if (dx && this.fits(o.x + dx, o.y, r)) o.x += dx;
     if (dy && this.fits(o.x, o.y + dy, r)) o.y += dy;
   }
@@ -278,7 +281,10 @@ export class Game {
       }
       return null;
     };
-    if (last) this.spawn(floor ? this.theme.act!.bossId : this.theme.bossId, mid(end));
+    if (last) {
+      const boss = this.spawn(floor ? this.theme.act!.bossId : this.theme.bossId, mid(end)), room = rooms[rooms.length - 1];
+      if (boss.boss) boss.boss.area = { x0: room.x, y0: room.y, x1: room.x + room.w, y1: room.y + room.h };
+    }
     const total = 5 + s.floor * 2;
     if (floor) {
       // Primero los que presentan el piso, para que no dependa de la suerte que aparezcan.
@@ -383,7 +389,10 @@ export class Game {
     const boss = d.behaviour === 'boss', deeper = this.s.floor - 1;
     // Compensa los parches y el equipo: cuanto más hondo, más aguantan. El piso 1 no cambia.
     const hp = Math.round((boss ? d.hp : Math.round(d.hp * 1.5) + deeper * 3) * (1 + deeper * (boss ? BOSS_HP : FLOOR_HP)));
-    this.s.enemies.push({ uid: this.s.nextUid++, def: id, x: p.x, y: p.y, hp, maxHp: hp, awake: false, cooldown: 1, special: 4, stun: 0, flash: 0, kx: 0, ky: 0 });
+    const e: Enemy = { uid: this.s.nextUid++, def: id, x: p.x, y: p.y, hp, maxHp: hp, awake: false, cooldown: 1, special: 4, stun: 0, flash: 0, kx: 0, ky: 0 };
+    if (d.legacy) e.boss = newLegacy(legacyArea(p));
+    this.s.enemies.push(e);
+    return e;
   }
 
   /** Avanza un tick. Los eventos se acumulan hasta que la interfaz los vacía. */
@@ -413,6 +422,7 @@ export class Game {
       if (aim && (aim.x || aim.y)) { p.dirX = aim.x; p.dirY = aim.y; }
       if (input.attack || aim) this.attack(aim);
     }
+    legacyPush(this);
     this.updateSwing();
     if (s.ticks % MOMENT_TICKS === 0) {
       const history = (p.history ??= []);
@@ -429,6 +439,7 @@ export class Game {
 
     this.updateProjectiles();
     for (const e of [...s.enemies]) this.updateEnemy(e);
+    legacyPush(this);
     this.updateLobs();
     this.updateCables();
     this.updateFirewall();
@@ -439,7 +450,9 @@ export class Game {
     if (s.ticks % 6 === 0) reveal(s);
   }
 
-  hurtRadius(e: Enemy) { return this.enemyDef(e).behaviour === 'boss' ? BOSS_HURT_R : HURT_R * this.scale(e); }
+  hurtRadius(e: Enemy) { const d = this.enemyDef(e); return d.behaviour === 'boss' ? d.legacy?.hurt ?? BOSS_HURT_R : HURT_R * this.scale(e); }
+  /** El cuerpo más grande que puede haber a tiro: para no dejar fuera a un jefe enorme al apuntar. */
+  private get widest() { return this.s.enemies.reduce((w, e) => (e.boss ? Math.max(w, this.hurtRadius(e)) : w), BOSS_HURT_R); }
 
   /** ¿Se puede ir en línea recta de a hasta b sin cruzar una pared? Una esquina exacta exige las dos casillas libres. */
   clearPath(a: Pos, b: Pos): boolean {
@@ -528,11 +541,11 @@ export class Game {
   /** Cuerpo a cuerpo: mira al cuerpo más cercano que se pueda alcanzar sin cruzar paredes. */
   private meleeAim(reach: number): Pos {
     const p = this.s.player, gap = (e: Enemy) => dist(p, e) - this.hurtRadius(e);
-    const t = this.targets(reach + BOSS_HURT_R + 0.2).filter(e => this.clearPath(p, e)).sort((a, b) => gap(a) - gap(b) || a.hp - b.hp)[0];
+    const t = this.targets(reach + this.widest + 0.2).filter(e => this.clearPath(p, e)).sort((a, b) => gap(a) - gap(b) || a.hp - b.hp)[0];
     return t ? unit(t.x - p.x, t.y - p.y) : { x: p.dirX, y: p.dirY };
   }
 
-  private shoot(from: Pos, dir: Pos, speed: number, ttl: number, damage: number, friendly: boolean, source: string, pierce = false, extra: Partial<Projectile> = {}) {
+  shoot(from: Pos, dir: Pos, speed: number, ttl: number, damage: number, friendly: boolean, source: string, pierce = false, extra: Partial<Projectile> = {}) {
     this.s.projectiles.push({ ...extra, uid: this.s.nextUid++, x: from.x, y: from.y, vx: dir.x * speed, vy: dir.y * speed, ttl, damage, friendly, source, pierce, hits: [] });
   }
 
@@ -711,7 +724,8 @@ export class Game {
     if (!this.s.enemies.includes(e) || this.ghost(e)) return;
     const d = this.enemyDef(e);
     // A unos restos no les queda defensa.
-    const dmg = Math.max(1, raw + int(this.s, -1, 1) - (pierce || e.down !== undefined ? 0 : Math.round(d.def * armor)));
+    let dmg = Math.max(1, raw + int(this.s, -1, 1) - (pierce || e.down !== undefined ? 0 : Math.round(d.def * armor)));
+    if (e.boss) dmg = legacyDamage(this, e, dmg);
     if (!e.awake) this.announce(e);
     e.awake = true; e.flash = 0.12;
     if (push && !this.anchored(e) && e.down === undefined) { e.kx = push.x * knock; e.ky = push.y * knock; e.stun = Math.max(e.stun, stun); }
@@ -731,6 +745,7 @@ export class Game {
     this.events.push(burnt ? 'burn' : 'hit');
     this.show('damage', e, { value: dmg, id: critical ? 'crit' : undefined });
     this.show(burnt ? 'burn' : 'impact', e, { id: d.id, angle });
+    if (e.boss) legacyPhase(this, e);
     if (e.hp > 0) return;
     if (d.revive && !e.risen && !e.copy && e.down === undefined) return this.collapse(e);
     this.unlink(e);
@@ -750,6 +765,7 @@ export class Game {
       this.pulse(e, 'burst', EFFECTS.burst.radius[level], EFFECTS.burst.time, Math.round(this.attackPower * EFFECTS.burst.part), [e.uid]);
     }
     if (e.elite === 'replica') this.split(e);
+    if (d.legacy) { this.show('shutdown', e, { id: d.id }); this.events.push('shutdown'); }
     if (d.behaviour === 'boss') { this.s.shards! += SHARDS_FOR_BOSS; this.s.status = 'won'; this.events.push('win'); }
   }
 
@@ -1096,7 +1112,7 @@ export class Game {
     switch (k.kind) {
       case 'strike': {
         // Alcance propio de 1,9; un cuerpo más grande se alcanza antes.
-        const t = this.targets(STRIKE_REACH + BOSS_HURT_R - HURT_R)
+        const t = this.targets(STRIKE_REACH + this.widest - HURT_R)
           .find(e => dist(p, e) <= STRIKE_REACH + this.hurtRadius(e) - HURT_R && this.clearPath(p, e));
         if (!t) return this.deny(this.theme.text.noTargetReach);
         struck = [{ x: t.x, y: t.y }];
@@ -1205,7 +1221,7 @@ export class Game {
   }
 
   /** Golpe de un enemigo: tras recibirlo hay un instante de invulnerabilidad. */
-  private hit(raw: number, source: string): boolean {
+  hit(raw: number, source: string): boolean {
     const p = this.s.player;
     if (this.evading) { this.evaded(); return false; }
     if (p.invuln > 0) return false;
@@ -1213,7 +1229,7 @@ export class Game {
     this.hurt(raw, source);
     return true;
   }
-  private enemyPower(atk: number) { return atk + int(this.s, -1, 1) + Math.floor((this.s.floor - 1) * FLOOR_DAMAGE); }
+  enemyPower(atk: number) { return atk + int(this.s, -1, 1) + Math.floor((this.s.floor - 1) * FLOOR_DAMAGE); }
 
   private updateProjectiles() {
     const s = this.s, keep: Projectile[] = [];
@@ -1271,6 +1287,7 @@ export class Game {
       e.growth = (e.growth ?? 0) + DT;
       if (e.growth >= d.grow.every && !e.act) this.swell(e);
     }
+    if (d.legacy) { updateLegacy(this, e); return; }
     if (e.stun > 0) {
       e.stun -= DT;
       this.slide(e, e.kx * DT, e.ky * DT, r);

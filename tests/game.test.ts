@@ -102,8 +102,10 @@ describe('partida en tiempo real', () => {
 describe('sprites', () => {
   it('usan la paleta, tienen filas regulares y existen todos', () => {
     for (const [name, list] of Object.entries(sprites)) for (const rows of list) {
-      const size = name === 'ransomware' ? [24, 22] : name.startsWith('held_') ? [rows[0].length, 6] : [16, rows.length];
-      expect(rows.length, name).toBeLessThanOrEqual(name === 'ransomware' ? 22 : 16);
+      // Solo los jefes pasan de 16×16.
+      const big = name === 'ransomware' ? [24, 22] : name.startsWith('legacy') ? [40, 44] : null;
+      const size = big ?? (name.startsWith('held_') ? [rows[0].length, 6] : [16, rows.length]);
+      expect(rows.length, name).toBeLessThanOrEqual(big ? big[1] : 16);
       for (const r of rows) { expect(r.length, `${name}: "${r}"`).toBe(size[0]); for (const c of r) if (c !== '.') expect(palette[c], `${name}: ${c}`).toBeDefined(); }
     }
     for (const c of sysadmin.classes) expect(sprites[`held_${c.id}`]).toBeDefined();

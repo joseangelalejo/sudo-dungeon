@@ -382,5 +382,26 @@ button.minimap.under { opacity: .18; }
 .floorcard { position: absolute; left: 50%; top: 22%; z-index: 2; transform: translateX(-50%); display: grid; gap: 2px; width: max-content; max-width: 92%; padding: 8px 22px; text-align: center; pointer-events: none; color: #fff6e2; background: #170d0be0; border-top: 2px solid #ffb347; border-bottom: 2px solid #ffb347; animation: floorcard 2.8s ease both; }
 .floorcard small { font: 700 12px/1.3 var(--print); text-transform: uppercase; letter-spacing: .08em; color: #ffb347; }
 .floorcard strong { font: 700 clamp(18px, 3.4vw, 28px)/1.15 'Pixelify Sans', monospace; }
-@keyframes floorcard { 0% { opacity: 0; transform: translate(-50%, -8px); } 10%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0); } }
+@keyframes floorcard { 0% { opacity: 0; transform: translate(-50%, -8px); } 5%, 90% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0); } }
+.floorcard { top: 12%; width: min(440px, 92%); }
+.floorcard p { margin: 2px 0 0; font: 400 clamp(11px, 1.7vw, 14px)/1.35 var(--print); }
+.floorcard .note { justify-self: center; margin-top: 5px; padding: 4px 12px; font: 400 clamp(14px, 2vw, 18px)/1.15 'Gochi Hand', cursive; color: #2a1b12; background: var(--note); transform: rotate(-1.6deg); box-shadow: 2px 3px 0 #0007; }
+.play .floorcard { top: 4%; padding: 5px 10px; }
+.play .floorcard p { font-size: 11px; }
+.play .floorcard .note { margin-top: 3px; font-size: 14px; }
+
+/* La barra del jefe va arriba a la izquierda, sin pisar el minimapa. */
+.bossbar { position: absolute; top: 15px; left: 15px; right: calc(clamp(104px, 20%, 180px) + 26px); z-index: 1; display: grid; gap: 3px; padding: 5px 8px 7px; pointer-events: none; color: #fff6e2; background: #170d0bcc; border: 1px solid #cdbf9d80; border-radius: 3px; }
+.bossbar span { overflow: hidden; font: 400 12px/1.3 var(--print); white-space: nowrap; text-overflow: ellipsis; }
+.bossbar strong { font: 700 15px/1.1 'Pixelify Sans', monospace; color: #ffb347; }
+.bossbar div { position: relative; height: 9px; background: #0b0605; border: 1px solid #0b0605; }
+.bossbar i { position: absolute; inset: 0 auto 0 0; background: #e4533f; transition: width .15s; }
+.bossbar b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #fff3da; }
+.play .bossbar { top: 3px; left: 3px; right: calc(clamp(80px, 23%, 168px) + 10px); padding: 2px 5px 4px; }
+.play .bossbar span { font-size: 10px; }
+.play .bossbar strong { font-size: 12px; }
+.play .bossbar div { height: 6px; }
+.overlay.won.late { animation-delay: 2.8s; }
 @media (prefers-reduced-motion: reduce) { .floorcard { animation: none; } }
+/* En táctil, los mensajes bajan mientras arriba están la barra del jefe o el cartel del piso. */
+.field:has(.bossbar) .toast, .field:has(.floorcard) .toast { top: auto; bottom: 62px; }
