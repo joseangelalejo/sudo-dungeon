@@ -12,6 +12,7 @@ Roguelike dungeon crawler de acción en tiempo real para el navegador. Eres quie
 - Créditos para gastar en la máquina expendedora y commits, la moneda que se conserva entre intentos
 - Campaña con una base que se recorre andando: mejoras permanentes, almacén y rescate de equipo (la partida clásica sigue aparte)
 - Curación, CPU, antivirus, 3 armas y 3 armaduras, experiencia y niveles
+- Minimapa de lo explorado; al ampliarlo el tiempo se para
 - Pixel art y audio propios, generados por código (sin assets de terceros)
 - Modo invitado, o cuenta para guardar el progreso en la nube
 - Teclado y ratón; en móvil y tablet, joystick flotante y botones grandes, en vertical y apaisado
@@ -20,9 +21,9 @@ Roguelike dungeon crawler de acción en tiempo real para el navegador. Eres quie
 Un sótano de servidores tomado por una infección que crece como un hongo. El juego se dibuja a baja resolución y se amplía; sprites, escenario y efectos están hechos con código (`src/themes/sysadmin/sprites.ts`, `src/themes/sysadmin/scenery.ts`, `src/ui/fx.ts`). Las tipografías (Pixelify Sans, Courier Prime y Gochi Hand, licencia SIL OFL) van incluidas en la compilación mediante Fontsource.
 
 ## Controles
-WASD: mover · Flechas: atacar o disparar hacia ese lado (dos a la vez, en diagonal) · Ratón: apuntar y atacar · Espacio: atacar al más cercano · Shift o clic derecho: esquivar · Q / E: habilidades · 1-8: usar objeto · I: equipo y mochila · Enter: bajar o abrir la máquina · P o Esc: pausa · M: sonido
+WASD: mover · Flechas: atacar o disparar hacia ese lado (dos a la vez, en diagonal) · Ratón: apuntar y atacar · Espacio: atacar al más cercano · Shift o clic derecho: esquivar · Q / E: habilidades · 1-8: usar objeto · I: equipo y mochila · Tab: mapa · Enter: bajar o abrir la máquina · P o Esc: pausa · M: sonido
 
-Táctil: joystick en cualquier punto de su zona · ⚔ (mantener) ataca al más cercano · tocar el tablero ataca hacia ahí · botones de esquivar, habilidades y objetos · 🎒 equipo y mochila.
+Táctil: joystick en cualquier punto de su zona · ⚔ (mantener) ataca al más cercano · tocar el tablero ataca hacia ahí · botones de esquivar, habilidades y objetos · 🎒 equipo y mochila · tocar el minimapa lo amplía.
 
 ## Armas
 | Clase | Arma inicial | Alternativa |
@@ -51,6 +52,7 @@ npm install
 npm run dev       # solo el juego (modo invitado)
 npm run local     # build + API con Postgres en memoria en http://localhost:4173
 npm test          # motor, mapas, sprites y API
+npm run e2e       # PC, tablet y móvil simulados en Chrome (usa el ya instalado, o CHROME_PATH)
 npm run balance   # un bot juega 80 partidas por arma, sin y con esquiva (compara cambios; no mide la dificultad humana)
 ```
 

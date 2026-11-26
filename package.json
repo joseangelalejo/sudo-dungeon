@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "local": "npm run build && tsx tests/dev-api.ts",
-    "balance": "tsx tests/balance.ts"
+    "balance": "tsx tests/balance.ts",
+    "e2e": "npm run build && tsx tests/browser/run.ts"
   },
   "engines": {
     "node": "22.x"
@@ -24,6 +25,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.0",
     "@types/node": "^26.6.10",
+    "playwright-core": "^1.65.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",

@@ -361,3 +361,19 @@ button.patch, .play .overlay button.patch { position: relative; display: flex; f
   .basenav { grid-area: nav; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; }
   .basenav button { min-height: 40px; padding: 4px; }
 }
+
+/* ---------- Minimapa ---------- */
+.minimap canvas, .bigmap, .maplegend canvas { display: block; width: 100%; image-rendering: pixelated; }
+button.minimap { position: absolute; top: 15px; right: 15px; z-index: 1; width: clamp(104px, 20%, 180px); padding: 3px; background: #120b0cc4; border: 1px solid #cdbf9d80; border-radius: 3px; box-shadow: none; pointer-events: none; transition: opacity .2s; }
+button.minimap.under { opacity: .18; }
+.play button.minimap { top: 3px; right: 3px; width: clamp(80px, 23%, 168px); min-width: 0; min-height: 0; padding: 2px; pointer-events: auto; touch-action: manipulation; }
+.play button.minimap:active { transform: none; box-shadow: none; }
+.mappanel { max-width: 960px; margin: auto 0; align-items: center; }
+.mappanel .modalhead { width: 100%; position: static; }
+/* 40×26 casillas: lo más grande que quepa a lo ancho y a lo alto. */
+.bigmap { width: min(100%, calc((100vh - 150px) * 40 / 26)); width: min(100%, calc((100dvh - 150px) * 40 / 26)); height: auto; background: #120b0c; border: 2px solid var(--plastic-lo); border-radius: 4px; }
+.maplegend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; list-style: none; padding: 0; font: 700 13px var(--print); }
+.maplegend li { display: flex; align-items: center; gap: 6px; }
+.maplegend canvas { width: 21px; height: 21px; }
+/* El mensaje pasa por encima del minimapa. */
+.toast { z-index: 2; }

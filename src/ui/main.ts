@@ -20,6 +20,7 @@ import * as controls from './controls';
 import { itemSlot } from './input-rules';
 import * as fx from './fx';
 import * as store from './store';
+import { AROUND, covers, mapPanel, paintMap } from './minimap';
 import { gearPanel, itemText, patchPanel, shopPanel, shopState, type PanelActions } from './panels';
 
 const button = (label: string, onclick: () => void, className = '', title = '') =>
@@ -31,7 +32,7 @@ let base: BaseScreen | null = null;
 let busy = false;
 let paused = false;
 /** Pantalla abierta encima de la partida: mientras tanto, el tiempo está parado. */
-let panel: 'gear' | 'shop' | null = null;
+let panel: 'gear' | 'shop' | 'map' | null = null;
 let panelNote = '', patchReadyAt = 0, patchTimer = 0;
 
 const muteButton = (after: () => void = () => render()) => button(audio.isMuted() ? '🔇 Sonido' : '🔊 Sonido', () => { audio.toggleMute(); after(); });
@@ -137,11 +138,12 @@ function setPaused(value: boolean) {
   if (value) saveProgress(true);
   update(true);
 }
-function openPanel(which: 'gear' | 'shop') {
+function openPanel(which: 'gear' | 'shop' | 'map') {
   if (screen !== 'game' || !game || game.s.status !== 'playing' || game.choosing) return;
   if (which === 'shop' && !game.nearShop) return;
   panel = which; panelNote = ''; shopState.confirm = null; controls.reset(); saveProgress(false); update(true);
 }
+const toggleMap = () => { if (panel === 'map') closePanel(); else openPanel('map'); };
 function closePanel() { panel = null; shopState.confirm = null; controls.reset(); update(true); }
 function redrawPanel() { overlay.dataset.mode = ''; updateOverlay(); }
 const panelActions: PanelActions = {
@@ -197,11 +199,11 @@ function accountPanel(): HTMLElement {
 const KEYS: [string[], string][] = [
   [['W', 'A', 'S', 'D'], 'Moverte'], [['← ↑ ↓ →'], 'Atacar hacia ese lado (dos: diagonal)'], [['Ratón'], 'Apuntar y atacar'], [['Espacio'], 'Atacar al más cercano'],
   [['Shift', 'Clic dcho.'], 'Esquivar: un instante intocable'],
-  [['Q', 'E'], 'Habilidades'], [['1', '8'], 'Usar objeto'], [['I'], 'Equipo y mochila'], [['Enter'], 'Bajar de piso o abrir la máquina'], [['P', 'Esc'], 'Pausa'], [['M'], 'Sonido'],
+  [['Q', 'E'], 'Habilidades'], [['1', '8'], 'Usar objeto'], [['I'], 'Equipo y mochila'], [['Tab'], 'Mapa (para el tiempo)'], [['Enter'], 'Bajar de piso o abrir la máquina'], [['P', 'Esc'], 'Pausa'], [['M'], 'Sonido'],
 ];
 const TOUCH_HELP: [string[], string][] = [
   [['Joystick'], 'Moverte: apoya el pulgar a la izquierda'], [['⚔'], 'Mantén para atacar al más cercano'], [['Tablero'], 'Tócalo para atacar hacia ahí'],
-  [['Esquivar'], 'Un instante intocable, hacia donde te mueves'], [['Objetos'], 'Toca uno para usarlo'], [['🎒'], 'Equipo, mochila y qué hace cada cosa'],
+  [['Esquivar'], 'Un instante intocable, hacia donde te mueves'], [['Objetos'], 'Toca uno para usarlo'], [['🎒'], 'Equipo, mochila y qué hace cada cosa'], [['Mapa'], 'Toca el de la esquina para verlo grande'],
 ];
 /** Dedos o pantalla estrecha: se usa la disposición táctil. */
 const touchQuery = matchMedia('(pointer: coarse), (max-width: 700px)');
@@ -250,6 +252,27 @@ function menu() {
 }
 
 let canvas: HTMLCanvasElement, hud: HTMLElement, overlay: HTMLElement, touch: TouchHud | null = null;
+let miniMap: HTMLButtonElement, miniCanvas: HTMLCanvasElement, bigMap: HTMLCanvasElement | null = null, mapAt = 0;
+/** El minimapa de la esquina. En PC no recoge el ratón; con el dedo se toca para ampliarlo. */
+function corner() {
+  miniCanvas = h('canvas', {});
+  miniMap = h('button', { type: 'button', className: 'minimap', tabIndex: -1 }, miniCanvas);
+  miniMap.setAttribute('aria-label', 'Ampliar el mapa');
+  // Se abre al levantar el dedo, como la mochila, y no llega a atacar: no es el tablero.
+  miniMap.onclick = () => { audio.unlock(); openPanel('map'); };
+  mapAt = 0;
+  return miniMap;
+}
+function paintMaps(now: number) {
+  if (!game) return;
+  if (bigMap) paintMap(bigMap, game, now);
+  if (now - mapAt < 100) return;
+  mapAt = now;
+  paintMap(miniCanvas, game, now, AROUND);
+  // Si tapa algo que necesitas ver, se vuelve casi transparente.
+  const board = canvas.getBoundingClientRect(), box = miniMap.getBoundingClientRect();
+  if (board.width) miniMap.classList.toggle('under', covers(game, view, (board.right - box.left) / board.width, (box.bottom - board.top) / board.height));
+}
 let fitter: ResizeObserver | null = null;
 /** En táctil el tablero ocupa todo el hueco libre, y en vertical se recorta a lo ancho para verlo más grande. */
 function fit(t: TouchHud) {
@@ -271,12 +294,13 @@ function gameScreen() {
       gear: () => openPanel('gear'), shop: () => openPanel('shop'),
     });
     overlay = t.overlay;
+    t.stage.append(corner());
     fitter = new ResizeObserver(() => fit(t)); fitter.observe(t.field);
     return t.root;
   }
   touch = null; setViewSize(WIDE);
   hud = h('aside', {}); overlay = h('div', { className: 'overlay', hidden: true });
-  return h('main', { className: 'game' }, h('div', { className: 'stage' }, canvas, overlay), hud);
+  return h('main', { className: 'game' }, h('div', { className: 'stage' }, canvas, corner(), overlay), hud);
 }
 const meter = (label: string, value: number, max: number, cls: string) => {
   const fill = h('i'); fill.style.width = `${(value / max) * 100}%`;
@@ -344,7 +368,7 @@ function update(force = false) {
     h('p', { className: 'hint' }, hint),
     h('ul', { className: 'log' }, ...s.log.slice(-6).reverse().map(l => h('li', { title: l }, l))),
     h('p', { className: 'sync' }, store.syncStatus),
-    h('div', { className: 'row' }, button('⏸ Pausa', () => setPaused(!paused)), button('☰ Menú', toMenu), muteButton(() => update(true))));
+    h('div', { className: 'row' }, button('🗺 Mapa', () => openPanel('map'), '', 'Tab'), button('⏸ Pausa', () => setPaused(!paused)), button('☰ Menú', toMenu), muteButton(() => update(true))));
   updateOverlay();
 }
 function updateOverlay() {
@@ -354,10 +378,18 @@ function updateOverlay() {
   if (overlay.dataset.mode === mode) return;
   const same = overlay.dataset.shown === mode, scrolled = overlay.scrollTop;
   overlay.dataset.mode = mode; overlay.dataset.shown = mode;
-  const modal = mode === 'gear' || mode === 'shop' || mode === 'patch';
+  const modal = mode === 'gear' || mode === 'shop' || mode === 'patch' || mode === 'map';
   overlay.className = `overlay ${modal ? 'modal' : mode === 'won' ? 'won' : mode === 'dead' ? 'panic' : 'pause'}`;
   overlay.replaceChildren();
-  if (mode === 'gear' || mode === 'shop') {
+  bigMap = null;
+  if (mode === 'map') {
+    const header = h('header', { className: 'modalhead' }, h('h2', { className: 'dymo' }, `Mapa, piso ${s.floor}/${theme.floors}`), button('✕ Cerrar', closePanel, 'close'));
+    const map = mapPanel(game!, header);
+    bigMap = map.canvas;
+    // Con el dedo se cierra tocando en cualquier parte.
+    map.root.onclick = () => { if (touch) closePanel(); };
+    overlay.append(map.root);
+  } else if (mode === 'gear' || mode === 'shop') {
     overlay.append(mode === 'gear' ? gearPanel(game!, panelActions) : shopPanel(game!, panelActions));
     const note = h('p', { className: 'panelnote', hidden: !panelNote }, panelNote);
     note.setAttribute('aria-live', 'polite');
@@ -419,6 +451,8 @@ controls.onKey((k, ev) => {
   if (k === 'm') { audio.toggleMute(); if (screen === 'menu') render(); else if (screen === 'base') base?.refresh(); else update(true); return; }
   if (screen === 'base') return base?.key(k, ev);
   if (screen !== 'game' || !game) return;
+  // Tab es el mapa solo mientras juegas; en las demás pantallas sigue moviendo el foco.
+  if (k === 'tab' && (panel === 'map' || playing())) { ev.preventDefault(); return toggleMap(); }
   if (panel) { if (k === 'escape' || (k === 'i' && panel === 'gear')) closePanel(); return; }
   if (k === 'p' || k === 'escape') return setPaused(!paused);
   if (k === 'r' && game.s.status !== 'playing') return game.s.mode === 'campaign' ? enterBase() : start(game.s.player.cls);
@@ -466,6 +500,7 @@ function loop(now: number) {
     // Los efectos se congelan en pausa y en la parada de impacto, pero la muerte y la victoria terminan de animarse.
     if (!paused && !panel && (!frozen || game.s.status !== 'playing')) fx.update(elapsed);
     view = draw(canvas, game, now, playing() && !frozen && freeze <= 0 ? accumulator / DT : 1, !!(input.mx || input.my) && !paused && !panel && !game.choosing);
+    paintMaps(now);
   }
   requestAnimationFrame(loop);
 }

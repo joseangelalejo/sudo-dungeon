@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { auth, preflight, save, type Query } from '../api/_core';
 
+const port = Number(process.env.PORT) || 4173;
 const db = new PGlite();
 const q: Query = async (t, p = []) => (await db.query(t, p)).rows as any[];
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
@@ -22,4 +23,4 @@ createServer(async (req, res) => {
     const content = await readFile(file);
     res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' }); res.end(content);
   } catch { res.writeHead(404); res.end(); }
-}).listen(4173, () => console.log('http://localhost:4173'));
+}).listen(port, () => console.log(`http://localhost:${port}`));
