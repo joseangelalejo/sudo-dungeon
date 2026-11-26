@@ -104,6 +104,16 @@ const SOUNDS: Record<GameEvent, () => void> = {
   shatter: () => { noiseHit(0.3, 6000, 0.26, 'highpass', 1800); arp([93, 88, 81], 0.04, 'triangle'); },
   split: () => { tone(220, 0.14, 'sine', 0.26, 0, 660); tone(180, 0.16, 'sine', 0.2, ctx!.currentTime + 0.08, 540); },
   rewind: () => { arp([52, 59, 64, 71, 76], 0.035, 'sawtooth'); noiseHit(0.22, 500, 0.12, 'bandpass', 4200); },
+  // Acto 1: algo que se desploma, y que vuelve a levantarse.
+  down: () => { noiseHit(0.2, 420, 0.24, 'lowpass', 100); tone(220, 0.3, 'triangle', 0.14, 0, 70); },
+  revive: () => { tone(70, 0.4, 'sawtooth', 0.18, 0, 240); arp([40, 43, 46], 0.08, 'triangle'); },
+  // Carrete que sale girando y que golpea el suelo.
+  lob: () => { noiseHit(0.26, 500, 0.18, 'bandpass', 2600); tone(300, 0.22, 'triangle', 0.08, 0, 620); },
+  land: () => { noiseHit(0.18, 1100, 0.3, 'lowpass', 120); tone(150, 0.12, 'square', 0.12, 0, 60); },
+  grow: () => { tone(130, 0.26, 'sine', 0.28, 0, 390); tone(196, 0.2, 'sine', 0.14, ctx!.currentTime + 0.08, 520); },
+  // Descarga del cable y cable que se suelta.
+  zap: () => { noiseHit(0.22, 6200, 0.18, 'highpass'); tone(92, 0.26, 'sawtooth', 0.14, 0, 110); },
+  unlink: () => { noiseHit(0.08, 3000, 0.22, 'bandpass', 700); tone(880, 0.16, 'square', 0.09, 0, 1760); },
 };
 const lastPlayed = new Map<GameEvent, number>();
 export function sfx(e: GameEvent) {

@@ -31,6 +31,24 @@ describe('api contra Postgres real (PGlite)', () => {
     expect((await save(q, req('DELETE', undefined, t2))).status).toBe(200);
     expect(await q('SELECT * FROM saves')).toHaveLength(0);
   });
+  it('un guardado de una versión anterior no borra el intento del acto', async () => {
+    const reg = await auth(q, req('POST', { action: 'register', username: 'actos', password: 'clave-de-prueba' }, undefined, '2.2.2.2'));
+    const { token } = await reg.json();
+    const put = async (data: object) => expect((await save(q, req('PUT', { save: { meta: {}, ...data } }, token))).status).toBe(200);
+    const get = async () => (await (await save(q, req('GET', undefined, token))).json()).save;
+    // Sin nada que conservar, no se inventa el campo.
+    await put({ updatedAt: 1, run: null });
+    expect('actRun' in await get()).toBe(false);
+    await put({ updatedAt: 2, run: null, actRun: { act: 1, floor: 3 } });
+    // Una versión que no conoce el campo guarda sin él: se mantiene.
+    await put({ updatedAt: 3, run: { floor: 1 } });
+    expect(await get()).toEqual({ meta: {}, updatedAt: 3, run: { floor: 1 }, actRun: { act: 1, floor: 3 } });
+    // Quien sí lo conoce puede cerrarlo mandándolo vacío.
+    await put({ updatedAt: 4, run: null, actRun: null });
+    expect((await get()).actRun).toBeNull();
+    await put({ updatedAt: 5, run: null });
+    expect((await get()).actRun).toBeUndefined();
+  });
   it('valida entradas y frena la fuerza bruta', async () => {
     expect((await auth(q, req('POST', { action: 'register', username: "a'; drop", password: 'xxxxxxxxxx' }))).status).toBe(400);
     expect((await auth(q, req('POST', { action: 'register', username: 'abc', password: 'corta' }))).status).toBe(400);

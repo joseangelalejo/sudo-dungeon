@@ -2,6 +2,7 @@ import { canSee } from '../engine/fov';
 import { FIREWALL_R, enemyZone, radiusOf, shotTravel, slamRadius, thrustLength } from '../engine/hitbox';
 import { EFFECTS } from '../engine/gear';
 import { BURST_WARN, CIPHER_GUARD, COPY_BORN, DODGE_SAFE, type Game } from '../engine/game';
+import { cables, lobMarks, lobsInFlight, remains } from './act';
 import type { Gear, Mark, Pos, Rarity } from '../engine/types';
 import { look } from '../themes/active';
 import { ART, disc, frames, line, makeCanvas, noise, ring, sprite } from './art';
@@ -157,7 +158,8 @@ function telegraphs(g: CanvasRenderingContext2D, game: Game, cx: number, cy: num
       });
     }
     const act = e.act;
-    if (!act || !canSee(game.s, e)) continue;
+    // Lo que se prepara para lanzar no marca nada todavía: el círculo sale cuando el carrete vuela.
+    if (!act || act.kind === 'lob' || !canSee(game.s, e)) continue;
     const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha), dir = { x: act.dx, y: act.dy };
     const toScreen = (p: Pos) => ({ x: p.x * ART - cx, y: p.y * ART - cy - 3 });
     if (act.kind === 'shot') {
@@ -171,7 +173,7 @@ function telegraphs(g: CanvasRenderingContext2D, game: Game, cx: number, cy: num
       }
       continue;
     }
-    const attack = d.melee, wind = act.phase === 'wind', k = wind ? Math.min(1, act.age / attack.windup) : 1;
+    const attack = game.meleeOf(e), wind = act.phase === 'wind', k = wind ? Math.min(1, act.age / attack.windup) : 1;
     if (attack.kind === 'lunge') {
       // Pasillo por el que va a pasar: tan ancho como lo que te alcanza.
       const half = game.radius(e) + 0.1;
@@ -305,7 +307,10 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     g.save(); g.translate(Math.round(x), Math.round(y)); g.scale(facing * sx, sy);
     g.drawImage(img, -Math.floor(img.width / 2), -img.height); g.restore();
   };
+  if (!fx.reducedMotion()) for (let y = y0; y < Math.min(s.h, y0 + VIEW_H + 3); y++) for (let x = x0; x < Math.min(s.w, x0 + VIEW_W + 2); x++) look.ambient(g, s, x, y, now, cx, cy);
   const warnings = telegraphs(g, game, cx, cy, now, alpha);
+  lobMarks(g, game, cx, cy, now);
+  const wires = cables(g, game, cx, cy, now, (uid, at) => lerp(`e${uid}`, at, alpha));
   thrustBand(g, game, me, cx, cy);
   pulses(g, game, cx, cy);
   dashTrail(g, game, me, cx, cy);
@@ -354,22 +359,25 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     if (!canSee(s, e)) continue;
     const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha), x = at.x * ART - cx, y = at.y * ART - cy;
     if (d.behaviour === 'ambush' && !e.awake) { bodies.push({ y, draw: () => { shadow(x, y + 6, 5); stand(sprite(d.disguise ?? d.sprite), x, y + 5 + Math.round(Math.sin(now / 300 + Math.floor(at.x) * 3) * 1.5)); } }); continue; }
+    if (e.down !== undefined) { bodies.push({ y: y - 2, draw: () => remains(g, game, e, x, y, now) }); continue; }
     bodies.push({ y, draw: () => {
       const boss = d.behaviour === 'boss', flying = d.behaviour === 'shooter';
       if (Math.abs(p.x - e.x) > 0.2) facings.set(e.uid, p.x > e.x ? 1 : -1);
       const t = now + e.uid * 137, frame = e.awake ? Math.floor(t / (boss ? 300 : 150)) : 0;
       const hover = flying ? 4 + Math.sin(t / 220) * 2 : 0;
       const act = e.act, winding = act?.phase === 'wind';
-      const charge = winding ? Math.min(1, act.age / (act.kind === 'shot' ? d.shot!.windup : d.melee.windup)) : 0;
+      const charge = winding ? Math.min(1, act.age / (act.kind === 'shot' ? d.shot!.windup : act.kind === 'lob' ? d.lob!.windup : d.melee.windup)) : 0;
+      // Lo que crece se dibuja tan grande como el cuerpo que se puede golpear.
+      const grown = game.scale(e), tall = Math.round((grown - 1) * 16);
       // Al preparar un golpe se agacha y tiembla; al embestir se estira.
       const breathe = winding ? 1 - charge * 0.18 : act?.phase === 'strike' ? 0.82 : 1 + Math.sin(t / (e.awake ? 90 : 420)) * 0.05;
       const tremble = winding && !fx.reducedMotion() ? Math.round(Math.sin(now / 18) * charge) : 0;
       const lean = winding && act.kind === 'melee' ? -charge * 3 : act?.phase === 'strike' ? 3 : 0;
-      shadow(x, y + 6, boss ? 11 : 6);
+      shadow(x, y + 6, boss ? 11 : 6 * grown);
       if (e.elite) elite.under(g, e, x, y - hover, now);
       const img = sprite(d.sprite, frames(d.sprite) > 1 ? frame : 0, e.flash > 0 || (charge > 0.8 && Math.floor(now / 50) % 2 === 0));
       const bx = x + tremble + (act?.dx ?? 0) * lean, by = y + 7 - hover + (act?.dy ?? 0) * lean, side = look.facing.includes(d.sprite) ? facings.get(e.uid) ?? 1 : 1;
-      const body = (dx: number, dy: number) => stand(img, bx + dx, by + dy, side, 2 - breathe, breathe);
+      const body = (dx: number, dy: number) => stand(img, bx + dx, by + dy, side, (2 - breathe) * grown, breathe * grown);
       if (e.elite) {
         const before = previous.get(`e${e.uid}`) ?? e;
         elite.ghosts(g, e, x, y - hover, now, { x: e.x - before.x, y: e.y - before.y }, body);
@@ -383,18 +391,28 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
       }
       if (e.elite) {
         elite.over(g, e, x, y - hover, now);
-        tags.push({ x, y: y - 24 - hover, text: game.enemyName(e), color: elite.eliteColor(e.elite) });
+        tags.push({ x, y: y - 24 - hover - tall, text: game.enemyName(e), color: elite.eliteColor(e.elite) });
       }
       if (winding) { // signo de aviso sobre la cabeza
-        const top = Math.round(y - (boss ? 30 : 21) - hover), left = Math.round(x) - 1;
+        const top = Math.round(y - (boss ? 30 : 21) - hover) - tall, left = Math.round(x) - 1;
         g.fillStyle = '#160d10'; g.fillRect(left - 1, top - 1, 4, 9); g.fillStyle = DANGER; g.fillRect(left, top, 2, 4); g.fillRect(left, top + 5, 2, 2);
+      }
+      // Antes de lanzar, voltea el carrete sobre la cabeza.
+      if (act?.kind === 'lob') {
+        const spin = now / (90 - 55 * charge), rx = x + Math.cos(spin) * 7, ry = y - 17 - Math.abs(Math.sin(spin)) * 3;
+        line(g, x, y - 7, rx, ry, '#54301f', 1); stand(sprite('reel'), rx, ry + 5);
+      }
+      // Al quedarse sin pareja va acelerado: chispas.
+      if (e.solo && e.awake) for (let i = 0; i < 3; i++) {
+        const a = now / 70 + i * 2.1;
+        line(g, x + Math.cos(a) * 6, y - 4 + Math.sin(a) * 5, x + Math.cos(a) * 11, y - 4 + Math.sin(a) * 9, i % 2 ? '#fff3da' : '#fbd34a');
       }
       // Aviso antes de disparar: el ojo se carga
       if (act?.kind === 'shot') ring(g, x, y - 5 - hover, 3 + (1 - charge) * 9, DANGER);
       if (boss && e.awake && e.special < 0.8) ring(g, x, y - 4, 10 + e.special * 28, Math.floor(now / 80) % 2 ? '#f2599f' : '#fbd34a', 2);
       // Los élites enseñan siempre su vida, con una barra más ancha; el Cifrado, además, su escudo.
       if (e.hp < e.maxHp || e.elite) {
-        const w = boss ? 24 : e.elite ? 18 : 12, top = Math.round(y - (boss ? 22 : e.elite ? 17 : 15) - hover), left = Math.round(x - w / 2);
+        const w = boss ? 24 : e.elite ? 18 : 12, top = Math.round(y - (boss ? 22 : e.elite ? 17 : 15) - hover) - tall, left = Math.round(x - w / 2);
         g.fillStyle = '#160d10'; g.fillRect(left - 1, top - 1, w + 2, 4);
         g.fillStyle = '#e4533f'; g.fillRect(left, top, Math.ceil(w * (e.hp / e.maxHp)), 2);
         if (e.guard) {
@@ -441,6 +459,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   } });
   bodies.sort((a, b) => a.y - b.y).forEach(b => b.draw());
   warnings();
+  wires();
   weaponArea(g, game, me, cx, cy);
 
   for (const b of s.projectiles) {
@@ -452,6 +471,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     for (let i = 4; i >= 1; i--) disc(g, x - ux * i * (b.pierce ? 5 : 3), y - uy * i * (b.pierce ? 5 : 3), Math.max(0.6, r - i * 0.6), outer);
     disc(g, x, y, r + 1, outer); disc(g, x, y, r, mid); disc(g, x, y, Math.max(0, r - 1.8), '#fff3da');
   }
+  lobsInFlight(g, game, cx, cy);
   fx.render(g, cx, cy, px, py - 3);
 
   // Niebla suave: un píxel por casilla, ampliado con suavizado
@@ -464,11 +484,12 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   g.imageSmoothingEnabled = true;
   g.drawImage(fog, -cx, -cy, s.w * ART, s.h * ART);
   g.imageSmoothingEnabled = false;
-  // Luz cálida de linterna con un leve parpadeo
+  // Luz de linterna con un leve parpadeo; el color lo pone el ambiente
   const l = light.getContext('2d')!, flicker = fx.reducedMotion() ? 0 : Math.sin(now / 130) * 2 + Math.sin(now / 47);
   l.clearRect(0, 0, BW, BH);
   const dark = l.createRadialGradient(px, py - 4, 26, px, py - 4, 140 + flicker);
-  dark.addColorStop(0, 'rgba(255,176,84,.10)'); dark.addColorStop(0.35, 'rgba(120,56,20,.08)'); dark.addColorStop(1, 'rgba(14,6,10,.62)');
+  const mood = look.mood(s);
+  dark.addColorStop(0, mood.near); dark.addColorStop(0.35, mood.mid); dark.addColorStop(1, mood.far);
   l.fillStyle = dark; l.fillRect(0, 0, BW, BH);
   g.drawImage(light, 0, 0);
   scanned(g, game, cx, cy, now, VIEW_W, VIEW_H);

@@ -206,6 +206,45 @@ export function push(game: Game, list: Fx[]) {
         burst(f.x * ART, f.y * ART, 9, ['#c58cff', '#8c3cbe'], 40, 0.45, 90);
         add(0.4, (g, t) => ring(g, f.x * ART, f.y * ART, 2 + ease(t) * 8, `rgba(197,140,255,${1 - t})`));
         break;
+      case 'down': // se desploma: cae lo que lleva y queda el montón
+        burst(x, y, 18, look.blood[f.id!] ?? ['#fff3da'], 80, 0.5, 170);
+        add(0.3, (g, t) => ring(g, x, y + 5, 13 * (1 - t) + 3, '#9ad94f'));
+        break;
+      case 'revive': // se levanta: columna verde y anillo que se abre
+        burst(x, y + 4, 22, ['#9ad94f', '#fff3da', '#4e8f2e'], 70, 0.6, -60);
+        add(0.45, (g, t) => { ring(g, x, y + 5, 3 + ease(t) * 14, '#9ad94f', t < 0.5 ? 2 : 1); for (let i = -1; i <= 1; i++) line(g, x + i * 5, y + 6, x + i * 5, y + 6 - 20 * (1 - t), '#9ad94f'); });
+        break;
+      case 'land': { // el carrete revienta donde cae, justo en el círculo avisado
+        const r = (f.value ?? 1) * ART;
+        burst(x, y + 3, 20, ['#8a5230', '#54301f', '#b5ab98'], 80, 0.45, 160);
+        add(0.3, (g, t) => {
+          ring(g, x, y + 2, r * (0.6 + 0.4 * ease(t)), t < 0.4 ? '#fff3da' : '#8a5230', t < 0.5 ? 2 : 1);
+          for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.4, d = r * ease(t); line(g, x, y + 2, x + Math.cos(a) * d, y + 2 + Math.sin(a) * d, `rgba(84,48,31,${1 - t})`, 2); }
+        });
+        shake = Math.max(shake, 1.5);
+        break;
+      }
+      case 'grow':
+        label(x, y - 18, '▲', '#86f3e6', 1.2 + 0.2 * (f.value ?? 0), 0.8);
+        add(0.4, (g, t) => { ring(g, x, y + 2, 22 * (1 - ease(t)) + 8, '#86f3e6', 2); });
+        burst(x, y, 14, ['#86f3e6', '#fff3da'], 60, 0.4, -40);
+        break;
+      case 'zap':
+        burst(x, y, 18, ['#fff3da', '#86f3e6', '#fbd34a'], 120, 0.3, 0);
+        add(0.25, g => { for (let i = 0; i < 5; i++) { const a = Math.random() * 6.28; line(g, x, y, x + Math.cos(a) * 11, y + Math.sin(a) * 11, '#fff3da'); } });
+        break;
+      case 'unlink': { // el cable salta hacia el que queda
+        const from = f.targets?.[0] ?? f;
+        const ax = from.x * ART, ay = from.y * ART - 5;
+        add(0.35, (g, t) => {
+          const k = ease(t), sx = ax + (x - ax) * k, sy = ay + (y - ay) * k;
+          let ox = sx, oy = sy;
+          for (let i = 1; i <= 6; i++) { const j = i / 6, nx = sx + (x - sx) * j + (Math.random() - 0.5) * 5, ny = sy + (y - sy) * j + (Math.random() - 0.5) * 5; line(g, ox, oy, nx, ny, i % 2 ? '#fbd34a' : '#fff3da'); ox = nx; oy = ny; }
+          ring(g, x, y + 2, 6 + 10 * k, '#fbd34a');
+        });
+        label(x, y - 16, '▶▶', '#fbd34a', 1.1, 0.9);
+        break;
+      }
       case 'drain': label(x - 9, y + 4, `-${f.value} ${theme.words.energy}`, '#c58cff', 0.85, 1.1); break;
       case 'coins':
         label(x + 7, y + 2, `+${f.value}`, '#fbd34a', 0.7, 0.55);

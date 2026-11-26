@@ -53,8 +53,17 @@ npm run dev       # solo el juego (modo invitado)
 npm run local     # build + API con Postgres en memoria en http://localhost:4173
 npm test          # motor, mapas, sprites y API
 npm run e2e       # PC, tablet y móvil simulados en Chrome (usa el ya instalado, o CHROME_PATH)
+npm run e2e:act   # lo mismo con el acto 1 activado
 npm run balance   # un bot juega 80 partidas por arma, sin y con esquiva (compara cambios; no mide la dificultad humana)
 ```
+
+### Acto 1 (en construcción)
+Los cuatro pisos nuevos y sus enemigos están terminados; falta su jefe, «El Legacy». En lo publicado va desactivado y la campaña sigue con los cinco pisos. Para probarlo en local:
+```bash
+VITE_ACT1=1 npm run dev     # solo el juego, en modo invitado
+VITE_ACT1=1 npm run local   # con cuentas, sobre Postgres en memoria
+```
+No pongas esa variable en Vercel ni al generar el ZIP. Mientras no esté su jefe, el acto termina en el Ransomware. Para el bot: `ACT=1 npm run balance`.
 
 ## Despliegue en Vercel
 1. Importa el repo (framework: Vite).

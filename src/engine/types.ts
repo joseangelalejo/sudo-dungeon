@@ -42,7 +42,7 @@ export type EnemyAttack = { windup: number; recover: number } & (
   | { kind: 'slam'; radius: number }
   | { kind: 'lunge'; reach: number; speed: number; time: number }
 );
-export type Behaviour = 'chase' | 'spreader' | 'ambush' | 'shooter' | 'drainer' | 'boss';
+export type Behaviour = 'chase' | 'spreader' | 'ambush' | 'shooter' | 'lobber' | 'drainer' | 'boss';
 export interface EnemyDef {
   id: string; name: string; sprite: string; behaviour: Behaviour;
   hp: number; atk: number; def: number; xp: number; minFloor: number; speed: number;
@@ -51,7 +51,28 @@ export interface EnemyDef {
   melee: EnemyAttack;
   /** Tiradores: aviso previo, espera entre disparos y alcance. */
   shot?: { windup: number; recover: number; range: number; speed: number };
+  /** Solo sale en los actos: nunca en la partida clásica. */
+  actOnly?: boolean;
+  /** Lanza por arriba a donde estás: tarda `flight` en caer y hiere solo ese círculo. */
+  lob?: { windup: number; recover: number; range: number; flight: number; radius: number };
+  /** Al caer deja restos (con la parte `remains` de su vida) y, si nadie los remata en `after` s, se levanta una vez con `hp`. */
+  revive?: { after: number; hp: number; remains: number };
+  /** Cada `every` s despierto crece un tamaño, hasta `stages` más: suma `hp` (parte de la inicial), `atk` y `size` al cuerpo y al golpe. */
+  grow?: { every: number; stages: number; hp: number; atk: number; size: number };
+  /** Va en pareja, unida por un cable que alterna reposo, aviso y descarga. Si cae uno, el otro se acelera `haste`. */
+  link?: { rest: number; warn: number; live: number; width: number; haste: number };
 }
+/** Un piso de un acto: quién sale en él y qué tiene. */
+export interface ActFloor {
+  id: string; name: string;
+  /** El enemigo que presenta el piso, con cuántos salen seguro; el resto sale de `pool`. */
+  signature: { id: string; count: number }; pool: string[];
+  /** Mínimo y máximo de élites, si hay máquina expendedora y la moneda permanente que da llegar. */
+  elites: [number, number]; shop: boolean; shards: number;
+  /** El último piso reserva una sala final de al menos este tamaño. */
+  finalRoom?: { w: number; h: number };
+}
+export interface ActDef { id: number; bossId: string; floors: ActFloor[] }
 /** Modificador de un enemigo de élite. Las reglas dependen de `id`; nombre y texto son de la ambientación. */
 export type EliteKind = 'replica' | 'cipher' | 'turbo' | 'root' | 'persist';
 export interface EliteDef { id: EliteKind; name: string; desc: string }
@@ -92,6 +113,7 @@ export interface ThemeText {
   bought: (name: string, price: number) => string; sold: (name: string, price: number) => string;
   noCoins: string; noShop: string; shopFound: string; scanned: string;
   noSellCopy: string;
+  floorNamed: (floor: number, name: string) => string;
   eliteSeen: (name: string, desc: string) => string; eliteDown: (name: string, shards: number) => string; copyName: (name: string) => string;
 }
 export interface RunReport { className: string; floor: number; level: number; seconds: number; kills: number; cause: string; seed: number }
@@ -118,6 +140,8 @@ export interface ThemeUi {
 export interface Theme {
   id: string; text: ThemeText; ui: ThemeUi;
   title: string; floors: number; bossId: string; minionId: string;
+  /** Pisos del acto de la campaña. `floors` sigue siendo la partida clásica. */
+  act?: ActDef;
   classes: ClassDef[]; enemies: EnemyDef[]; items: ItemDef[]; elites: EliteDef[];
   effects: EffectDef[]; patches: PatchDef[];
   words: { hp: string; energy: string; hazard: string; stairs: string };
@@ -134,14 +158,24 @@ export interface Enemy extends Pos {
   elite?: EliteKind; guard?: number; trail?: number;
   /** Copia nacida de un Replicado. Mientras `born` es positivo está saliendo y no se le puede tocar. */
   copy?: boolean; born?: number;
+  /** Restos: segundos que faltan para que se levante. `risen`: ya se ha levantado una vez. */
+  down?: number; risen?: boolean;
+  /** Cuánto ha crecido y cuánto lleva acumulado para el siguiente tamaño. */
+  size?: number; growth?: number;
+  /** Pareja: uid del otro. `wire` es el reloj del cable (lo lleva el de uid menor) y `zapped` evita repetir la descarga. */
+  link?: number; wire?: number; zapped?: boolean;
+  /** Se ha quedado sin pareja y va acelerado. */
+  solo?: boolean;
 }
-export interface EnemyAct { kind: 'melee' | 'shot'; phase: 'wind' | 'strike'; age: number; dx: number; dy: number; hit?: boolean }
+export interface EnemyAct { kind: 'melee' | 'shot' | 'lob'; phase: 'wind' | 'strike'; age: number; dx: number; dy: number; hit?: boolean }
 export interface Projectile extends Pos {
   uid: number; vx: number; vy: number; ttl: number; damage: number;
   friendly: boolean; pierce: boolean; source: string; hits: number[];
   /** Opcionales (según el arma): radio de impacto, empujón, aturdimiento y parte de la defensa que resta. */
   r?: number; knock?: number; stun?: number; armor?: number;
 }
+/** Algo lanzado por arriba: va de (x, y) a (tx, ty) y hiere allí al caer, sin que lo paren las llamas. */
+export interface Lob extends Pos { tx: number; ty: number; age: number; time: number; r: number; damage: number; source: string }
 /** Golpe cuerpo a cuerpo en curso. `at` es donde ha caído un golpe pesado. */
 export interface Swing { angle: number; side: 1 | -1; age: number; hits: number[]; at?: Pos | null }
 /** Esquiva en curso (o la última, ya terminada). `saved` indica que ya ha evitado algo. */
@@ -181,13 +215,16 @@ export interface Player extends Pos {
 }
 export type GameEvent = 'shoot' | 'swing' | 'hit' | 'hurt' | 'kill' | 'pickup' | 'use' | 'skill' | 'stairs' | 'levelup' | 'death' | 'win' | 'deny' | 'block' | 'burn' | 'rewind'
   | 'whip' | 'heavy' | 'blast' | 'spread' | 'dodge' | 'evade' | 'warn' | 'bite' | 'quake' | 'lunge'
-  | 'chain' | 'burst' | 'chest' | 'equip' | 'patch' | 'buy' | 'sell' | 'elite' | 'guard' | 'shatter' | 'split';
+  | 'chain' | 'burst' | 'chest' | 'equip' | 'patch' | 'buy' | 'sell' | 'elite' | 'guard' | 'shatter' | 'split'
+  | 'down' | 'revive' | 'lob' | 'land' | 'grow' | 'zap' | 'unlink';
 export interface GameState {
   version: 2; seed: number; rng: number; floor: number; ticks: number; kills: number; nextUid: number;
   w: number; h: number; tiles: number[]; seen: number[]; hazard: number[];
   stairs: Pos | null; player: Player; enemies: Enemy[]; items: GroundItem[]; projectiles: Projectile[];
   /** Opcional: las partidas guardadas antes no lo tienen. */
   wave?: Wave | null;
+  /** Acto al que pertenece el intento (sin esto, los cinco pisos de siempre) y lo que está cayendo. */
+  act?: number; lobs?: Lob[];
   /** Monedas del intento y moneda permanente ganada en él (`banked`: la parte ya sumada al perfil). */
   coins?: number; shards?: number; banked?: number;
   chests?: Chest[]; loot?: Loot[]; shop?: Shop | null; pulses?: Pulse[];

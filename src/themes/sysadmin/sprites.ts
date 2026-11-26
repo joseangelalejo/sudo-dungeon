@@ -58,6 +58,35 @@ export const sprites: Record<string, string[][]> = {
     '.RRRRRRRRRRR', '.RRyRRRRRRRR', '..RRRRRRRRRR', '...kk...kk..',
   ])),
 
+  // Enemigos del acto 1.
+  // Proceso zombi: cabeza ladeada, un ojo en cruz y los brazos por delante.
+  zombie: [
+    full(['', '....GGGGG', '...GgggggG', '...GgkgkggG', '...Ggkggwk G', '...Ggkgkgg G', '....GggrrG', '.....GGGG', '...AAaaAAgggg', '..AAaaaaAGGggg', '..A.AaaaA', '....AaAAA', '....GG.GG', '....G...G', '...GG...GG', '...kk...kk']),
+    full(['', '', '....GGGGG', '...GgggggG', '...GgkgkggG', '...Ggkggwk G', '...Ggkgkgg G', '....GggrrG', '.....GGGG', '...AAaaAAGGggg', '..AAaaaaAgggg', '..A.AaaaA', '....AaAAA', '.....GGG', '....GG.GG', '...kk...kk']),
+  ].map(f => f.map(r => r.replace(/ /g, '.'))),
+  // Lo que queda al caer: un montón que aún se mueve.
+  remains: [
+    full(['', '', '', '', '', '', '', '', '', '......gg', '....GgggG.kk', '...GgkgkgGGg', '..AaGggggGaAG', '.GGAaaGGaaaAgg', 'GggGAAAAAAGGgg']),
+    full(['', '', '', '', '', '', '', '', '.......g', '......gg.g', '....GgggG.kk', '...GggkgkGGg', '..AaGggggGaAGg', '.GGAaaGGaaaAg', 'GggGAAAAAAGGgg']),
+  ],
+  // Un carrete de cinta con ojos y la cinta suelta arrastrando.
+  tape: [
+    mirror(['........', '.....AAA', '...AAaaa', '..AaaAaa', '..AaAkAa', '.AaaaAan', '.Aawkaan', '.Aakkaan', '.AaaaAan', '..AaAkAa', '..AaaAaa', '...AAaaa', '.....AAA', '..nn....', '.n..nnnn', 'nn......']),
+    mirror(['........', '.....AAA', '...AAaaa', '..AaAAaa', '..AaakAa', '.AaaaAan', '.Aawkaan', '.Aakkaan', '.AaaaAan', '..AaakAa', '..AaAAaa', '...AAaaa', '.....AAA', '...nn...', '..n..nnn', '..nn....']),
+  ],
+  // El carrete que lanza.
+  reel: [mirror(['..AAA', '.Aaaa', 'Aaknn', 'Aankk', 'Aankk', 'Aaknn', '.Aaaa', '..AAA']).map(r => '...' + r + '...')],
+  // Fuga de memoria: una masa que gotea alrededor de un chip.
+  leak: [
+    mirror(['........', '........', '......cc', '....cccc', '...cCCCC', '..cCwwCC', '..cCwkCC', '.cCCCCCy', '.cCCkkkk', '.cCCkyky', 'cCCCkkkk', 'cCCCCCCC', 'cCCCCCCC', '.cCCcCCc', '..cc.cc.', '...c....']),
+    mirror(['........', '........', '........', '.....ccc', '...ccCCC', '..cCwwCC', '..cCwkCC', '..cCCCCy', '.cCCkkkk', '.cCCkyky', '.cCCkkkk', 'cCCCCCCC', 'cCCCCCCC', 'cCCCcCCC', '.cc.cc.c', 'c.....c.']),
+  ],
+  // Un nodo: caja de paquete con antena, un ojo y la toma del cable.
+  dependency: [
+    mirror(['.......y', '.......k', '.......k', '..OOOOOO', '.OoooooO', '.OoooooO', '.Oookkkk', '.Ookkwww', '.Ookkwkk', '.Oookkkk', '.OooooOO', '.OyyoooO', '.OOOOOOO', '..kk....', '..kk....', '.kkk....']),
+    mirror(['.......w', '.......k', '.......k', '..OOOOOO', '.OoooooO', '.OoooooO', '.Oookkkk', '.Ookkwww', '.Ookkkww', '.Oookkkk', '.OooooOO', '.OooyyoO', '.OOOOOOO', '...kk...', '..kk....', '..kkk...']),
+  ],
+
   // Objetos
   backup: [full(['', '', '..bbbbbbbbbbb', '..bbaaaaaakbbb', '..bbaaaakaabbb', '..bbaaaakaabbb', '..bbaaaaaaabbb', '..bbbbbbbbbbbb', '..bwwwwwwwwwwb', '..bwrrrrrrrrwb', '..bwwwwwwwwwwb', '..bwaaaaaaaawb', '..bwwwwwwwwwwb', '..BBBBBBBBBBBB'])],
   coffee: [

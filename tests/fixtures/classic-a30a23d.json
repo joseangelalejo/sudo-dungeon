@@ -1,0 +1,14 @@
+{
+ "sysadmin/board/7": "c2dbc0f9321ab085",
+ "sysadmin/board/1234": "9a91fbd0523ac374",
+ "sysadmin/rj45/7": "87e111a60f866bb8",
+ "sysadmin/rj45/1234": "f4a774d4b09b274e",
+ "pentester/injector/7": "5488476ef0e27a48",
+ "pentester/injector/1234": "20a1376bbf6edc29",
+ "pentester/flood/7": "5cbec2f44f84e97a",
+ "pentester/flood/1234": "b1e31fb23fa99766",
+ "devops/wrench/7": "0c0e0393ad0d2ea2",
+ "devops/wrench/1234": "91b96202295b1ed3",
+ "devops/hammer/7": "8abbafa610dc262d",
+ "devops/hammer/1234": "145767afc9167d2d"
+}

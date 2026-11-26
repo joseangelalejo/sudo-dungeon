@@ -16,13 +16,16 @@ export interface BaseHost {
   persist: () => void;
   button: (label: string, onclick: () => void, className?: string, title?: string) => HTMLButtonElement;
   muteButton: (after: () => void) => HTMLElement;
-  /** El intento a medias, si lo hay (de campaña o clásico). */
-  run: () => GameState | null;
+  /** Los intentos a medias (de campaña o clásico). Casi siempre uno como mucho. */
+  runs: () => GameState[];
   /** Baja al servidor: empieza un intento de campaña. */
   start: () => void;
-  resume: () => void;
-  /** Cierra el intento a medias sin empezar otro. */
+  resume: (run: GameState) => void;
+  /** Cierra los intentos a medias sin empezar otro. */
   abandon: () => void;
+  /** Hay un intento del acto que esta versión no sabe continuar; solo se borra si el jugador lo pide. */
+  blockedAct: () => boolean;
+  discardAct: () => void;
   menu: () => void;
   syncStatus: () => string;
 }
@@ -53,8 +56,8 @@ export function baseScreen(host: BaseHost): BaseScreen {
   const root = h('main', { className: 'base' }, top, greeting, h('div', { className: 'stage' }, canvas), prompt, nav, overlay);
 
   function arriveText() {
-    const p = host.data().profile, run = host.run();
-    return texts.arrive((p.nights ?? 0) + 1, !p.nights ? 'first' : run?.mode === 'campaign' || !p.last ? 'idle' : p.last);
+    const p = host.data().profile, climbing = host.runs().some(r => r.mode === 'campaign');
+    return texts.arrive((p.nights ?? 0) + 1, !p.nights ? 'first' : climbing || !p.last ? 'idle' : p.last);
   }
   function paintHead() {
     const data = host.data();
@@ -77,7 +80,7 @@ export function baseScreen(host: BaseHost): BaseScreen {
     overlay.hidden = !open;
     const scroll = fresh ? 0 : overlay.scrollTop;
     overlay.replaceChildren(...(open ? [basePanel(open, {
-      data: host.data, run: host.run, button: host.button, start: host.start, resume: host.resume,
+      data: host.data, runs: host.runs, blockedAct: host.blockedAct, discardAct: () => { host.discardAct(); paint(); }, button: host.button, start: host.start, resume: host.resume,
       abandon: () => { host.abandon(); if (host.data().profile.pending) { rescueDraft.reset(); show('rescue'); } else paint(); paintHead(); },
       open: p => show(p), close: () => { show(null); paintHead(); },
       /** Algo del perfil ha cambiado: se guarda y se repinta. */
@@ -143,7 +146,7 @@ export function baseScreen(host: BaseHost): BaseScreen {
     const alerts: StationId[] = [];
     if (data.profile.pending) alerts.push('stash');
     if (UPGRADE_KINDS.some(k => { const c = upgradeCost(data.profile, k); return c !== null && c <= (data.profile.shards ?? 0); })) alerts.push('upgrades');
-    if (host.run()?.mode === 'campaign') alerts.push('server');
+    if (host.runs().some(r => r.mode === 'campaign')) alerts.push('server');
     look.office.live(g, now, { stored: stashOf(data.profile).length, alerts });
     if (near) look.office.highlight(g, near, now);
     const x = Math.round(at.x * ART), y = Math.round(at.y * ART);

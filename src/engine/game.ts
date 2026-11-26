@@ -2,7 +2,7 @@ import { canSee, lineOfSight, reveal, tileOf } from './fov';
 import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
 import { FIREWALL_R, NOVA_REACH, NOVA_TIME, enemyZone, radiusOf, shotTravel, slamRadius, swingArc, thrustLength, touchCircle, touchSector, touchSegment, waveRadius } from './hitbox';
-import type { ClassId, EliteKind, Enemy, EnemyAct, EnemyAttack, GameEvent, GameState, Gear, Input, Mark, Pos, Projectile, Pulse, Theme, WeaponDef } from './types';
+import type { ActFloor, ClassId, EliteKind, Enemy, EnemyAct, EnemyAttack, GameEvent, GameState, Gear, Input, Lob, Mark, Pos, Projectile, Pulse, Theme, WeaponDef } from './types';
 import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, gearTitle, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
 import { PERKS, carryCopy, type Campaign } from './meta';
@@ -27,6 +27,14 @@ export const CIPHER_GUARD = 0.4;
 export const TURBO_SPEED = 1.35, TURBO_REST = 0.65;
 /** Replicado: vida de cada copia (respecto a un enemigo normal) y lo que tarda en salir. */
 export const COPY_HP = 0.35, COPY_BORN = 0.35;
+/** Restos: al principio, mientras se desploma, no se les puede rematar (así no cae todo de un solo golpe). */
+export const DOWN_SAFE = 0.35;
+/** Un cuerpo que crece deja de ensancharse al chocar a este radio: tiene que seguir cabiendo por un pasillo. */
+const GROWN_R = 0.4;
+/** Sin pareja, lo que descansa de menos. */
+const SOLO_REST = 0.7;
+/** Hasta qué distancia intenta el segundo de una pareja dejarte en medio del cable. */
+const FLANK_REACH = 7;
 /** Persistente: cada cuánto infecta la casilla que pisa. */
 export const TRAIL_EVERY = 0.9;
 /** Paso fijo de simulación: mismas entradas y semilla dan la misma partida. */
@@ -47,6 +55,11 @@ export const SWING_DONE = 99;
 /** Duración total de un golpe con esa arma. */
 export const swingTime = (w: WeaponDef) => (w.kind === 'shot' ? 0 : w.time + (w.kind === 'slam' ? w.windup : 0));
 export const IDLE: Input = { mx: 0, my: 0, aim: null, attack: false };
+/** Cuántos pisos tiene este intento: los del acto o los de siempre. */
+export const floorsOf = (theme: Theme, s: GameState) => (s.act !== undefined && theme.act ? theme.act.floors.length : theme.floors);
+export type WirePhase = 'rest' | 'warn' | 'live';
+/** Un cable entre dos: dónde está, en qué momento va (`k` avanza de 0 a 1 en cada fase) y si ninguna pared lo corta. */
+export interface Cable { a: Enemy; b: Enemy; phase: WirePhase; k: number; connected: boolean; width: number }
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const unit = (x: number, y: number): Pos => { const l = Math.hypot(x, y); return l ? { x: x / l, y: y / l } : { x: 0, y: 0 }; };
@@ -56,7 +69,8 @@ const mid = (p: Pos): Pos => ({ x: p.x + 0.5, y: p.y + 0.5 });
 export interface Fx {
   kind: 'slash' | 'muzzle' | 'impact' | 'damage' | 'die' | 'hurt' | 'wake' | 'enemyshot' | 'nova' | 'skill' | 'item' | 'text' | 'levelup' | 'wall'
     | 'dodge' | 'evade' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt' | 'chain' | 'burst' | 'chest' | 'coins' | 'equip'
-    | 'block' | 'burn' | 'drain' | 'elite' | 'spoils' | 'guard' | 'shatter' | 'split' | 'ooze';
+    | 'block' | 'burn' | 'drain' | 'elite' | 'spoils' | 'guard' | 'shatter' | 'split' | 'ooze'
+    | 'down' | 'revive' | 'land' | 'grow' | 'zap' | 'unlink';
   x: number; y: number; angle?: number; value?: number; text?: string; id?: string; targets?: Pos[];
 }
 
@@ -135,9 +149,10 @@ export class Game {
     return g;
   }
 
-  private outfit({ levels, carry }: Campaign) {
+  private outfit({ levels, carry, act }: Campaign) {
     const s = this.s, p = s.player, gear = p.gear!;
     s.mode = 'campaign'; s.rescueBonus = levels.rescue ?? 0;
+    if (act !== undefined) s.act = act;
     p.maxHp += PERKS.vigor * (levels.vigor ?? 0); p.hp = p.maxHp;
     p.maxCpu += PERKS.energy * (levels.energy ?? 0); p.cpu = p.maxCpu;
     s.coins = PERKS.wallet * (levels.wallet ?? 0);
@@ -169,8 +184,20 @@ export class Game {
   /** No se le puede empujar, aturdir ni cortar el ataque. */
   private anchored(e: Enemy) { return e.elite === 'root' || this.enemyDef(e).behaviour === 'boss'; }
   /** Cuánto descansa respecto a lo normal. */
-  private rest(e: Enemy) { return e.elite === 'turbo' ? TURBO_REST : 1; }
-  radius(e: Enemy) { return this.enemyDef(e).behaviour === 'boss' ? BOSS_R : ENEMY_R; }
+  private rest(e: Enemy) { return (e.elite === 'turbo' ? TURBO_REST : 1) * (e.solo ? SOLO_REST : 1); }
+  /** Cuánto ha crecido su cuerpo respecto al de salida: 1 si no crece. */
+  scale(e: Enemy) { return 1 + (this.enemyDef(e).grow?.size ?? 0) * (e.size ?? 0); }
+  radius(e: Enemy) { return this.enemyDef(e).behaviour === 'boss' ? BOSS_R : Math.min(GROWN_R, ENEMY_R * this.scale(e)); }
+  /** Su golpe tal como es ahora: el círculo de quien crece, crece con él. */
+  meleeOf(e: Enemy): EnemyAttack {
+    const a = this.enemyDef(e).melee, k = this.scale(e);
+    return k === 1 || a.kind !== 'slam' ? a : { ...a, radius: a.radius * k };
+  }
+  /** Mientras sale de una copia o se está desplomando no se le puede tocar. */
+  ghost(e: Enemy) { return !!e.born || (e.down !== undefined && e.down > this.enemyDef(e).revive!.after - DOWN_SAFE); }
+  /** Pisos de este intento y, si es de un acto, cómo es el piso en el que estás. */
+  get floors() { return floorsOf(this.theme, this.s); }
+  get floorDef(): ActFloor | undefined { return this.s.act !== undefined ? this.theme.act?.floors[this.s.floor - 1] : undefined; }
   /** El arma que llevas, con las mejoras de alcance y ritmo ya aplicadas. */
   get weapon(): WeaponDef {
     const base = this.cls.weapons.find(w => w.id === this.s.player.arm) ?? this.cls.weapons[0];
@@ -228,11 +255,12 @@ export class Game {
   }
 
   buildFloor() {
-    const s = this.s, last = s.floor === this.theme.floors;
-    const { tiles, rooms } = generate(s, s.w, s.h);
+    const s = this.s, last = s.floor === this.floors, floor = this.floorDef;
+    const { tiles, rooms } = generate(s, s.w, s.h, undefined, floor?.finalRoom);
     s.tiles = tiles; s.seen = tiles.map(() => 0); s.hazard = tiles.map(() => 0);
     s.enemies = []; s.items = []; s.projectiles = []; s.wave = null; s.player.swing = null; s.player.dash = null; this.flow = null;
     s.chests = []; s.loot = []; s.pulses = []; s.shop = null; s.built = s.floor;
+    if (floor) s.lobs = [];
     Object.assign(s.player, mid(center(rooms[0])));
     s.player.invuln = 1;
     // No se puede rebobinar a otro piso.
@@ -250,16 +278,28 @@ export class Game {
       }
       return null;
     };
-    if (last) this.spawn(this.theme.bossId, mid(end));
-    const pool = this.theme.enemies.filter(e => e.behaviour !== 'boss' && e.minFloor <= s.floor);
-    for (let i = 0; i < 5 + s.floor * 2; i++) { const p = free(); if (p) this.spawn(pick(s, pool).id, mid(p)); }
+    if (last) this.spawn(floor ? this.theme.act!.bossId : this.theme.bossId, mid(end));
+    const total = 5 + s.floor * 2;
+    if (floor) {
+      // Primero los que presentan el piso, para que no dependa de la suerte que aparezcan.
+      let placed = 0;
+      while (placed < total) {
+        const id = placed < floor.signature.count ? floor.signature.id : pick(s, floor.pool);
+        const p = free();
+        if (!p) break;
+        placed += this.populate(id, mid(p));
+      }
+    } else {
+      const pool = this.theme.enemies.filter(e => e.behaviour !== 'boss' && !e.actOnly && e.minFloor <= s.floor);
+      for (let i = 0; i < total; i++) { const p = free(); if (p) this.spawn(pick(s, pool).id, mid(p)); }
+    }
 
     // Por el suelo solo hay consumibles; el equipo sale de cofres, de la tienda y de algún enemigo.
     const loose = this.theme.items.filter(i => i.minFloor <= s.floor && i.kind !== 'armor' && i.kind !== 'weapon');
     const heal = this.theme.items.find(i => i.kind === 'heal')!;
     for (let i = 0; i < 5; i++) { const p = free(); if (p) s.items.push({ ...mid(p), def: i < 2 ? heal.id : pick(s, loose).id }); }
     for (let i = 0; i < CHESTS_PER_FLOOR; i++) { const p = free(); if (p) s.chests.push({ ...mid(p), open: false }); }
-    if (s.floor >= SHOP_FROM_FLOOR) { const p = free(); if (p) s.shop = { ...mid(p), stock: this.stockShop() }; }
+    if (floor ? floor.shop : s.floor >= SHOP_FROM_FLOOR) { const p = free(); if (p) s.shop = { ...mid(p), stock: this.stockShop() }; }
     for (let i = 0; i < s.floor - 1; i++) { const p = free(); if (p) s.hazard[this.idx(p)] = 1; }
     this.placeElites();
     reveal(s);
@@ -267,16 +307,19 @@ export class Game {
 
   /** Uno en el segundo piso y uno o dos en los siguientes, cada uno distinto. */
   private placeElites() {
-    const s = this.s;
-    if (s.floor < ELITE_FROM_FLOOR) return;
-    const count = s.floor === ELITE_FROM_FLOOR ? 1 : 1 + (random(s) < 0.5 ? 1 : 0);
+    const s = this.s, floor = this.floorDef;
+    if (floor ? !floor.elites[1] : s.floor < ELITE_FROM_FLOOR) return;
+    const [min, max] = floor ? floor.elites : s.floor === ELITE_FROM_FLOOR ? [1, 1] : [1, 2];
+    const count = max > min && random(s) < 0.5 ? max : min;
     // El emboscador no puede: un nombre encima delataría el disfraz.
     const pool = s.enemies.filter(e => !['boss', 'ambush'].includes(this.enemyDef(e).behaviour));
     const kinds = this.theme.elites.map(d => d.id);
     for (let i = 0; i < count && pool.length && kinds.length; i++) {
       const e = pool.splice(int(s, 0, pool.length - 1), 1)[0];
       // A quien ya infecta el suelo no le aporta nada ser persistente.
-      const fits = kinds.filter(k => k !== 'persist' || this.enemyDef(e).behaviour !== 'spreader');
+      // Y partir en dos a quien ya revive o va en pareja solo alarga la pelea.
+      const d = this.enemyDef(e);
+      const fits = kinds.filter(k => (k !== 'persist' || d.behaviour !== 'spreader') && (k !== 'replica' || !(d.revive || d.link)));
       if (!fits.length) continue;
       const kind = pick(s, fits);
       kinds.splice(kinds.indexOf(kind), 1);
@@ -314,6 +357,25 @@ export class Game {
     }
     this.show('split', e, { id: e.def, targets: born });
     this.events.push('split');
+  }
+
+  /** Pone un enemigo de un piso de acto; si va en pareja, los dos. Devuelve cuántos ha puesto. */
+  private populate(id: string, p: Pos): number {
+    this.spawn(id, p);
+    if (!this.theme.enemies.find(d => d.id === id)!.link) return 1;
+    const a = this.s.enemies[this.s.enemies.length - 1];
+    this.spawn(id, this.beside(a));
+    const b = this.s.enemies[this.s.enemies.length - 1];
+    a.link = b.uid; b.link = a.uid;
+    return 2;
+  }
+  /** Un hueco cercano a la vista de `at`, para el segundo de una pareja. */
+  private beside(at: Pos): Pos {
+    for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2], [1, 1], [-1, -1], [1, 0], [0, 1], [-1, 0], [0, -1]]) {
+      const p = { x: at.x + dx, y: at.y + dy };
+      if (this.fits(p.x, p.y, ENEMY_R) && this.clearPath(at, p)) return p;
+    }
+    return { x: at.x, y: at.y };
   }
 
   spawn(id: string, p: Pos) {
@@ -367,6 +429,8 @@ export class Game {
 
     this.updateProjectiles();
     for (const e of [...s.enemies]) this.updateEnemy(e);
+    this.updateLobs();
+    this.updateCables();
     this.updateFirewall();
     if (s.ticks % (TICK_RATE * 3) === 0) this.spreadHazard();
     if (s.status === 'playing' && !this.dashing && s.hazard[this.idx(p)] && !p.hazardCd) {
@@ -375,7 +439,7 @@ export class Game {
     if (s.ticks % 6 === 0) reveal(s);
   }
 
-  hurtRadius(e: Enemy) { return this.enemyDef(e).behaviour === 'boss' ? BOSS_HURT_R : HURT_R; }
+  hurtRadius(e: Enemy) { return this.enemyDef(e).behaviour === 'boss' ? BOSS_HURT_R : HURT_R * this.scale(e); }
 
   /** ¿Se puede ir en línea recta de a hasta b sin cruzar una pared? Una esquina exacta exige las dos casillas libres. */
   clearPath(a: Pos, b: Pos): boolean {
@@ -397,7 +461,7 @@ export class Game {
   /** Enemigos a tiro y sin paredes por medio, del más cercano al más lejano. */
   targets(range: number): Enemy[] {
     const p = this.s.player;
-    return this.s.enemies.filter(e => !e.born && dist(p, e) <= range && lineOfSight(this.s, p, e))
+    return this.s.enemies.filter(e => !this.ghost(e) && dist(p, e) <= range && lineOfSight(this.s, p, e))
       .sort((a, b) => dist(p, a) - dist(p, b) || a.hp - b.hp);
   }
 
@@ -614,7 +678,7 @@ export class Game {
 
   /** Golpe directo del jugador (arma, proyectil o habilidad): aplica críticos y descargas. */
   private strike(e: Enemy, raw: number, pierce = false, push?: Pos, knock?: number, stun?: number, armor = 1) {
-    if (!this.s.enemies.includes(e) || e.born) return;
+    if (!this.s.enemies.includes(e) || this.ghost(e)) return;
     const p = this.s.player, boost = this.effect('failover');
     let power = raw;
     if (p.boost && boost >= 0) power = Math.round(power * EFFECTS.failover.power[boost]);
@@ -632,7 +696,7 @@ export class Game {
     const done = [first], path: Pos[] = [];
     let from = start;
     for (let i = 0; i < jumps; i++) {
-      const next = this.s.enemies.filter(e => !done.includes(e.uid) && !e.born && dist(from, e) <= EFFECTS.chain.range && this.clearPath(from, e))
+      const next = this.s.enemies.filter(e => !done.includes(e.uid) && !this.ghost(e) && dist(from, e) <= EFFECTS.chain.range && this.clearPath(from, e))
         .sort((a, b) => dist(from, a) - dist(from, b))[0];
       if (!next) break;
       done.push(next.uid);
@@ -644,12 +708,13 @@ export class Game {
   }
 
   private damage(e: Enemy, raw: number, pierce = false, push?: Pos, knock = 5, stun = 0.08, armor = 1, direct = false, critical = false, burnt = false) {
-    if (!this.s.enemies.includes(e) || e.born) return;
+    if (!this.s.enemies.includes(e) || this.ghost(e)) return;
     const d = this.enemyDef(e);
-    const dmg = Math.max(1, raw + int(this.s, -1, 1) - (pierce ? 0 : Math.round(d.def * armor)));
+    // A unos restos no les queda defensa.
+    const dmg = Math.max(1, raw + int(this.s, -1, 1) - (pierce || e.down !== undefined ? 0 : Math.round(d.def * armor)));
     if (!e.awake) this.announce(e);
     e.awake = true; e.flash = 0.12;
-    if (push && !this.anchored(e)) { e.kx = push.x * knock; e.ky = push.y * knock; e.stun = Math.max(e.stun, stun); }
+    if (push && !this.anchored(e) && e.down === undefined) { e.kx = push.x * knock; e.ky = push.y * knock; e.stun = Math.max(e.stun, stun); }
     const angle = push ? Math.atan2(push.y, push.x) : undefined;
     if (e.guard) {
       // El escudo se lleva el golpe entero: lo que sobra al romperse no pasa.
@@ -667,6 +732,8 @@ export class Game {
     this.show('damage', e, { value: dmg, id: critical ? 'crit' : undefined });
     this.show(burnt ? 'burn' : 'impact', e, { id: d.id, angle });
     if (e.hp > 0) return;
+    if (d.revive && !e.risen && !e.copy && e.down === undefined) return this.collapse(e);
+    this.unlink(e);
     this.show('die', e, { id: d.id });
     this.s.enemies = this.s.enemies.filter(o => o !== e);
     this.s.kills++;
@@ -684,6 +751,98 @@ export class Game {
     }
     if (e.elite === 'replica') this.split(e);
     if (d.behaviour === 'boss') { this.s.shards! += SHARDS_FOR_BOSS; this.s.status = 'won'; this.events.push('win'); }
+  }
+
+  /** Se desploma sin morir: quedan los restos, que hay que rematar antes de que se levante. */
+  private collapse(e: Enemy) {
+    const r = this.enemyDef(e).revive!;
+    e.down = r.after; e.hp = Math.max(1, Math.round(e.maxHp * r.remains));
+    e.act = null; e.stun = 0; e.kx = 0; e.ky = 0; e.flash = 0;
+    this.show('down', e, { id: e.def });
+    this.events.push('down');
+  }
+
+  /** Al caer uno de una pareja, el cable se suelta y el otro se acelera. */
+  private unlink(e: Enemy) {
+    const other = e.link === undefined ? undefined : this.s.enemies.find(o => o.uid === e.link);
+    if (!other) return;
+    delete other.link; delete other.wire; delete other.zapped;
+    other.solo = true; other.awake = true;
+    this.show('unlink', other, { targets: [{ x: e.x, y: e.y }] });
+    this.events.push('unlink');
+  }
+
+  /** Los cables que hay tendidos ahora mismo. Las reglas y el dibujo salen de aquí. */
+  cables(): Cable[] {
+    const out: Cable[] = [];
+    for (const a of this.s.enemies) {
+      const b = a.link !== undefined && a.link > a.uid ? this.s.enemies.find(o => o.uid === a.link) : undefined;
+      const def = this.enemyDef(a).link;
+      if (!b || !def || !a.awake) continue;
+      const t = (a.wire ?? 0) % (def.rest + def.warn + def.live);
+      const [phase, k]: [WirePhase, number] = t < def.rest ? ['rest', t / def.rest]
+        : t < def.rest + def.warn ? ['warn', (t - def.rest) / def.warn] : ['live', (t - def.rest - def.warn) / def.live];
+      out.push({ a, b, phase, k, connected: this.clearPath(a, b), width: def.width });
+    }
+    return out;
+  }
+
+  private updateCables() {
+    const s = this.s;
+    for (const a of s.enemies) {
+      const other = a.link !== undefined && a.link > a.uid ? s.enemies.find(o => o.uid === a.link) : undefined;
+      if (!other) continue;
+      // Si se entera uno, se enteran los dos.
+      if (a.awake !== other.awake) { const late = a.awake ? other : a; late.awake = true; late.stun = 0.3; this.show('wake', late); }
+    }
+    for (const c of this.cables()) {
+      const before = c.phase;
+      c.a.wire = (c.a.wire ?? 0) + DT;
+      const now = this.cables().find(o => o.a === c.a)!;
+      const near = canSee(s, c.a) || canSee(s, c.b);
+      if (now.phase !== before && near && now.connected) {
+        if (now.phase === 'warn') this.events.push('warn');
+        if (now.phase === 'live') this.events.push('zap');
+      }
+      if (now.phase !== 'live') { c.a.zapped = false; continue; }
+      if (c.a.zapped || !now.connected || s.status !== 'playing' || !touchSegment(c.a, c.b, now.width, s.player, PLAYER_R)) continue;
+      if (this.hit(this.enemyPower(this.enemyDef(c.a).atk), this.enemyName(c.a))) {
+        c.a.zapped = true;
+        this.show('zap', s.player);
+      }
+    }
+  }
+
+  private updateLobs() {
+    const s = this.s, p = s.player;
+    if (!s.lobs?.length) return;
+    const flying: Lob[] = [];
+    for (const l of s.lobs) {
+      l.age += DT;
+      if (l.age < l.time) { flying.push(l); continue; }
+      const at = { x: l.tx, y: l.ty };
+      this.show('land', at, { value: l.r });
+      this.events.push('land');
+      // Cae desde arriba: las llamas no lo paran.
+      if (s.status === 'playing' && touchCircle(at, l.r, p, PLAYER_R) && this.clearPath(at, p)) this.hit(l.damage, l.source);
+    }
+    s.lobs = flying;
+  }
+
+  /** Un tamaño más: más vida, más golpe y un cuerpo más grande. */
+  private swell(e: Enemy) {
+    const g = this.enemyDef(e).grow!, size = e.size ?? 0;
+    const extra = Math.round((e.maxHp / (1 + g.hp * size)) * g.hp);
+    e.size = size + 1; e.maxHp += extra; e.hp += extra; e.growth = 0;
+    // Al ensancharse junto a una pared se aparta de ella, para no quedarse enganchado.
+    const r = this.radius(e);
+    for (const axis of ['x', 'y'] as const) {
+      const at = (v: number) => (axis === 'x' ? this.isFloor(v, e.y) : this.isFloor(e.x, v));
+      if (!at(e[axis] - r)) e[axis] = Math.floor(e[axis]) + r;
+      else if (!at(e[axis] + r)) e[axis] = Math.floor(e[axis]) + 1 - r - 1e-6;
+    }
+    this.show('grow', e, { value: e.size, id: e.def });
+    this.events.push('grow');
   }
 
   /** Lo que ganas al eliminar a un enemigo. */
@@ -916,13 +1075,14 @@ export class Game {
     if (s.status !== 'playing' || this.choosing) return false;
     if (!this.onStairs) return this.deny(this.theme.text.noStairs);
     s.floor++;
-    s.shards! += s.floor - 1;
+    const floor = this.floorDef;
+    s.shards! += floor ? floor.shards : s.floor - 1;
     p.hp = Math.min(p.maxHp, p.hp + Math.ceil(p.maxHp * 0.2));
     p.cpu = p.maxCpu;
     this.buildFloor();
     const offer = offerPatches(this.theme, s);
     s.offer = offer.length ? offer : null;
-    this.log(s.floor === this.theme.floors ? this.theme.text.lastFloor : this.theme.text.floorDown(s.floor));
+    this.log(floor ? this.theme.text.floorNamed(s.floor, floor.name) : s.floor === this.theme.floors ? this.theme.text.lastFloor : this.theme.text.floorDown(s.floor));
     this.events.push('stairs');
     return true;
   }
@@ -1017,7 +1177,7 @@ export class Game {
       p.cpu = Math.min(p.maxCpu, p.cpu + d.power);
     } else if (d.kind === 'cleanse') {
       const p0 = this.s.player;
-      const threats = this.s.enemies.filter(e => { if (e.born) return false; const at = touchCircle(p0, d.power, e, this.hurtRadius(e)); return !!at && this.clearPath(p0, at); });
+      const threats = this.s.enemies.filter(e => { if (this.ghost(e)) return false; const at = touchCircle(p0, d.power, e, this.hurtRadius(e)); return !!at && this.clearPath(p0, at); });
       const cleaned = this.cleanse(d.power).length;
       if (!cleaned && !threats.length) return this.deny(this.theme.text.nothingToClean);
       for (const t of threats) this.damage(t, 6, true);
@@ -1063,7 +1223,7 @@ export class Game {
       if (!this.clearPath(from, b)) { this.show('wall', from, { id: b.friendly ? 'friendly' : 'enemy' }); continue; }
       if (b.ttl <= 0) continue;
       if (b.friendly) {
-        const e = s.enemies.find(o => !o.born && !b.hits.includes(o.uid) && dist(o, b) < this.hurtRadius(o) + radiusOf(b) && this.clearPath(b, o));
+        const e = s.enemies.find(o => !this.ghost(o) && !b.hits.includes(o.uid) && dist(o, b) < this.hurtRadius(o) + radiusOf(b) && this.clearPath(b, o));
         if (e) {
           b.hits.push(e.uid);
           this.strike(e, b.damage, b.pierce, unit(b.vx, b.vy), b.knock, b.stun, b.armor);
@@ -1095,6 +1255,21 @@ export class Game {
       const wakes = d.behaviour === 'ambush' ? dist(e, p) <= 2 && lineOfSight(s, e, p) : dist(e, p) <= 6.5 && canSee(s, e);
       if (wakes) { e.awake = true; e.stun = 0.3; this.show('wake', e); this.announce(e); }
       return;
+    }
+    if (e.down !== undefined) {
+      e.down -= DT;
+      if (e.down > 0) return;
+      delete e.down;
+      e.risen = true; e.hp = Math.max(1, Math.round(e.maxHp * d.revive!.hp));
+      e.stun = 0.5; e.kx = 0; e.ky = 0; e.cooldown = 0.5;
+      this.show('revive', e, { id: d.id });
+      this.events.push('revive');
+      return;
+    }
+    // Quien crece lo hace aunque esté aturdido, pero nunca a mitad de un aviso: el círculo dibujado no puede cambiar.
+    if (d.grow && (e.size ?? 0) < d.grow.stages) {
+      e.growth = (e.growth ?? 0) + DT;
+      if (e.growth >= d.grow.every && !e.act) this.swell(e);
     }
     if (e.stun > 0) {
       e.stun -= DT;
@@ -1128,23 +1303,27 @@ export class Game {
     if (e.act) { this.updateAct(e, e.act, r); return; }
 
     // Descanso tras atacar: la primera mitad se queda quieto. Es tu momento.
-    const recover = (d.shot ?? d.melee).recover * this.rest(e);
-    if (!d.shot && e.cooldown > recover * 0.5) return;
+    const ranged = d.shot ?? d.lob;
+    const recover = (ranged ?? d.melee).recover * this.rest(e);
+    if (!ranged && e.cooldown > recover * 0.5) return;
 
     if (!e.cooldown && sight) {
-      const shot = d.shot;
-      if (shot && range <= shot.range) { this.windUp(e, 'shot', toPlayer); return; }
-      if (!shot && this.inReach(d.melee, e, range)) { this.windUp(e, 'melee', toPlayer); return; }
+      if (ranged && range <= ranged.range) { this.windUp(e, d.lob ? 'lob' : 'shot', toPlayer); return; }
+      if (!ranged && this.inReach(this.meleeOf(e), e, range)) { this.windUp(e, 'melee', toPlayer); return; }
     }
 
     let dir: Pos | null = null;
-    if (d.shot && sight && range <= d.shot.range) {
+    const partner = e.link !== undefined && e.link < e.uid ? s.enemies.find(o => o.uid === e.link) : undefined;
+    const flank = partner && this.flank(e, partner);
+    if (ranged && sight && range <= ranged.range) {
       if (range < 3) dir = { x: -toPlayer.x, y: -toPlayer.y };
+    } else if (flank) {
+      dir = flank;
     } else if (range > r + PLAYER_R + 0.08) {
       dir = this.pathTo(e, r);
     }
     if (!dir) return;
-    const v = d.speed * (e.elite === 'turbo' ? TURBO_SPEED : 1) * DT;
+    const v = d.speed * (e.elite === 'turbo' ? TURBO_SPEED : 1) * (e.solo ? d.link!.haste : 1) * DT;
     this.slide(e, dir.x * v, dir.y * v, r);
     // Separación para que no se amontonen en el mismo punto.
     for (const o of s.enemies) {
@@ -1152,6 +1331,14 @@ export class Game {
       if (gap < 0.5 && gap > 0.001) this.slide(e, ((e.x - o.x) / gap) * v * 0.6, ((e.y - o.y) / gap) * v * 0.6, r);
     }
     if (d.behaviour === 'spreader' && random(s) < 0.12 * DT) s.hazard[this.idx(e)] = 1;
+  }
+
+  /** El segundo de una pareja busca el lado contrario al de su compañero, para dejarte en medio del cable. */
+  private flank(e: Enemy, partner: Enemy): Pos | null {
+    const p = this.s.player, goal = { x: p.x * 2 - partner.x, y: p.y * 2 - partner.y };
+    if (dist(partner, p) > FLANK_REACH / 2 || dist(e, goal) < 0.6 || !this.fits(goal.x, goal.y, this.radius(e))) return null;
+    if (!this.clearPath(p, goal) || !this.clearPath(e, goal)) return null;
+    return unit(goal.x - e.x, goal.y - e.y);
   }
 
   private leaveTrail(e: Enemy) {
@@ -1182,6 +1369,16 @@ export class Game {
   private updateAct(e: Enemy, act: EnemyAct, r: number) {
     const p = this.s.player, d = this.enemyDef(e);
     act.age += DT;
+    if (act.kind === 'lob') {
+      const lob = d.lob!;
+      const to = unit(p.x - e.x, p.y - e.y); act.dx = to.x; act.dy = to.y;
+      if (act.age < lob.windup) return;
+      // El destino se fija al soltarlo; desde ese momento ya vuela solo y se marca en el suelo.
+      (this.s.lobs ??= []).push({ x: e.x, y: e.y, tx: p.x, ty: p.y, age: 0, time: lob.flight, r: lob.radius, damage: this.enemyPower(d.atk), source: this.enemyName(e) });
+      this.events.push('lob');
+      e.act = null; e.cooldown = lob.recover * this.rest(e);
+      return;
+    }
     if (act.kind === 'shot') {
       const shot = d.shot!;
       // Sigue apuntando hasta poco antes de disparar: después la línea queda fija y se puede salir de ella.
@@ -1193,7 +1390,7 @@ export class Game {
       e.act = null; e.cooldown = shot.recover * this.rest(e);
       return;
     }
-    const a = d.melee, dir = { x: act.dx, y: act.dy };
+    const a = this.meleeOf(e), dir = { x: act.dx, y: act.dy };
     if (act.phase === 'wind') {
       if (act.age < a.windup) return;
       if (a.kind === 'lunge') { act.phase = 'strike'; act.age = 0; this.events.push('lunge'); this.show('lunge', e, { angle: Math.atan2(dir.y, dir.x) }); return; }
@@ -1216,7 +1413,7 @@ export class Game {
   private strikePlayer(e: Enemy) {
     const d = this.enemyDef(e);
     const p = this.s.player;
-    if (!this.hit(this.enemyPower(d.atk), this.enemyName(e)) || d.behaviour !== 'drainer') return;
+    if (!this.hit(this.enemyPower(d.atk + (d.grow?.atk ?? 0) * (e.size ?? 0)), this.enemyName(e)) || d.behaviour !== 'drainer') return;
     const taken = Math.min(DRAIN, p.cpu);
     if (taken) { p.cpu -= taken; this.show('drain', p, { value: taken }); }
   }

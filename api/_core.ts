@@ -120,6 +120,13 @@ export async function save(q: Query, req: Request): Promise<Response> {
   const body = await readJson(req);
   const s = body?.save;
   if (!s || typeof s !== 'object' || typeof s.updatedAt !== 'number' || typeof s.meta !== 'object') return json({ error: 'Partida no válida.' }, 400);
+  // El intento de un acto va en `actRun`. Una pestaña con una versión anterior puede enviar un guardado
+  // que no lo trae porque nunca lo conoció: en ese caso se conserva el que había. `null` sí lo borra.
+  if (!('actRun' in s)) {
+    const [row] = await q(`SELECT data FROM saves WHERE user_id = $1`, [user.id]);
+    const kept = row ? JSON.parse(row.data)?.actRun : undefined;
+    if (kept) s.actRun = kept;
+  }
   await q(`INSERT INTO saves (user_id, data) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET data = $2, updated_at = now()`, [user.id, JSON.stringify(s)]);
   return json({ ok: true });
 }

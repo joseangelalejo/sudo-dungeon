@@ -377,3 +377,10 @@ button.minimap.under { opacity: .18; }
 .maplegend canvas { width: 21px; height: 21px; }
 /* El mensaje pasa por encima del minimapa. */
 .toast { z-index: 2; }
+
+/* Cartel de entrada a un piso del acto: arriba, para no tapar a quien juega. */
+.floorcard { position: absolute; left: 50%; top: 22%; z-index: 2; transform: translateX(-50%); display: grid; gap: 2px; width: max-content; max-width: 92%; padding: 8px 22px; text-align: center; pointer-events: none; color: #fff6e2; background: #170d0be0; border-top: 2px solid #ffb347; border-bottom: 2px solid #ffb347; animation: floorcard 2.8s ease both; }
+.floorcard small { font: 700 12px/1.3 var(--print); text-transform: uppercase; letter-spacing: .08em; color: #ffb347; }
+.floorcard strong { font: 700 clamp(18px, 3.4vw, 28px)/1.15 'Pixelify Sans', monospace; }
+@keyframes floorcard { 0% { opacity: 0; transform: translate(-50%, -8px); } 10%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .floorcard { animation: none; } }

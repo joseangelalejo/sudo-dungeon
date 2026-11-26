@@ -4,6 +4,7 @@
  * Sirve para comparar cambios entre sí. No dice cómo de difícil es el juego para una persona.
  * Variables: RUNS (partidas por arma), REACT (segundos de reacción), KEEP (distancia cuerpo a cuerpo).
  * CAMPAIGN=1 juega la campaña con todas las mejoras y una armadura y un módulo épicos del almacén.
+ * ACT=1 baja al acto 1 (se combina con CAMPAIGN=1; sin él, sin mejoras).
  */
 import { BAG, Game, IDLE } from '../src/engine/game';
 import { armorPower, hasRoom } from '../src/engine/gear';
@@ -32,12 +33,21 @@ const REACT = Number(process.env.REACT ?? 0.25), BODY = 0.28;
 /** Hacia dónde huir si algo está a punto de alcanzar al jugador y ya le ha dado tiempo a verlo. */
 function danger(g: Game): Pos | null {
   const p = g.s.player;
+  for (const l of g.s.lobs ?? []) {
+    const at = { x: l.tx, y: l.ty };
+    if (l.age >= REACT && touchCircle(at, l.r, p, BODY)) return away(g, at);
+  }
+  for (const c of g.cables()) {
+    if (c.phase === 'rest' || !c.connected || (c.phase === 'warn' && c.k < 0.4) || !touchSegment(c.a, c.b, c.width + 0.15, p, BODY)) continue;
+    const dx = c.b.x - c.a.x, dy = c.b.y - c.a.y, len = Math.hypot(dx, dy) || 1;
+    return sideStep(g, c.a, { x: dx / len, y: dy / len });
+  }
   for (const e of g.s.enemies) {
     const act = e.act;
     if (!act || act.age < (act.phase === 'wind' ? REACT : 0)) continue;
     const d = g.enemyDef(e), dir = { x: act.dx, y: act.dy };
     if (act.kind === 'melee' && act.phase === 'wind') {
-      const zone = enemyZone(d.melee, e, dir);
+      const zone = enemyZone(g.meleeOf(e), e, dir);
       if (zone && touchCircle(zone, zone.r, p, BODY)) return { x: p.x - zone.x, y: p.y - zone.y };
       if (d.melee.kind === 'lunge') {
         const len = d.melee.speed * d.melee.time + 0.4;
@@ -51,6 +61,12 @@ function danger(g: Game): Pos | null {
     if (touchSegment(b, { x: b.x + dir.x * 1.6, y: b.y + dir.y * 1.6 }, radiusOf(b), p, BODY)) return sideStep(g, b, dir);
   }
   return null;
+}
+/** Salir de un círculo: hacia fuera y, si hay pared, de lado. */
+function away(g: Game, from: Pos): Pos {
+  const p = g.s.player, dx = p.x - from.x, dy = p.y - from.y, len = Math.hypot(dx, dy);
+  const out = len > 0.05 ? { x: dx / len, y: dy / len } : { x: 1, y: 0 };
+  return [out, { x: -out.y, y: out.x }, { x: out.y, y: -out.x }, { x: -out.x, y: -out.y }].find(v => g.fits(p.x + v.x * 1.2, p.y + v.y * 1.2, 0.2)) ?? out;
 }
 /** Paso perpendicular a una trayectoria, hacia el lado donde haya más sitio. */
 function sideStep(g: Game, from: Pos, dir: Pos): Pos {
@@ -97,6 +113,8 @@ function think(g: Game, careful: boolean): Input {
     return { mx: flee.x, my: flee.y, aim, attack: false, dodge: true };
   }
   if (near.length) {
+    // Los restos que se pueden rematar van primero.
+    near.sort((a, b) => Number(b.down !== undefined) - Number(a.down !== undefined));
     if (p.cls === 'sysadmin' && near.length > 1 && !p.shield) g.skill(1);
     if (p.cls !== 'devops' || g.targets(2.6).length > 1) g.skill(0);
     const t = near[0], d = Math.hypot(t.x - p.x, t.y - p.y);
@@ -115,22 +133,24 @@ function think(g: Game, careful: boolean): Input {
     ?? (g.bag.length < BAG ? g.s.loot?.find(seen) : undefined)
     ?? g.s.chests?.find(c => !c.open && seen(c))
     ?? (wantsShop ? shop : undefined);
-  const boss = g.s.enemies.find(e => e.def === 'ransomware');
+  const boss = g.s.enemies.find(e => g.enemyDef(e).behaviour === 'boss');
   const goal = loot ?? boss ?? { x: g.s.stairs!.x + 0.5, y: g.s.stairs!.y + 0.5 };
   const dir = walk(g, goal);
   return { ...IDLE, mx: dir.x, my: dir.y };
 }
 const N = Number(process.env.RUNS ?? 80);
-const maxed: Campaign | undefined = process.env.CAMPAIGN ? {
+const ACT = process.env.ACT ? sysadmin.act!.id : undefined;
+const perks: Campaign | undefined = process.env.CAMPAIGN ? {
   levels: Object.fromEntries(UPGRADE_KINDS.map(k => [k, UPGRADE_COSTS[k].length])),
   carry: [{ uid: 1, slot: 'armor', base: 'zerotrust', rarity: 2, bonus: 0, effect: 'honeypot' }, { uid: 2, slot: 'module', base: 'gc', rarity: 2, bonus: 0, effect: 'gc' }],
 } : undefined;
+const campaign: Campaign | undefined = ACT === undefined ? perks : { ...(perks ?? { levels: {}, carry: [] }), act: ACT };
 for (const careful of [false, true]) {
   console.log(careful ? `\nAtento (esquiva con ${REACT} s de reacción)` : 'Descuidado (ignora los avisos)');
   for (const c of sysadmin.classes) for (const w of c.weapons) {
     let wins = 0, floors = 0, secs = 0, stuck = 0;
     for (let seed = 1; seed <= N; seed++) {
-      const g = Game.create(sysadmin, c.id, seed, w.id, maxed);
+      const g = Game.create(sysadmin, c.id, seed, w.id, campaign);
       for (let t = 0; t < 60 * 420 && g.s.status === 'playing'; t++) { g.step(think(g, careful)); g.events = []; g.fx = []; }
       if (g.s.status === 'won') wins++; if (g.s.status === 'playing') stuck++;
       floors += g.s.floor; secs += g.seconds;

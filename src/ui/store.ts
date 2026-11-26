@@ -1,5 +1,6 @@
 import { emptySave, loadSave, type Loaded, type SaveData } from '../engine/save';
 import { theme } from '../themes/active';
+import { ACT_ENABLED } from './flags';
 export interface Session { token: string; username: string }
 
 const API = (import.meta.env.VITE_API_BASE ?? '') + '/api';
@@ -71,7 +72,12 @@ export async function load() {
   try {
     const { save } = await api('save', 'GET');
     if (save && save.updatedAt >= data.updatedAt) { adopt(save); if (!locked) write(localKey(), data); }
-    else if (data.updatedAt) await flush();
+    else {
+      // Si en este navegador se jugó con una versión anterior, su copia no sabe del intento del acto que
+      // hay en la nube. Se recupera antes de subir la local.
+      if (ACT_ENABLED && save && 'actRun' in save && !('actRun' in data) && !locked) { data.actRun = save.actRun; write(localKey(), data); }
+      if (data.updatedAt) await flush();
+    }
     status(locked ? LOCKED_MESSAGE : 'Sincronizado');
   } catch (e) { expire(e); status((e as Error).message); }
 }

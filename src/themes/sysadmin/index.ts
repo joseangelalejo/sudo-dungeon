@@ -31,6 +31,7 @@ export const sysadmin: Theme = {
     noStairs: 'Aquí no hay el puerto al siguiente nivel.',
     lastFloor: 'Último nivel. Algo está cifrando los discos…',
     floorDown: n => `Bajas al piso ${n}.`,
+    floorNamed: (n, name) => `Bajas al piso ${n}: ${name}.`,
     killed: name => `${name} eliminado.`,
     levelUp: n => `¡Subes a nivel ${n}!`,
     summons: name => `${name} lanza un proceso hijo.`,
@@ -134,7 +135,27 @@ export const sysadmin: Theme = {
       melee: { kind: 'slam', radius: 1.25, windup: 0.65, recover: 0.88 } },
     { id: 'ransomware', name: 'Ransomware', sprite: 'ransomware', behaviour: 'boss', hp: 240, atk: 14, def: 3, xp: 60, minFloor: 5, speed: 1.6,
       melee: { kind: 'slam', radius: 1.7, windup: 0.6, recover: 0.92 } },
+    // Los del acto van al final y marcados: la partida clásica no los puede sacar.
+    { id: 'zombie', name: 'Proceso zombi', sprite: 'zombie', behaviour: 'chase', actOnly: true, hp: 11, atk: 8, def: 0, xp: 7, minFloor: 1, speed: 2.1,
+      melee: { kind: 'bite', offset: 0.55, radius: 0.5, windup: 0.46, recover: 0.7 }, revive: { after: 2.5, hp: 0.4, remains: 0.25 } },
+    { id: 'tape', name: 'Cinta enredada', sprite: 'tape', behaviour: 'lobber', actOnly: true, hp: 12, atk: 9, def: 0, xp: 9, minFloor: 1, speed: 1.9,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.4, recover: 0.8 },
+      lob: { windup: 0.4, recover: 1.5, range: 6, flight: 0.7, radius: 0.9 } },
+    { id: 'leak', name: 'Fuga de memoria', sprite: 'leak', behaviour: 'chase', actOnly: true, hp: 15, atk: 8, def: 0, xp: 10, minFloor: 1, speed: 2.2,
+      melee: { kind: 'slam', radius: 0.9, windup: 0.55, recover: 0.85 }, grow: { every: 5, stages: 2, hp: 0.5, atk: 2, size: 0.28 } },
+    { id: 'dependency', name: 'Dependencia', sprite: 'dependency', behaviour: 'chase', actOnly: true, hp: 9, atk: 8, def: 0, xp: 6, minFloor: 1, speed: 2.6,
+      melee: { kind: 'bite', offset: 0.55, radius: 0.48, windup: 0.42, recover: 0.7 }, link: { rest: 1.6, warn: 0.6, live: 0.8, width: 0.12, haste: 1.45 } },
   ],
+  // Acto 1. El jefe es provisional hasta que esté El Legacy.
+  act: {
+    id: 1, bossId: 'ransomware',
+    floors: [
+      { id: 'wiring', name: 'Cuarto de cableado', signature: { id: 'zombie', count: 3 }, pool: ['bug', 'bug', 'worm'], elites: [0, 0], shop: false, shards: 0 },
+      { id: 'tapes', name: 'Archivo de cintas', signature: { id: 'tape', count: 3 }, pool: ['bug', 'worm', 'trojan', 'spyware'], elites: [1, 1], shop: true, shards: 2 },
+      { id: 'cooling', name: 'CPD sin refrigeración', signature: { id: 'leak', count: 3 }, pool: ['spyware', 'miner', 'zombie'], elites: [1, 2], shop: true, shards: 3 },
+      { id: 'unlisted', name: 'Sala sin inventariar', signature: { id: 'dependency', count: 4 }, pool: ['miner', 'tape', 'leak'], elites: [1, 2], shop: true, shards: 4, finalRoom: { w: 12, h: 9 } },
+    ],
+  },
   elites: [
     { id: 'replica', name: 'Replicado', desc: 'al caer se divide en dos copias' },
     { id: 'cipher', name: 'Cifrado', desc: 'rompe su escudo antes de poder dañarlo' },

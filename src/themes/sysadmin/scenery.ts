@@ -2,6 +2,7 @@
 import { WALL } from '../../engine/map';
 import type { GameState } from '../../engine/types';
 import { ART, disc, line, makeCanvas, noise } from '../../ui/pixel';
+import { actLights, actMood, actScenery } from './scenery-act';
 
 const cache = new WeakMap<number[], HTMLCanvasElement>();
 const FLOORS = ['#5b4a3d', '#57463a', '#5f4d3f', '#544438'];
@@ -9,6 +10,7 @@ const FLOORS = ['#5b4a3d', '#57463a', '#5f4d3f', '#544438'];
 export function scenery(s: GameState): HTMLCanvasElement {
   let c = cache.get(s.tiles);
   if (c) return c;
+  if (s.act !== undefined) { c = actScenery(s); cache.set(s.tiles, c); return c; }
   c = makeCanvas(s.w * ART, s.h * ART);
   const g = c.getContext('2d')!;
   const wall = (x: number, y: number) => x < 0 || y < 0 || x >= s.w || y >= s.h || s.tiles[y * s.w + x] === WALL;
@@ -84,8 +86,12 @@ export function scenery(s: GameState): HTMLCanvasElement {
 
 /** LEDs que parpadean sobre los armarios (misma decisión de tipo que arriba). */
 export function ledAt(s: GameState, x: number, y: number, now: number): { x: number; y: number; color: string }[] {
+  if (s.act !== undefined) return actLights(s, x, y, now);
   const seed = s.floor * 97 + (s.seed & 1023);
   if (s.tiles[y * s.w + x] !== WALL || y + 1 >= s.h || s.tiles[(y + 1) * s.w + x] === WALL || noise(x, y, seed + 20) >= 0.62) return [];
   return [0, 1, 2].filter(u => noise(x, y, u + 30) > 0.35 && Math.floor(now / (240 + noise(x, y, u) * 600) + u) % 3)
     .map(u => ({ x: x * ART + 11, y: y * ART + 5 + u * 4, color: noise(x, y, u + 31) > 0.8 ? '#ffb02e' : '#a8ec5a' }));
 }
+
+/** La luz cálida de linterna de siempre. */
+export const mood = (s: GameState) => (s.act !== undefined ? actMood(s) : { near: 'rgba(255,176,84,.10)', mid: 'rgba(120,56,20,.08)', far: 'rgba(14,6,10,.62)' });

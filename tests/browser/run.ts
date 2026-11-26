@@ -1,7 +1,9 @@
 /**
- * Pruebas en navegador en PC, tablet y móvil simulados: npm run e2e
+ * Pruebas en navegador en PC, tablet y móvil simulados: npm run e2e (como se publica, sin el acto)
+ * y npm run e2e:act (con el acto 1 activado).
  * Para una parte: npm run e2e -- minimapa movil. Capturas en tests/browser/shots/.
  */
+import * as act from './act';
 import { basics } from './basics';
 import { checkCount, DEVICES, failures, launch, serve, SHOTS, withPage, type Session } from './lib';
 import { corner, cornerSave, full, fullSave, middle, middleSave, minimap, minimapSave } from './minimap';
@@ -14,6 +16,19 @@ const SCENARIOS: { id: string; save?: () => SaveData; run: (s: Session) => Promi
   { id: 'minimapa-libre', save: middleSave, run: middle },
   { id: 'minimapa-completo', save: fullSave, run: full },
 ];
+const WITH_ACT: typeof SCENARIOS = [
+  { id: 'acto-nuevo', run: act.newRun },
+  { id: 'acto-nube', run: act.cloud },
+  ...[1, 2, 3, 4].map(n => ({ id: `acto-piso${n}`, save: act.floorSave(n), run: act.floorRun(n) })),
+  { id: 'acto-zombi', save: act.zombieSave, run: act.showcase('zombi', 6, 400) },
+  { id: 'acto-cinta', save: act.tapeSave, run: act.showcase('cinta', 8, 220) },
+  { id: 'acto-fuga', save: act.leakSave, run: act.showcase('fuga', 8, 220) },
+  { id: 'acto-cable', save: act.cableSave, run: act.showcase('cable', 8, 220) },
+  { id: 'acto-dos', save: act.bothSave, run: act.both },
+  { id: 'acto-desconocido', save: act.unknownSave, run: act.unknown },
+];
+// La compilación decide qué hay que comprobar: la misma variable activa el acto en el juego.
+SCENARIOS.push(...(process.env.VITE_ACT1 === '1' ? WITH_ACT : [{ id: 'sin-acto', save: act.disabledSave, run: act.disabled }]));
 
 const wanted = process.argv.slice(2);
 const ids = (list: { id: string }[]) => list.filter(x => wanted.includes(x.id)).map(x => x.id);

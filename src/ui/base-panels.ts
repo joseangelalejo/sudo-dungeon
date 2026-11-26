@@ -8,6 +8,7 @@ import {
 import type { Profile, SaveData } from '../engine/save';
 import type { ClassDef, GameState, Gear } from '../engine/types';
 import { theme } from '../themes/active';
+import { floorsOf } from '../engine/game';
 import { classOf } from './base-screen';
 import { h, icon } from './dom';
 import { RARITY_COLOR } from './render';
@@ -15,14 +16,16 @@ import { RARITY_COLOR } from './render';
 export type BasePanel = StationId | 'rescue';
 export interface BasePanelHost {
   data: () => SaveData;
-  run: () => GameState | null;
+  runs: () => GameState[];
+  blockedAct: () => boolean;
+  discardAct: () => void;
   button: (label: string, onclick: () => void, className?: string, title?: string) => HTMLButtonElement;
   open: (panel: BasePanel) => void;
   close: () => void;
   changed: () => void;
   redraw: () => void;
   start: () => void;
-  resume: () => void;
+  resume: (run: GameState) => void;
   abandon: () => void;
 }
 
@@ -190,23 +193,30 @@ function rescuePanel(a: BasePanelHost) {
 }
 
 function server(a: BasePanelHost) {
-  const data = a.data(), p = data.profile, cls = classOf(data), run = a.run();
+  const data = a.data(), p = data.profile, cls = classOf(data), runs = a.runs();
   const weapon = cls.weapons.find(w => w.id === p.loadout[cls.id]) ?? cls.weapons[0];
   const going = carried(theme, cls, p);
   const bought = UPGRADE_KINDS.filter(k => upgradeLevel(p, k));
-  const ongoing = run?.mode === 'campaign' ? run : null;
+  const ongoing = runs.filter(r => r.mode === 'campaign');
+  const classic = runs.some(r => r.mode !== 'campaign');
+  const blocked = a.blockedAct();
+  const where = (r: GameState) => `${theme.classes.find(c => c.id === r.player.cls)?.name ?? r.player.cls}, ${r.act !== undefined ? `acto ${r.act}, ` : ''}piso ${r.floor} de ${floorsOf(theme, r)}, nivel ${r.player.level}.`;
   const ready = h('section', { className: 'col' },
-    h('h3', {}, ongoing ? 'Hay un intento a medias' : 'Antes de bajar'),
-    ...(ongoing ? [
-      h('p', {}, `${theme.classes.find(c => c.id === ongoing.player.cls)?.name ?? ongoing.player.cls}, piso ${ongoing.floor} de ${theme.floors}, nivel ${ongoing.player.level}.`),
-      a.button('▶ Continuar el intento', a.resume, 'primary'),
-      confirmed(a, 'abandon', 'Abandonar el intento', '¿Abandonar? Cuenta como caer: pierdes el intento y podrás rescatar equipo.', 'Sí, abandonar', a.abandon),
+    h('h3', {}, ongoing.length > 1 ? 'Hay dos intentos a medias' : ongoing.length ? 'Hay un intento a medias' : blocked ? 'Hay un intento que no se puede abrir' : 'Antes de bajar'),
+    ...(ongoing.length ? [
+      ...ongoing.flatMap(r => [h('p', {}, where(r)), a.button(ongoing.length > 1 ? `▶ Continuar este (${r.act !== undefined ? `acto ${r.act}` : 'versión anterior'})` : '▶ Continuar el intento', () => a.resume(r), 'primary')]),
+      ...(ongoing.length > 1 ? [h('p', {}, 'Seguramente uno lo creó una versión anterior del juego. Se guardan los dos hasta que decidas.')] : []),
+      confirmed(a, 'abandon', ongoing.length > 1 || classic ? 'Abandonar todo' : 'Abandonar el intento',
+        ongoing.length > 1 ? '¿Abandonar los dos? Cuenta como caer: pierdes ambos y podrás rescatar equipo.' : '¿Abandonar? Cuenta como caer: pierdes el intento y podrás rescatar equipo.', 'Sí, abandonar', a.abandon),
+    ] : blocked ? [
+      h('p', {}, 'Tu partida guarda un intento de una versión más nueva del juego. Se conserva tal cual: actualiza el juego para seguirlo.'),
+      confirmed(a, 'discard', 'Descartar ese intento', '¿Descartarlo? Se borra para siempre y no podrás recuperarlo.', 'Sí, descartarlo', a.discardAct),
     ] : [
       h('p', {}, h('b', {}, cls.name), ` con ${going.find(g => g.slot === 'weapon') ? titleOf(going.find(g => g.slot === 'weapon')!) : weapon.name}.`),
       h('p', {}, `Del almacén: ${going.map(titleOf).join(', ') || 'nada'}.`),
       h('p', {}, `Mejoras: ${bought.map(k => `${theme.ui.base.upgrades[k].name} (${upgradeLevel(p, k)})`).join(', ') || 'ninguna todavía'}.`),
       h('div', { className: 'row' }, a.button('Cambiar clase o arma', () => a.open('lockers')), a.button('Almacén', () => a.open('stash'))),
-      run ? confirmed(a, 'enter', theme.ui.base.enter, 'Tienes una partida clásica a medias. Si bajas ahora, se pierde.', 'Bajar igualmente', a.start, 'primary enter')
+      classic ? confirmed(a, 'enter', theme.ui.base.enter, 'Tienes una partida clásica a medias. Si bajas ahora, se pierde.', 'Bajar igualmente', a.start, 'primary enter')
         : a.button(theme.ui.base.enter, a.start, 'primary enter'),
     ]));
   return frame(theme.ui.base.stations.server.name, a, ready);

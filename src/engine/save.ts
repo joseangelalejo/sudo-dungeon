@@ -27,8 +27,18 @@ export interface Profile {
   cls?: ClassId;
   nights?: number;
   last?: 'dead' | 'won';
+  /** Avance en cada acto, por su número: el piso más hondo al que has llegado y las veces que lo has terminado. */
+  acts?: Record<string, { deepest: number; wins: number }>;
 }
-export interface SaveData { version: number; updatedAt: number; meta: Meta; profile: Profile; run: GameState | null }
+export interface SaveData {
+  version: number; updatedAt: number; meta: Meta; profile: Profile; run: GameState | null;
+  /**
+   * Intento de un acto a medias. Va aparte de `run` para que las versiones anteriores lo conserven sin
+   * mirarlo. Puede venir de una versión más nueva: antes de usarlo, pasa por `actRunOf`. Que falte el
+   * campo no es lo mismo que `null`: la API conserva el que tenía si el guardado no lo trae.
+   */
+  actRun?: GameState | null;
+}
 
 export const emptySave = (): SaveData => ({
   version: SAVE_VERSION, updatedAt: 0, meta: { runs: 0, wins: 0, kills: 0, bestFloor: 0 }, profile: { loadout: {} }, run: null,
@@ -60,7 +70,22 @@ export function validRun(run: unknown, theme: Theme): run is GameState {
     && run.items.every((o: any) => item(o?.def))
     && run.player.inventory.every(item)
     && [run.player.armor, run.player.weapon].every(id => id === null || item(id))
+    && (run.act === undefined || (run.act === theme.act?.id && run.floor <= theme.act!.floors.length))
     && validExtras(run, theme);
+}
+
+/** El intento del acto que esta versión sabe continuar, o null. */
+export function actRunOf(save: SaveData, theme: Theme): GameState | null {
+  const run: unknown = save.actRun;
+  return validRun(run, theme) && run.act !== undefined ? run : null;
+}
+/** Hay algo en `actRun` que esta versión no sabe continuar: no se toca salvo que el jugador lo descarte. */
+export const unknownActRun = (save: SaveData, theme: Theme) => !!save.actRun && !actRunOf(save, theme);
+/** Apunta hasta dónde se ha llegado en un acto y, si se termina, la victoria. */
+export function trackAct(profile: Profile, run: GameState, won = false) {
+  if (run.act === undefined) return;
+  const before = profile.acts?.[run.act];
+  profile.acts = { ...profile.acts, [run.act]: { ...before, deepest: Math.max(count(before?.deepest), run.floor), wins: count(before?.wins) + (won ? 1 : 0) } };
 }
 
 /** Lo añadido con el equipo es opcional, pero si está tiene que existir en esta ambientación. */
@@ -77,6 +102,7 @@ function validExtras(run: Record<string, any>, theme: Theme): boolean {
     && list(run.chests, c => isObject(c))
     && list(run.loot, l => isObject(l) && gear(l.gear))
     && list(run.pulses, q => isObject(q) && Array.isArray(q.hits))
+    && list(run.lobs, l => isObject(l) && [l.x, l.y, l.tx, l.ty, l.age, l.time, l.r, l.damage].every(Number.isFinite))
     && (run.shop === undefined || run.shop === null || (isObject(run.shop) && list(run.shop.stock, e => isObject(e) && (e.item ? theme.items.some(i => i.id === e.item) : gear(e.gear)))));
 }
 
@@ -99,6 +125,7 @@ function sanitize(profile: Record<string, any>): Profile {
   if (out.stash !== undefined) out.stash = Array.isArray(out.stash) ? out.stash.filter(piece) : [];
   if (out.carry !== undefined && !Array.isArray(out.carry)) delete out.carry;
   if (out.upgrades !== undefined && !isObject(out.upgrades)) delete out.upgrades;
+  if (out.acts !== undefined && !isObject(out.acts)) delete out.acts;
   if (out.pending !== undefined && !(isObject(out.pending) && Array.isArray(out.pending.pieces) && out.pending.pieces.every(piece) && count(out.pending.picks) > 0)) delete out.pending;
   return out as unknown as Profile;
 }
