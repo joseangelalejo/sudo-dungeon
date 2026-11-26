@@ -1,6 +1,6 @@
 /** Animaciones de combate: armas, ondas, partículas, textos y sacudidas. Solo visual. */
 import type { Fx, Game } from '../engine/game';
-import { NOVA_REACH, NOVA_TIME, SWING_TIME, ease, swingArc, waveRadius } from '../engine/hitbox';
+import { FIREWALL_R, NOVA_REACH, NOVA_TIME, SWING_TIME, ease, swingArc, waveRadius } from '../engine/hitbox';
 import { look, theme } from '../themes/active';
 import { ART, disc, line, ring, sprite } from './art';
 
@@ -152,6 +152,13 @@ export function push(game: Game, list: Fx[]) {
         add(0.4, (g, t) => ring(g, x, y + 3, 4 + ease(t) * 16, '#fbd34a', t < 0.5 ? 2 : 1));
         label(x, y - 22, `+${f.value} ${theme.ui.coins.toLowerCase()}`, '#fbd34a', 0.95, 1.2);
         break;
+      case 'block':
+        // El disparo se deshace en chispas justo donde toca las llamas.
+        burst(f.x * ART, f.y * ART - 3, 12, ['#fbd34a', '#f7922d', '#fff3da'], 75, 0.3, -40, a, 2.4);
+        add(0.2, (g, t) => ring(g, f.x * ART, f.y * ART - 3, 2 + ease(t) * 8, `rgba(255,243,218,${1 - t})`, t < 0.5 ? 2 : 1));
+        break;
+      case 'burn': burst(x, y, 10, ['#fbd34a', '#f7922d', '#c4512a'], 45, 0.45, -120); break;
+      case 'drain': label(x - 9, y + 4, `-${f.value} ${theme.words.energy}`, '#c58cff', 0.85, 1.1); break;
       case 'coins':
         label(x + 7, y + 2, `+${f.value}`, '#fbd34a', 0.7, 0.55);
         break;
@@ -248,11 +255,12 @@ function skill(game: Game, f: Fx, x: number, y: number) {
       shake = 5;
       break;
     }
-    case 'shield': // el muro se levanta ladrillo a ladrillo; luego lo pinta el renderizador
-      add(0.45, (g, t, ox, oy) => { ring(g, ox, oy, 28 - ease(t) * 15, '#f7922d', 3); ring(g, ox, oy, 6 + ease(t) * 26, '#fbd34a'); }, true);
+    case 'shield': // el anillo de llamas prende; luego lo pinta el renderizador
+      add(0.45, (g, t, ox, oy) => { ring(g, ox, oy, 6 + ease(t) * (FIREWALL_R * ART - 6), '#fbd34a', t < 0.6 ? 3 : 1); }, true);
       burst(x, y, 18, ['#f7922d', '#fbd34a'], 70, 0.5, -60);
       break;
-    case 'reveal': // nmap: barrido de radar
+    case 'reveal': // nmap: barrido de radar, y destello en cada casilla que limpia
+      for (const c of f.targets ?? []) add(0.9, (g, t) => { ring(g, c.x * ART, c.y * ART - 3, 2 + ease(t) * 7, `rgba(168,236,90,${1 - t})`, 2); });
       add(1.1, (g, t) => {
         const r = 8 + ease(t) * 130, a0 = t * 11;
         ring(g, x, y, r, '#a8ec5a', t < 0.7 ? 2 : 1); ring(g, x, y, r * 0.6, '#4e8f2e');
@@ -260,7 +268,18 @@ function skill(game: Game, f: Fx, x: number, y: number) {
         for (const e of game.s.enemies) if (Math.hypot(e.x * ART - x, e.y * ART - y) < r && t < 0.9) ring(g, e.x * ART, e.y * ART - 5, 9, '#ff7a5c');
       });
       break;
-    case 'heal': // rollback: las flechas giran hacia atrás
+    case 'rewind': { // la cinta va hacia atrás: ecos por el camino de vuelta y flechas girando al llegar
+      const path = (f.targets ?? []).map(t => ({ x: t.x * ART, y: t.y * ART })), img = sprite(game.cls.sprite, 0, true);
+      add(0.55, (g, t) => {
+        for (let i = 0; i < path.length; i++) {
+          const head = t * (path.length + 4) - i;
+          if (head < 0 || head > 4) continue;
+          if (i) line(g, path[i - 1].x, path[i - 1].y + 4, path[i].x, path[i].y + 4, `rgba(134,243,230,${0.7 * (1 - head / 4)})`, 2);
+          g.globalAlpha = 0.45 * (1 - head / 4);
+          g.drawImage(img, Math.round(path[i].x - img.width / 2), Math.round(path[i].y + 7 - img.height));
+          g.globalAlpha = 1;
+        }
+      });
       add(0.9, (g, t, ox, oy) => {
         for (let k = 0; k < 3; k++) {
           const a0 = -t * 9 + k * 2.1, r = 24 - t * 12;
@@ -269,8 +288,10 @@ function skill(game: Game, f: Fx, x: number, y: number) {
           for (const s of [0.7, 2.4]) line(g, hx, hy, hx + Math.cos(a0 + s) * 5, hy + Math.sin(a0 + s) * 5, '#fff3da');
         }
       }, true);
+      if (f.value) label(x, y - 8, `+${f.value}`, '#a8ec5a', 1.2, 1);
       crosses(['#86f3e6', '#a8ec5a']);
       break;
+    }
   }
 }
 

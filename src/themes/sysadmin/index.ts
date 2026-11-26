@@ -54,6 +54,7 @@ export const sysadmin: Theme = {
     noCoins: 'No tienes suficientes créditos.',
     noShop: 'Aquí no hay nadie que compre ni venda.',
     shopFound: 'Una máquina expendedora todavía funciona.',
+    scanned: 'Este piso ya está escaneado.',
   },
   ui: {
     tagline: 'Un servidor infectado. Cinco niveles. Sin backups de tu vida.',
@@ -71,15 +72,15 @@ export const sysadmin: Theme = {
     { id: 'sysadmin', name: 'SysAdmin', sprite: 'sysadmin', desc: 'Aguanta golpes. Cuerpo a cuerpo.',
       hp: 40, cpu: 10, atk: 7, def: 2, range: 1, speed: 4.6, skills: [
         { id: 'kill', name: 'kill -9', desc: 'Golpe brutal a un enemigo cercano.', cost: 4, kind: 'strike', power: 2.2 },
-        { id: 'firewall', name: 'Firewall', desc: '+4 de defensa durante 5 segundos.', cost: 4, kind: 'shield', power: 4 }], weapons: WEAPONS.sysadmin },
+        { id: 'firewall', name: 'Firewall', desc: 'Anillo de llamas 5 s: para los disparos, quema a quien lo toca y da +4 de defensa.', cost: 4, kind: 'shield', power: 4 }], weapons: WEAPONS.sysadmin },
     { id: 'pentester', name: 'Pentester', sprite: 'pentester', desc: 'Ataca a distancia. Frágil.',
       hp: 30, cpu: 12, atk: 6, def: 1, range: 4, speed: 5.2, skills: [
         { id: 'exploit', name: 'Exploit', desc: 'Disparo potente que ignora la defensa.', cost: 5, kind: 'pierce', power: 1.8 },
-        { id: 'nmap', name: 'nmap', desc: 'Revela el piso y limpia la infección cercana.', cost: 4, kind: 'reveal', power: 3 }], weapons: WEAPONS.pentester },
-    { id: 'devops', name: 'DevOps', sprite: 'devops', desc: 'Equilibrado. Se cura y daña en área.',
+        { id: 'nmap', name: 'nmap', desc: 'Revela el piso, marca objetos, cajas, tienda y salida, y limpia la infección cercana.', cost: 4, kind: 'reveal', power: 3 }], weapons: WEAPONS.pentester },
+    { id: 'devops', name: 'DevOps', sprite: 'devops', desc: 'Equilibrado. Daña en área y rebobina sus errores.',
       hp: 38, cpu: 14, atk: 7, def: 2, range: 1, speed: 4.9, skills: [
         { id: 'purge', name: 'docker prune', desc: 'Daña a todos los enemigos cercanos.', cost: 5, kind: 'nova', power: 1.6 },
-        { id: 'rollback', name: 'rollback', desc: 'Recupera el 40 % de integridad.', cost: 6, kind: 'heal', power: 0.4 }], weapons: WEAPONS.devops },
+        { id: 'rollback', name: 'rollback', desc: 'Vuelve donde estabas hace 3 s, recupera la integridad perdida (mínimo 20 %) y te hace intocable 1 s.', cost: 6, kind: 'rewind', power: 0 }], weapons: WEAPONS.devops },
   ],
   enemies: [
     { id: 'bug', name: 'Bug', sprite: 'bug', behaviour: 'chase', hp: 9, atk: 8, def: 0, xp: 4, minFloor: 1, speed: 3.25,

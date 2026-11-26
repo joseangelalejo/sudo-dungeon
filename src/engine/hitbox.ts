@@ -8,6 +8,10 @@ export const SWING_TIME = 0.26;
 /** La media luna recorre 2,7 radianes (unos 155 grados) centrados en la dirección del ataque. */
 const SWING_SPAN = 2.7;
 export const NOVA_REACH = 2.6, NOVA_TIME = 0.55;
+/** Lo que recorre un disparo enemigo: algo más que la distancia desde la que dispara. */
+export const shotTravel = (shot: { range: number }) => shot.range + 2.4;
+/** Radio del anillo de llamas del cortafuegos: ahí se paran los disparos y ahí quema. */
+export const FIREWALL_R = 1.05;
 
 export const ease = (t: number) => 1 - (1 - t) ** 3;
 /** Extremos visibles de la media luna en el instante t (0..1): `from` es la cola y `to` la punta. */

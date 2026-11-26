@@ -1,7 +1,7 @@
 import type { EffectKind, PatchKind } from './gear';
 export interface Pos { x: number; y: number }
 export type ClassId = string;
-export type SkillKind = 'strike' | 'shield' | 'pierce' | 'reveal' | 'heal' | 'nova';
+export type SkillKind = 'strike' | 'shield' | 'pierce' | 'reveal' | 'rewind' | 'nova';
 export interface SkillDef { id: string; name: string; desc: string; cost: number; kind: SkillKind; power: number }
 /**
  * Un arma define el ataque básico: forma, ritmo y daño. Distancias en casillas y tiempos en segundos.
@@ -81,7 +81,7 @@ export interface ThemeText {
   bagFull: string; wears: (name: string) => string; stored: (name: string) => string;
   chest: (coins: number) => string; patched: (name: string) => string;
   bought: (name: string, price: number) => string; sold: (name: string, price: number) => string;
-  noCoins: string; noShop: string; shopFound: string;
+  noCoins: string; noShop: string; shopFound: string; scanned: string;
 }
 export interface RunReport { className: string; floor: number; level: number; seconds: number; kills: number; cause: string; seed: number }
 /** Textos de la interfaz propios de la ambientación. */
@@ -105,6 +105,8 @@ export interface Enemy extends Pos {
   cooldown: number; special: number; stun: number; flash: number; kx: number; ky: number;
   /** Ataque en curso. Opcional: las partidas guardadas antes no lo tienen. */
   act?: EnemyAct | null;
+  /** Espera hasta que las llamas del cortafuegos puedan volver a quemarlo. */
+  burn?: number;
 }
 export interface EnemyAct { kind: 'melee' | 'shot'; phase: 'wind' | 'strike'; age: number; dx: number; dy: number; hit?: boolean }
 export interface Projectile extends Pos {
@@ -121,6 +123,9 @@ export interface Dash {
   /** Desde dónde salió y a quién ha herido ya (esquivas que hacen daño). */
   from?: Pos; hits?: number[];
 }
+export interface Moment extends Pos { hp: number }
+/** Algo que un escaneo ha localizado. `sprite` es el de un objeto suelto (o el disfraz de un emboscador). */
+export type Mark = Pos & { kind: 'item' | 'gear' | 'chest' | 'shop' | 'stairs'; sprite?: string; gear?: Gear };
 /** Onda de área en curso. */
 export interface Wave extends Pos { age: number; damage: number; hits: number[] }
 export interface Input { mx: number; my: number; aim: Pos | null; attack: boolean; /** Se ha pulsado esquivar. */ dodge?: boolean }
@@ -132,6 +137,8 @@ export interface Player extends Pos {
   dirX: number; dirY: number; attackCd: number; skillCd: number; invuln: number; hazardCd: number;
   /** Opcional: las partidas guardadas antes no lo tienen. */
   swing?: Swing | null;
+  /** Por dónde has pasado y con cuánta integridad, para poder rebobinar. */
+  history?: Moment[];
   /** Arma elegida al empezar el intento. */
   arm?: string;
   dash?: Dash | null; dashCd?: number; dashBuffer?: number;
@@ -145,7 +152,7 @@ export interface Player extends Pos {
   /** El ataque en curso aún puede soltar su descarga: a cuántos. */
   arc?: number;
 }
-export type GameEvent = 'shoot' | 'swing' | 'hit' | 'hurt' | 'kill' | 'pickup' | 'use' | 'skill' | 'stairs' | 'levelup' | 'death' | 'win' | 'deny'
+export type GameEvent = 'shoot' | 'swing' | 'hit' | 'hurt' | 'kill' | 'pickup' | 'use' | 'skill' | 'stairs' | 'levelup' | 'death' | 'win' | 'deny' | 'block' | 'burn' | 'rewind'
   | 'whip' | 'heavy' | 'blast' | 'spread' | 'dodge' | 'evade' | 'warn' | 'bite' | 'quake' | 'lunge'
   | 'chain' | 'burst' | 'chest' | 'equip' | 'patch' | 'buy' | 'sell';
 export interface GameState {
@@ -161,5 +168,7 @@ export interface GameState {
   built?: number;
   /** Parches entre los que hay que elegir; mientras tanto la partida no avanza. */
   offer?: string[] | null;
+  /** Piso escaneado: mientras estés en él, se marca lo que queda por recoger. */
+  scanned?: number;
   log: string[]; status: 'playing' | 'dead' | 'won'; cause: string;
 }

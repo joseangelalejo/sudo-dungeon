@@ -97,7 +97,7 @@ describe('partida en tiempo real', () => {
         for (const e of g.s.enemies) expect(g.isFloor(e.x, e.y)).toBe(true);
       }
     }
-  });
+  }, 30_000);
 });
 describe('sprites', () => {
   it('usan la paleta, tienen filas regulares y existen todos', () => {

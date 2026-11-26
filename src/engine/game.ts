@@ -1,8 +1,8 @@
 import { canSee, lineOfSight, reveal, tileOf } from './fov';
 import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
-import { NOVA_REACH, NOVA_TIME, enemyZone, radiusOf, slamRadius, swingArc, thrustLength, touchCircle, touchSector, touchSegment, waveRadius } from './hitbox';
-import type { ClassId, Enemy, EnemyAct, EnemyAttack, GameEvent, GameState, Gear, Input, Pos, Projectile, Pulse, Theme, WeaponDef } from './types';
+import { FIREWALL_R, NOVA_REACH, NOVA_TIME, enemyZone, radiusOf, shotTravel, slamRadius, swingArc, thrustLength, touchCircle, touchSector, touchSegment, waveRadius } from './hitbox';
+import type { ClassId, Enemy, EnemyAct, EnemyAttack, GameEvent, GameState, Gear, Input, Mark, Pos, Projectile, Pulse, Theme, WeaponDef } from './types';
 import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
 
@@ -12,11 +12,20 @@ export const SHOP_REACH = 1.3, CHEST_REACH = 0.75;
 const SHARDS_FOR_BOSS = 10;
 /** Lo que ganan los enemigos por cada piso bajado: vida (el jefe, la mitad) y daño. */
 export const FLOOR_HP = 0.14, BOSS_HP = 0.07, FLOOR_DAMAGE = 1;
+/** Las llamas del cortafuegos queman cada BURN_EVERY segundos con esta parte de tu ataque. */
+export const BURN_EVERY = 0.5, BURN_PART = 0.4;
+/** Rebobinar: cuánto tiempo atrás vuelves, lo mínimo que curas y cuánto quedas intocable. */
+export const REWIND_TIME = 3, REWIND_HEAL = 0.2, REWIND_SAFE = 1;
+/** Con cuánta antelación avisa el jefe de su ráfaga, y cada cuánto la repite. */
+export const BURST_WARN = 0.8, BURST_EVERY = 4.5;
 /** Paso fijo de simulación: mismas entradas y semilla dan la misma partida. */
 export const TICK_RATE = 60, DT = 1 / TICK_RATE;
 export const PLAYER_R = 0.3, ENEMY_R = 0.32, BOSS_R = 0.45;
 /** Radio del cuerpo para recibir golpes. Cubre lo que se ve del sprite; es mayor que el de colisión. */
 export const HURT_R = 0.42, BOSS_HURT_R = 0.68;
+/** Cada cuántos ticks se apunta por dónde vas. */
+const MOMENT_TICKS = 15;
+const DRAIN = 2;
 const HAZARD_CAP = 60, INVULN = 0.8, STRIKE_REACH = 1.9;
 /** Esquiva: recorre DODGE_DIST en DODGE_TIME; es intocable algo más (DODGE_SAFE) y tarda DODGE_COOLDOWN en volver. */
 export const DODGE_DIST = 2.3, DODGE_TIME = 0.18, DODGE_SAFE = 0.28, DODGE_COOLDOWN = 0.9;
@@ -35,7 +44,8 @@ const mid = (p: Pos): Pos => ({ x: p.x + 0.5, y: p.y + 0.5 });
 /** Aviso visual para la interfaz. No forma parte del guardado ni afecta a las reglas. */
 export interface Fx {
   kind: 'slash' | 'muzzle' | 'impact' | 'damage' | 'die' | 'hurt' | 'wake' | 'enemyshot' | 'nova' | 'skill' | 'item' | 'text' | 'levelup' | 'wall'
-    | 'dodge' | 'evade' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt' | 'chain' | 'burst' | 'chest' | 'coins' | 'equip';
+    | 'dodge' | 'evade' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt' | 'chain' | 'burst' | 'chest' | 'coins' | 'equip'
+    | 'block' | 'burn' | 'drain';
   x: number; y: number; angle?: number; value?: number; text?: string; id?: string; targets?: Pos[];
 }
 
@@ -146,6 +156,27 @@ export class Game {
   get nearShop() { const shop = this.s.shop; return !!shop && dist(this.s.player, shop) < SHOP_REACH; }
   /** Hay algo que elegir antes de seguir. */
   get choosing() { return !!this.s.offer?.length; }
+  /** El cortafuegos está levantado. */
+  get firewall() { return this.s.player.shield > 0 && this.s.player.shieldTurns > 0; }
+  get scanned() { return this.s.scanned === this.s.floor; }
+  /** Lo que el escaneo tiene localizado. Un emboscador dormido engaña también al escáner: sale como lo que aparenta. */
+  scan(): Mark[] {
+    const s = this.s;
+    if (!this.scanned) return [];
+    const marks: Mark[] = [
+      ...s.items.map(i => ({ x: i.x, y: i.y, kind: 'item' as const, sprite: this.itemDef(i.def).sprite })),
+      ...s.enemies.flatMap(e => {
+        const d = this.enemyDef(e);
+        return !e.awake && d.disguise ? [{ x: e.x, y: e.y, kind: 'item' as const, sprite: d.disguise }] : [];
+      }),
+      ...s.loot!.map(l => ({ x: l.x, y: l.y, kind: 'gear' as const, gear: l.gear })),
+      ...s.chests!.filter(c => !c.open).map(c => ({ x: c.x, y: c.y, kind: 'chest' as const })),
+    ];
+    if (s.shop) marks.push({ x: s.shop.x, y: s.shop.y, kind: 'shop' });
+    if (s.stairs) marks.push({ ...mid(s.stairs), kind: 'stairs' });
+    return marks;
+  }
+  private moment() { const p = this.s.player; return { x: p.x, y: p.y, hp: p.hp }; }
   log(m: string) { if (this.s.log[this.s.log.length - 1] === m) return; this.s.log.push(m); if (this.s.log.length > 30) this.s.log.shift(); }
   private idx(p: Pos) { return Math.floor(p.y) * this.s.w + Math.floor(p.x); }
   isFloor(x: number, y: number) { return x >= 0 && y >= 0 && x < this.s.w && y < this.s.h && this.s.tiles[Math.floor(y) * this.s.w + Math.floor(x)] === FLOOR; }
@@ -167,6 +198,8 @@ export class Game {
     s.chests = []; s.loot = []; s.pulses = []; s.shop = null; s.built = s.floor;
     Object.assign(s.player, mid(center(rooms[0])));
     s.player.invuln = 1;
+    // No se puede rebobinar a otro piso.
+    s.player.history = [this.moment()];
     const end = center(rooms[rooms.length - 1]);
     s.stairs = last ? null : end;
 
@@ -230,6 +263,11 @@ export class Game {
       if (input.attack || aim) this.attack(aim);
     }
     this.updateSwing();
+    if (s.ticks % MOMENT_TICKS === 0) {
+      const history = (p.history ??= []);
+      history.push(this.moment());
+      history.splice(0, history.length - (REWIND_TIME * TICK_RATE) / MOMENT_TICKS);
+    }
     this.updateWave();
     this.updatePulses();
 
@@ -240,6 +278,7 @@ export class Game {
 
     this.updateProjectiles();
     for (const e of [...s.enemies]) this.updateEnemy(e);
+    this.updateFirewall();
     if (s.ticks % (TICK_RATE * 3) === 0) this.spreadHazard();
     if (s.status === 'playing' && !this.dashing && s.hazard[this.idx(p)] && !p.hazardCd) {
       p.hazardCd = 0.8; this.hurt(HAZARD_DAMAGE, this.theme.words.hazard, true);
@@ -442,6 +481,19 @@ export class Game {
     if (w.age >= NOVA_TIME) this.s.wave = null;
   }
 
+  /** Quien toca el anillo de llamas se quema, una y otra vez mientras siga ahí. No empuja ni aturde. */
+  private updateFirewall() {
+    const p = this.s.player;
+    for (const e of [...this.s.enemies]) {
+      if (e.burn) e.burn = Math.max(0, e.burn - DT);
+      if (e.burn || !this.firewall || this.s.status !== 'playing') continue;
+      const at = touchCircle(p, FIREWALL_R, e, this.hurtRadius(e));
+      if (!at || !this.clearPath(p, at)) continue;
+      e.burn = BURN_EVERY;
+      this.damage(e, Math.max(1, Math.round(this.attackPower * BURN_PART)), true, undefined, 0, 0, 1, false, false, true);
+    }
+  }
+
   /** Estallidos de efectos: crecen como se dibujan y hieren al llegar a cada cuerpo, sin atravesar paredes. */
   private updatePulses() {
     for (const q of this.s.pulses!) {
@@ -502,15 +554,16 @@ export class Game {
     if (path.length) { this.show('chain', start, { targets: path }); this.events.push('chain'); }
   }
 
-  private damage(e: Enemy, raw: number, pierce = false, push?: Pos, knock = 5, stun = 0.08, armor = 1, direct = false, critical = false) {
+  private damage(e: Enemy, raw: number, pierce = false, push?: Pos, knock = 5, stun = 0.08, armor = 1, direct = false, critical = false, burnt = false) {
     if (!this.s.enemies.includes(e)) return;
     const d = this.enemyDef(e);
     const dmg = Math.max(1, raw + int(this.s, -1, 1) - (pierce ? 0 : Math.round(d.def * armor)));
     e.hp -= dmg; e.awake = true; e.flash = 0.12;
     if (push && d.behaviour !== 'boss') { e.kx = push.x * knock; e.ky = push.y * knock; e.stun = Math.max(e.stun, stun); }
-    this.events.push('hit');
+    // Una quemadura tiene su propio sonido y no congela la imagen como un golpe.
+    this.events.push(burnt ? 'burn' : 'hit');
     this.show('damage', e, { value: dmg, id: critical ? 'crit' : undefined });
-    this.show('impact', e, { id: d.id, angle: push ? Math.atan2(push.y, push.x) : undefined });
+    this.show(burnt ? 'burn' : 'impact', e, { id: d.id, angle: push ? Math.atan2(push.y, push.x) : undefined });
     if (e.hp > 0) return;
     this.show('die', e, { id: d.id });
     this.s.enemies = this.s.enemies.filter(o => o !== e);
@@ -767,7 +820,7 @@ export class Game {
     if (this.s.status !== 'playing' || this.choosing || p.skillCd > 0) return false;
     const cost = this.skillCost(slot);
     if (p.cpu < cost) return this.deny(this.theme.text.noEnergy);
-    let struck: Pos[] = [], angle: number | undefined;
+    let struck: Pos[] = [], angle: number | undefined, healed: number | undefined;
     switch (k.kind) {
       case 'strike': {
         // Alcance propio de 1,9; un cuerpo más grande se alcanza antes.
@@ -795,26 +848,49 @@ export class Game {
         break;
       }
       case 'shield': p.shield = k.power; p.shieldTurns = 5; break;
-      case 'reveal': this.s.seen.fill(1); this.cleanse(k.power); break;
-      case 'heal':
-        if (p.hp >= p.maxHp) return this.deny(this.theme.text.maxed);
-        p.hp = Math.min(p.maxHp, p.hp + Math.ceil(p.maxHp * k.power));
+      case 'reveal': {
+        if (this.scanned && !this.dirty(k.power).length) return this.deny(this.theme.text.scanned);
+        this.s.seen.fill(1); this.s.scanned = this.s.floor;
+        struck = this.cleanse(k.power);
         break;
+      }
+      case 'rewind': ({ path: struck, healed } = this.rewind()); break;
     }
     p.cpu -= cost; p.skillCd = 0.5;
     this.log(this.theme.text.cast(k.name));
-    this.show('skill', p, { id: k.kind, text: k.name, targets: struck, angle });
+    this.show('skill', p, { id: k.kind, text: k.name, targets: struck, angle, value: healed });
     this.events.push('skill');
+    if (k.kind === 'rewind') this.events.push('rewind');
     return true;
   }
 
-  /** Devuelve cuántas casillas infectadas ha limpiado. */
-  private cleanse(radius: number) {
-    const at = tileOf(this.s.player);
-    let cleaned = 0;
-    for (let i = 0; i < this.s.hazard.length; i++)
-      if (this.s.hazard[i] && Math.max(Math.abs(i % this.s.w - at.x), Math.abs(Math.floor(i / this.s.w) - at.y)) <= radius) { this.s.hazard[i] = 0; cleaned++; }
-    return cleaned;
+  /**
+   * Vuelve al sitio de hace REWIND_TIME segundos y recupera la integridad que tenías entonces (como poco,
+   * REWIND_HEAL). Lo que ha pasado con los demás no se deshace. Corta el golpe y la esquiva en curso.
+   */
+  private rewind(): { path: Pos[]; healed: number } {
+    const p = this.s.player, history = p.history ?? [], past = history[0], before = p.hp;
+    // El camino de vuelta, empezando donde estás: lo usa la animación.
+    const path = [this.moment(), ...[...history].reverse()].map(m => ({ x: m.x, y: m.y }));
+    if (past && this.fits(past.x, past.y, PLAYER_R)) { p.x = past.x; p.y = past.y; }
+    p.hp = Math.min(p.maxHp, Math.max(past?.hp ?? 0, p.hp + Math.ceil(p.maxHp * REWIND_HEAL)));
+    p.invuln = Math.max(p.invuln, REWIND_SAFE); p.hazardCd = Math.max(p.hazardCd, REWIND_SAFE);
+    p.dash = null;
+    if (p.swing) p.swing.age = SWING_DONE;
+    p.history = [this.moment()];
+    reveal(this.s);
+    return { path, healed: p.hp - before };
+  }
+
+  /** Casillas infectadas dentro del círculo de ese radio. */
+  private dirty(radius: number): number[] {
+    const p = this.s.player, w = this.s.w;
+    return this.s.hazard.flatMap((v, i) => (v && dist(p, { x: (i % w) + 0.5, y: Math.floor(i / w) + 0.5 }) <= radius + 0.5 ? [i] : []));
+  }
+
+  /** Limpia la infección del círculo y devuelve dónde estaba. */
+  private cleanse(radius: number): Pos[] {
+    return this.dirty(radius).map(i => { this.s.hazard[i] = 0; return mid({ x: i % this.s.w, y: Math.floor(i / this.s.w) }); });
   }
 
   use(slot: number): boolean {
@@ -828,7 +904,9 @@ export class Game {
       if (p.cpu >= p.maxCpu) return this.deny(this.theme.text.maxed);
       p.cpu = Math.min(p.maxCpu, p.cpu + d.power);
     } else if (d.kind === 'cleanse') {
-      const cleaned = this.cleanse(d.power), threats = this.targets(d.power);
+      const p0 = this.s.player;
+      const threats = this.s.enemies.filter(e => { const at = touchCircle(p0, d.power, e, this.hurtRadius(e)); return !!at && this.clearPath(p0, at); });
+      const cleaned = this.cleanse(d.power).length;
       if (!cleaned && !threats.length) return this.deny(this.theme.text.nothingToClean);
       for (const t of threats) this.damage(t, 6, true);
     } else return false; // Armas y armaduras se equipan al recogerlas: no se consumen.
@@ -879,6 +957,11 @@ export class Game {
           this.strike(e, b.damage, b.pierce, unit(b.vx, b.vy), b.knock, b.stun, b.armor);
           if (!b.pierce) continue;
         }
+      } else if (this.firewall && dist(s.player, b) <= FIREWALL_R + 0.12) {
+        // El disparo se quema en las llamas.
+        this.show('block', b, { angle: Math.atan2(b.y - s.player.y, b.x - s.player.x) });
+        this.events.push('block');
+        continue;
       } else if (dist(s.player, b) < PLAYER_R + 0.12) {
         // Esquivando, la bala pasa de largo.
         if (this.evading) this.evaded();
@@ -910,9 +993,11 @@ export class Game {
     const toPlayer = unit(p.x - e.x, p.y - e.y);
 
     if (d.behaviour === 'boss') {
+      const before = e.special;
       e.special -= DT;
+      if (before > BURST_WARN && e.special <= BURST_WARN) this.events.push('warn');
       if (e.special <= 0) {
-        e.special = 4.5;
+        e.special = BURST_EVERY;
         // Ráfaga en todas direcciones y un proceso hijo.
         for (let i = 0; i < 10; i++) {
           const a = (i / 10) * Math.PI * 2 + random(s);
@@ -978,7 +1063,7 @@ export class Game {
       if (act.age < shot.windup - 0.22) { const to = unit(p.x - e.x, p.y - e.y); act.dx = to.x; act.dy = to.y; }
       if (act.age < shot.windup) return;
       const dir = { x: act.dx, y: act.dy };
-      this.shoot(e, dir, shot.speed, (shot.range + 2.4) / shot.speed, this.enemyPower(d.atk), false, d.name);
+      this.shoot(e, dir, shot.speed, shotTravel(shot) / shot.speed, this.enemyPower(d.atk), false, d.name);
       this.events.push('shoot'); this.show('enemyshot', e, { angle: Math.atan2(dir.y, dir.x) });
       e.act = null; e.cooldown = shot.recover;
       return;
@@ -1005,7 +1090,10 @@ export class Game {
 
   private strikePlayer(e: Enemy) {
     const d = this.enemyDef(e);
-    if (this.hit(this.enemyPower(d.atk), d.name) && d.behaviour === 'drainer') this.s.player.cpu = Math.max(0, this.s.player.cpu - 2);
+    const p = this.s.player;
+    if (!this.hit(this.enemyPower(d.atk), d.name) || d.behaviour !== 'drainer') return;
+    const taken = Math.min(DRAIN, p.cpu);
+    if (taken) { p.cpu -= taken; this.show('drain', p, { value: taken }); }
   }
 
   /** Distancias en casillas hasta el jugador; se recalculan solo cuando cambia de casilla. */

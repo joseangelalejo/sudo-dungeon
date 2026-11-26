@@ -93,6 +93,11 @@ const SOUNDS: Record<GameEvent, () => void> = {
   patch: () => arp([64, 68, 71, 76, 80, 83], 0.05, 'triangle'),
   buy: () => arp([83, 88, 91], 0.05),
   sell: () => arp([88, 83, 76], 0.05),
+  // Disparo que se quema en el cortafuegos, y alguien que se tuesta en él.
+  block: () => { noiseHit(0.12, 3800, 0.2, 'bandpass', 900); tone(620, 0.07, 'triangle', 0.12, 0, 240); },
+  burn: () => noiseHit(0.16, 2200, 0.16, 'bandpass', 600),
+  // Cinta rebobinando: notas que suben deprisa.
+  rewind: () => { arp([52, 59, 64, 71, 76], 0.035, 'sawtooth'); noiseHit(0.22, 500, 0.12, 'bandpass', 4200); },
 };
 const lastPlayed = new Map<GameEvent, number>();
 export function sfx(e: GameEvent) {

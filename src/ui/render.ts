@@ -1,8 +1,8 @@
 import { canSee } from '../engine/fov';
-import { enemyZone, radiusOf, slamRadius, thrustLength } from '../engine/hitbox';
+import { FIREWALL_R, enemyZone, radiusOf, shotTravel, slamRadius, thrustLength } from '../engine/hitbox';
 import { EFFECTS } from '../engine/gear';
-import { DODGE_SAFE, type Game } from '../engine/game';
-import type { Gear, Pos, Rarity } from '../engine/types';
+import { BURST_WARN, DODGE_SAFE, type Game } from '../engine/game';
+import type { Gear, Mark, Pos, Rarity } from '../engine/types';
 import { look } from '../themes/active';
 import { ART, disc, frames, line, makeCanvas, noise, ring, sprite } from './art';
 import * as fx from './fx';
@@ -63,6 +63,79 @@ function dashTrail(g: CanvasRenderingContext2D, game: Game, me: Pos, cx: number,
   line(g, a.x, a.y, b.x, b.y, `rgba(255,243,218,${fade})`, 1);
 }
 /**
+ * Cortafuegos: un anillo cerrado de llamas. Su borde es el radio en el que se paran los disparos y se queman
+ * los enemigos. Se pinta en dos mitades: la de atrás queda detrás del personaje.
+ */
+function firewall(g: CanvasRenderingContext2D, x: number, y: number, now: number, front: boolean) {
+  const r = FIREWALL_R * ART, TAU = Math.PI * 2;
+  const [from, to] = front ? [0, Math.PI] : [Math.PI, TAU];
+  if (!front) disc(g, x, y, r, 'rgba(247,146,45,.13)');
+  ring(g, x, y, r, '#8f2a24', 3, from, to); ring(g, x, y, r, '#f7922d', 1, from, to);
+  for (let i = 0; i < 20; i++) {
+    const a = (now / 900 + (i / 20) * TAU) % TAU;
+    if ((a < Math.PI) !== front) continue;
+    const fxp = Math.round(x + Math.cos(a) * r), fyp = Math.round(y + Math.sin(a) * r), lick = (Math.floor(now / 80) + i * 3) % 4;
+    if (i % 2) { g.fillStyle = '#160d10'; g.fillRect(fxp - 3, fyp - 2, 6, 4); g.fillStyle = '#c4512a'; g.fillRect(fxp - 2, fyp - 1, 4, 2); }
+    g.fillStyle = '#f7922d'; g.fillRect(fxp - 1, fyp - 3 - lick, 3, 3 + lick);
+    g.fillStyle = '#fbd34a'; g.fillRect(fxp, fyp - 1 - lick, 1, 2 + lick);
+  }
+}
+
+/** Eco de rollback: dónde acabarías si lo usaras ahora. Solo si se puede usar y está lo bastante lejos. */
+function echo(g: CanvasRenderingContext2D, game: Game, cx: number, cy: number, now: number) {
+  const p = game.s.player, slot = game.cls.skills.findIndex(k => k.kind === 'rewind') as -1 | 0 | 1, past = p.history?.[0];
+  if (slot < 0 || !past || p.cpu < game.skillCost(slot as 0 | 1) || Math.hypot(past.x - p.x, past.y - p.y) < 0.9) return;
+  const x = past.x * ART - cx, y = past.y * ART - cy, img = sprite(game.cls.sprite, 0, true);
+  ring(g, x, y + 5, 7, 'rgba(134,243,230,.55)', 1);
+  const a = -now / 300;
+  ring(g, x, y + 5, 10, 'rgba(134,243,230,.8)', 1, a, a + 2.2);
+  g.globalAlpha = 0.28 + Math.sin(now / 250) * 0.06;
+  g.drawImage(img, Math.round(x - img.width / 2), Math.round(y + 7 - img.height));
+  g.globalAlpha = 1;
+}
+
+const MARK_COLOR: Record<Mark['kind'], string> = { item: '#a8ec5a', gear: '#fbd34a', chest: '#f7922d', shop: '#86f3e6', stairs: '#fff3da' };
+/** De más a menos importante: si dos flechas coinciden en el borde, se queda la primera. */
+const MARK_ORDER: Mark['kind'][] = ['stairs', 'shop', 'gear', 'chest', 'item'];
+/**
+ * Lo localizado por el escáner, por encima de la niebla. Lo que ya estás viendo no se marca. Lo que queda
+ * fuera de la pantalla se señala con una flecha en el borde, hacia donde está.
+ */
+function scanned(g: CanvasRenderingContext2D, game: Game, cx: number, cy: number, now: number, viewW: number, viewH: number) {
+  const marks = game.scan().sort((a, b) => MARK_ORDER.indexOf(a.kind) - MARK_ORDER.indexOf(b.kind));
+  if (!marks.length) return;
+  const W = viewW * ART, H = viewH * ART, edge = 11, taken: Pos[] = [];
+  const player = { x: game.s.player.x * ART - cx, y: game.s.player.y * ART - cy };
+  const image = (m: Mark) => m.sprite ? sprite(m.sprite) : m.gear ? sprite(gearSprite(game, m.gear)) : m.kind === 'chest' ? sprite('chest') : m.kind === 'shop' ? sprite('vending') : null;
+  const icon = (m: Mark, x: number, y: number, size: number) => {
+    const img = image(m);
+    if (img) { const k = Math.min(1, size / Math.max(img.width, img.height)); g.drawImage(img, Math.round(x - (img.width * k) / 2), Math.round(y - (img.height * k) / 2), Math.round(img.width * k), Math.round(img.height * k)); }
+    else for (let i = 0; i < 3; i++) { g.fillStyle = MARK_COLOR.stairs; g.fillRect(Math.round(x) - 4 + i, Math.round(y) - 3 + i * 3, 9 - i * 2, 2); } // la salida: una escalera
+  };
+  for (const m of marks) {
+    const x = m.x * ART - cx, y = m.y * ART - cy, color = MARK_COLOR[m.kind];
+    if (x >= 0 && x <= W && y >= 0 && y <= H) {
+      if (canSee(game.s, m)) continue;
+      const k = 8 + (Math.floor(now / 300) % 2);
+      g.globalAlpha = 0.85; icon(m, x, y, 13); g.globalAlpha = 1;
+      g.fillStyle = color;
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) { g.fillRect(Math.round(x + sx * k) - (sx > 0 ? 3 : 0), Math.round(y + sy * k), 4, 1); g.fillRect(Math.round(x + sx * k), Math.round(y + sy * k) - (sy > 0 ? 3 : 0), 1, 4); }
+      continue;
+    }
+    // Fuera de la pantalla: en el borde, sobre la línea que va del jugador al objetivo.
+    const dx = x - player.x, dy = y - player.y;
+    const t = Math.min(dx ? ((dx > 0 ? W - edge : edge) - player.x) / dx : Infinity, dy ? ((dy > 0 ? H - edge : edge) - player.y) / dy : Infinity);
+    const at = { x: player.x + dx * t, y: player.y + dy * t };
+    if (taken.some(o => Math.hypot(o.x - at.x, o.y - at.y) < 15)) continue;
+    taken.push(at);
+    const a = Math.atan2(dy, dx), tip = { x: at.x + Math.cos(a) * 10, y: at.y + Math.sin(a) * 10 };
+    disc(g, at.x, at.y, 7, 'rgba(22,13,16,.82)'); ring(g, at.x, at.y, 7, color, 1);
+    for (const s of [-0.55, 0.55]) line(g, tip.x, tip.y, tip.x - Math.cos(a + s) * 4, tip.y - Math.sin(a + s) * 4, color, 2);
+    icon(m, at.x, at.y, 9);
+  }
+}
+
+/**
  * Avisos de ataque en el suelo. Salen de la misma geometría que decide el daño: lo marcado es lo que golpea.
  * El relleno crece y llega al borde justo en el momento del golpe.
  */
@@ -70,17 +143,29 @@ function telegraphs(g: CanvasRenderingContext2D, game: Game, cx: number, cy: num
   /** Contornos pequeños que se repiten por encima de los personajes: si no, un mordisco queda tapado. */
   const outlines: (() => void)[] = [];
   for (const e of game.s.enemies) {
+    if (e.awake && e.special <= BURST_WARN && game.enemyDef(e).behaviour === 'boss' && canSee(game.s, e)) {
+      // Ráfaga en preparación, en el color de sus disparos: anillos que se cierran sobre él y destellos en todas direcciones.
+      const at = lerp(`e${e.uid}`, e, alpha), x = at.x * ART - cx, y = at.y * ART - cy - 3, k = 1 - Math.max(0, e.special) / BURST_WARN;
+      disc(g, x, y, 8 + 12 * k, `rgba(242,89,159,${0.12 + 0.25 * k})`);
+      for (let i = 0; i < 2; i++) { const t = (k * 2.5 + i / 2) % 1; ring(g, x, y, 46 - 32 * t, `rgba(242,89,159,${0.35 + 0.65 * t})`, 2); }
+      outlines.push(() => {
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2 + now / 500, near = 20, far = near + 6 + 16 * k;
+          line(g, x + Math.cos(a) * near, y + Math.sin(a) * near, x + Math.cos(a) * far, y + Math.sin(a) * far, k > 0.7 && Math.floor(now / 60) % 2 ? '#fff3da' : '#f2599f', 2);
+        }
+      });
+    }
     const act = e.act;
     if (!act || !canSee(game.s, e)) continue;
     const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha), dir = { x: act.dx, y: act.dy };
     const toScreen = (p: Pos) => ({ x: p.x * ART - cx, y: p.y * ART - cy - 3 });
     if (act.kind === 'shot') {
       const shot = d.shot!, locked = act.age >= shot.windup - 0.22;
-      const len = game.reachClear(e, Math.atan2(dir.y, dir.x), shot.range);
+      const len = game.reachClear(e, Math.atan2(dir.y, dir.x), shotTravel(shot));
       const a = toScreen(at), b = toScreen({ x: at.x + dir.x * len, y: at.y + dir.y * len });
       if (locked) line(g, a.x, a.y, b.x, b.y, DANGER, 2);
-      else for (let i = 0; i < 12; i++) {
-        const k = (i + (now / 160) % 1) / 12, x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k;
+      else for (let i = 0; i < 16; i++) {
+        const k = (i + (now / 160) % 1) / 16, x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k;
         g.fillStyle = 'rgba(255,90,60,.8)'; g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
       }
       continue;
@@ -223,6 +308,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   thrustBand(g, game, me, cx, cy);
   pulses(g, game, cx, cy);
   dashTrail(g, game, me, cx, cy);
+  echo(g, game, cx, cy, now);
   const bodies: { y: number; draw: () => void }[] = [];
   for (const o of s.items) if (canSee(s, o)) {
     const x = o.x * ART - cx, y = o.y * ART - cy;
@@ -312,6 +398,9 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     const behind = fx.attack.age < 0.5 && Math.sin(fx.attack.angle) < -0.4;
     const dash = game.dashing;
     shadow(px, py + 6, 6);
+    // En su último segundo parpadea para avisar de que se apaga.
+    const shieldUp = game.firewall && (p.shieldTurns > 1 || !!(Math.floor(now / 100) % 2));
+    if (shieldUp) firewall(g, px, py - 3, now, false);
     if (p.boost && game.effect('failover') >= 0) { // failover activo: aura que se apaga con él
       for (let i = 0; i < 3; i++) {
         const k = (now / 500 + i / 3) % 1;
@@ -323,14 +412,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     stand(sprite(game.cls.sprite, frame), bx, by + 7 - bob, facing, dash ? 1.22 : 1, dash ? 0.8 : 1);
     if (!behind) fx.weapon(g, game, bx, by - 3 - bob, facing);
     g.globalAlpha = 1;
-    if (p.shield) { // cortafuegos: ladrillos en llamas girando
-      const blink = p.shieldTurns > 1.2 || Math.floor(now / 100) % 2;
-      for (let i = 0; i < 8 && blink; i++) {
-        const a = now / 380 + (i / 8) * Math.PI * 2, rx = Math.round(px + Math.cos(a) * 14), ry = Math.round(py - 3 + Math.sin(a) * 9);
-        g.fillStyle = '#160d10'; g.fillRect(rx - 3, ry - 3, 7, 6); g.fillStyle = '#c4512a'; g.fillRect(rx - 2, ry - 2, 5, 4);
-        g.fillStyle = '#fbd34a'; g.fillRect(rx - 1 + (Math.floor(now / 90 + i) % 3 - 1), ry - 5, 2, 3);
-      }
-    }
+    if (shieldUp) firewall(g, px, py - 3, now, true);
   } });
   bodies.sort((a, b) => a.y - b.y).forEach(b => b.draw());
   warnings();
@@ -364,6 +446,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   dark.addColorStop(0, 'rgba(255,176,84,.10)'); dark.addColorStop(0.35, 'rgba(120,56,20,.08)'); dark.addColorStop(1, 'rgba(14,6,10,.62)');
   l.fillStyle = dark; l.fillRect(0, 0, BW, BH);
   g.drawImage(light, 0, 0);
+  scanned(g, game, cx, cy, now, VIEW_W, VIEW_H);
   const tint = fx.damageTint();
   if (tint > 0) {
     const v = g.createRadialGradient(BW / 2, BH / 2, 60, BW / 2, BH / 2, 190);
