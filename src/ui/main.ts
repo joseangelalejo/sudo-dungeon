@@ -448,8 +448,8 @@ function update(force = false) {
       return explain(b, `${k.name}: ${k.desc}`);
     })),
     dodgeButton(),
-    game.nearShop && button(`⏎ ${theme.ui.shop}`, () => openPanel('shop'), 'primary hatch') || '',
-    game.onStairs && button('⏎ Bajar al siguiente piso', () => command(g => g.descend()), 'primary hatch') || '',
+    game.nearShop && button(`⏎ ${theme.ui.shop}`, () => openPanel('shop'), 'primary hatch shophatch') || '',
+    game.onStairs && button('⏎ Bajar al siguiente piso', () => command(g => g.descend()), 'primary hatch stairs') || '',
     h('div', { className: 'inventory' }, ...Array.from({ length: INVENTORY }, (_, i) => {
       const k = stacks[i];
       const b = button('', () => command(g => g.use(i)), `bay${k ? '' : ' off'}`);
@@ -600,7 +600,7 @@ function loop(now: number) {
     }
     // Los efectos se congelan en pausa y en la parada de impacto, pero la muerte y la victoria terminan de animarse.
     if (!paused && !panel && (!frozen || game.s.status !== 'playing')) fx.update(elapsed);
-    view = draw(canvas, game, now, playing() && !frozen && freeze <= 0 ? accumulator / DT : 1, !!(input.mx || input.my) && !paused && !panel && !game.choosing);
+    view = draw(canvas, game, now, playing() && !frozen && freeze <= 0 ? accumulator / DT : 1, !!(input.mx || input.my) && !paused && !panel && !game.choosing, !!touch);
     paintMaps(now);
     paintBoss();
     battle(now);

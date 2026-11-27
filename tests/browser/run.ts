@@ -6,6 +6,7 @@
 import * as act from './act';
 import * as music from './music';
 import * as routes from './routes';
+import * as stairs from './stairs';
 import { basics } from './basics';
 import { checkCount, DEVICES, failures, launch, serve, SHOTS, withPage, type Session } from './lib';
 import { corner, cornerSave, full, fullSave, middle, middleSave, minimap, minimapSave } from './minimap';
@@ -19,6 +20,13 @@ const SCENARIOS: { id: string; save?: () => SaveData; run: (s: Session) => Promi
   { id: 'minimapa-completo', save: fullSave, run: full },
 ];
 const WITH_ACT: typeof SCENARIOS = [
+  { id: 'escalera-cerca', save: stairs.nearSave, run: stairs.near },
+  { id: 'escalera-encima', save: stairs.onSave, run: stairs.on },
+  { id: 'pista-tienda-cerca', save: stairs.shopNearSave, run: stairs.shopNear },
+  { id: 'pista-tienda', save: stairs.shopSave, run: stairs.shop },
+  { id: 'pista-cofre', save: stairs.chestSave, run: stairs.chest },
+  { id: 'pista-objeto', save: stairs.itemSave, run: stairs.item },
+  { id: 'pista-base', run: stairs.base },
   { id: 'acto-nuevo', run: act.newRun },
   { id: 'acto-nube', run: act.cloud },
   ...[1, 2, 3, 4].map(n => ({ id: `acto-piso${n}`, save: act.floorSave(n), run: act.floorRun(n) })),

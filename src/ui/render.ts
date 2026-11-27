@@ -4,6 +4,7 @@ import { EFFECTS } from '../engine/gear';
 import { BURST_WARN, CIPHER_GUARD, COPY_BORN, DODGE_SAFE, type Game } from '../engine/game';
 import { cables, lobMarks, lobsInFlight, remains } from './act';
 import { doors, overFog, resetDoors } from './doors';
+import { drawCues } from './cues';
 import { theme } from '../themes/active';
 import { legacyAir, legacyBody, legacyGround, paper } from './legacy';
 import type { Gear, Mark, Pos, Rarity } from '../engine/types';
@@ -276,7 +277,7 @@ function infection(g: CanvasRenderingContext2D, game: Game, x0: number, y0: numb
   }
 }
 
-export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: number, moving: boolean): View {
+export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: number, moving: boolean, touch = false): View {
   const s = game.s, p = s.player;
   const { w: VIEW_W, h: VIEW_H } = viewSize(), BW = (VIEW_W + 1) * ART, BH = (VIEW_H + 1) * ART;
   if (canvas.width !== VIEW_W * TILE || canvas.height !== VIEW_H * TILE) { canvas.width = VIEW_W * TILE; canvas.height = VIEW_H * TILE; }
@@ -361,7 +362,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   const gates = doors(g, game, theme.ui.rooms, cx, cy, now);
   bodies.push(...gates.bodies);
   /** Nombres de los élites y de las salas a la vista: se escriben al final, a resolución completa. */
-  const tags: { x: number; y: number; text: string; color: string }[] = [...gates.tags];
+  const tags: { x: number; y: number; text: string; color: string; size?: number; keep?: boolean }[] = [...gates.tags];
   for (const e of s.enemies) {
     if (!canSee(s, e)) continue;
     const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha), x = at.x * ART - cx, y = at.y * ART - cy;
@@ -504,6 +505,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   g.drawImage(light, 0, 0);
   overFog(g, game, cx, cy, now, VIEW_W * ART, VIEW_H * ART);
   scanned(g, game, cx, cy, now, VIEW_W, VIEW_H);
+  tags.push(...drawCues(g, game, cx, cy, now, fx.reducedMotion(), touch));
   const tint = fx.damageTint();
   if (tint > 0) {
     const v = g.createRadialGradient(BW / 2, BH / 2, 60, BW / 2, BH / 2, 190);
@@ -519,15 +521,20 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   out.font = `700 17px 'Pixelify Sans', monospace`;
   const written: { x: number; y: number; w: number }[] = [];
   for (const t of tags.sort((a, b) => b.y - a.y)) {
-    const x = (t.x + cx - exactX) * SCALE, w = out.measureText(t.text).width;
-    let y = (t.y + cy - exactY) * SCALE;
+    out.font = `700 ${t.size ?? 17}px 'Pixelify Sans', monospace`;
+    const w = out.measureText(t.text).width;
+    let x = (t.x + cx - exactX) * SCALE, y = (t.y + cy - exactY) * SCALE;
+    // La pista de la salida no se corta en el borde mientras la escalera esté en pantalla.
+    if (t.keep && x > 0 && x < canvas.width && y > -TILE && y < canvas.height) {
+      x = Math.max(w / 2 + 6, Math.min(canvas.width - w / 2 - 6, x)); y = Math.max(12, y);
+    }
     // Si dos élites se juntan, el nombre de arriba sube para no montarse.
     for (let moved = true; moved;) {
       moved = false;
       for (const o of written) if (Math.abs(o.x - x) < (o.w + w) / 2 + 4 && Math.abs(o.y - y) < 17) { y = o.y - 18; moved = true; }
     }
     written.push({ x, y, w });
-    out.lineWidth = 5; out.strokeStyle = '#160d10'; out.strokeText(t.text, x, y);
+    out.lineWidth = t.size ? 4 : 5; out.strokeStyle = '#160d10'; out.strokeText(t.text, x, y);
     out.fillStyle = t.color; out.fillText(t.text, x, y);
   }
   for (const t of fx.labels) {

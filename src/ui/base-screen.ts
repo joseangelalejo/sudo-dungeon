@@ -41,6 +41,7 @@ export const classOf = (data: SaveData): ClassDef => theme.classes.find(c => c.i
 
 export function baseScreen(host: BaseHost): BaseScreen {
   const texts = theme.ui.base;
+  const coarse = matchMedia('(pointer: coarse), (max-width: 700px)'), still = matchMedia('(prefers-reduced-motion: reduce)');
   const at: Pos = { ...BASE_START };
   /** A dónde vas andando solo y qué puesto se abre al llegar. */
   let target: Pos | null = null, goal: StationId | null = null;
@@ -158,6 +159,17 @@ export function baseScreen(host: BaseHost): BaseScreen {
     const c = canvas.getContext('2d')!;
     c.imageSmoothingEnabled = false;
     c.drawImage(buffer, 0, 0, canvas.width, canvas.height);
+    // Junto a un puesto, un aviso pequeño sobre el personaje dice cómo usarlo.
+    if (near && !open) {
+      const text = coarse.matches ? 'Toca abajo' : 'Enter';
+      c.font = '700 13px "Pixelify Sans", monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      const w = c.measureText(text).width + 10, px = Math.max(w / 2 + 3, Math.min(canvas.width - w / 2 - 3, at.x * TILE));
+      const py = Math.max(10, (y - img.height + 1) * (TILE / ART) - (still.matches ? 0 : Math.round(Math.abs(Math.sin(now / 240)) * 3)));
+      c.fillStyle = '#170d0b'; c.fillRect(px - w / 2 - 1, py - 10, w + 2, 18);
+      c.fillStyle = '#a8ec5a'; c.fillRect(px - w / 2, py - 9, w, 16);
+      c.beginPath(); c.moveTo(px - 4, py + 8); c.lineTo(px + 4, py + 8); c.lineTo(px, py + 12); c.fill();
+      c.fillStyle = '#1d140c'; c.fillText(text, px, py);
+    }
     // Rótulos de los puestos, a la resolución de la pantalla para que se lean.
     c.font = '700 15px "Courier Prime", monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
     for (const s of STATIONS) {
