@@ -350,6 +350,16 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
       if (game.nearCoffee) ring(g, x, y + 4, 14, '#d9a066');
     } });
   }
+  const terminal = game.terminal;
+  if (terminal && canSee(s, terminal)) {
+    const x = terminal.x * ART - cx, y = terminal.y * ART - cy, used = !!terminal.door.done;
+    bodies.push({ y: y - 3, draw: () => {
+      shadow(x, y + 7, 8);
+      if (!used) disc(g, x, y + 5, 12, 'rgba(168,236,90,.14)', 0.5);
+      stand(sprite('terminal', used ? 2 : Math.floor(now / 500) % 2), x, y + 8);
+      if (game.nearTerminal) ring(g, x, y + 4, 14, '#a8ec5a');
+    } });
+  }
   if (s.shop && canSee(s, s.shop)) {
     const shop = s.shop, x = shop.x * ART - cx, y = shop.y * ART - cy;
     bodies.push({ y: y - 3, draw: () => {
@@ -370,8 +380,8 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
       stand(sprite(gearSprite(game, o.gear)), x, y + 5 + bob);
     } });
   }
-  // Dónde va a aparecer cada proceso de un incidente: una mira que se cierra mientras aún no se le puede tocar ni él a ti.
-  for (const e of s.enemies) if (e.incident && !e.copy && e.born && canSee(s, e)) {
+  // Dónde va a aparecer cada proceso de un incidente o de una terminal: una mira que se cierra mientras aún no se le puede tocar ni él a ti.
+  for (const e of s.enemies) if (!e.copy && e.born && canSee(s, e)) {
     const x = e.x * ART - cx, y = e.y * ART - cy, left = e.born / INCIDENT_WARN, r = 7 + left * 14;
     ring(g, x, y + 5, r, '#ff5a3c', 1);
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(g, x + dx * (r - 3), y + 5 + dy * (r - 3), x + dx * (r + 3), y + 5 + dy * (r + 3), '#fff3da', 1);

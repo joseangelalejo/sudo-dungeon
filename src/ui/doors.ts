@@ -18,6 +18,7 @@ const INK = '#160d10';
 const SIGNS: Record<string, { color: string; icon: string } | undefined> = {
   stash: { color: '#f7922d', icon: 'chest' }, shop: { color: '#86f3e6', icon: 'vending' },
   incident: { color: '#ff5a3c', icon: '' }, coffee: { color: '#d9a066', icon: 'coffee' },
+  event: { color: '#a8ec5a', icon: 'terminal' },
 } satisfies Record<RoomKind, { color: string; icon: string }>;
 const sign = (kind: string) => SIGNS[kind] ?? { color: '#fff3da', icon: '' };
 

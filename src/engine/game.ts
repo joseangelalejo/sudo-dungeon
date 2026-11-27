@@ -3,7 +3,7 @@ import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
 import { forksOf, generateRoutes, inRoom, isShut, type RouteLayout } from './routes';
 import { FIREWALL_R, NOVA_REACH, NOVA_TIME, enemyZone, radiusOf, shotTravel, slamRadius, swingArc, thrustLength, touchCircle, touchSector, touchSegment, waveRadius } from './hitbox';
-import type { ActFloor, ClassId, Door, EliteKind, Enemy, EnemyAct, EnemyAttack, Fork, GameEvent, GameState, Gear, Input, Lob, Mark, Pos, Projectile, Pulse, RoomKind, Theme, WeaponDef } from './types';
+import type { ActFloor, ClassId, Door, EventDef, EventKind, EventTerms, EliteKind, Enemy, EnemyAct, EnemyAttack, Fork, GameEvent, GameState, Gear, Input, Lob, Mark, Pos, Projectile, Pulse, RoomKind, Theme, WeaponDef } from './types';
 import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, gearTitle, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
 import { PERKS, carryCopy, type Campaign } from './meta';
@@ -30,6 +30,10 @@ export const ELITE_FROM_FLOOR = 2, ELITE_HP = 1.8, ELITE_SHARDS = 2, ELITE_REWAR
 export const INCIDENT_WARN = 0.9, INCIDENT_GAP = 2.2, INCIDENT_ESCORT = 2;
 /** Sala del café: la parte de la integridad que devuelve el café. */
 export const COFFEE_HEAL = 0.4;
+/** Terminal sin bloquear: probabilidades, premios y precios. */
+export const SCRIPT_RISK = 0.3, SCRIPT_COINS = 12, SCRIPT_COINS_FLOOR = 6, SCRIPT_ZOMBIES = 2;
+export const USB_RISK = 1 / 3, USB_LUCK = 8;
+export const PORT_COST = 0.3, DISK_SHARDS = 3;
 /** Cifrado: tamaño del escudo respecto a su vida. */
 export const CIPHER_GUARD = 0.4;
 /** Turbo: cuánto más corre y cuánto menos descansa. El aviso antes de golpear no cambia. */
@@ -81,7 +85,7 @@ export interface Fx {
     | 'block' | 'burn' | 'drain' | 'elite' | 'spoils' | 'guard' | 'shatter' | 'split' | 'ooze'
     | 'down' | 'revive' | 'land' | 'grow' | 'zap' | 'unlink'
     | 'phase' | 'lash' | 'surge' | 'slots' | 'hang' | 'shutdown' | 'seal'
-    | 'incident' | 'resolved' | 'rest';
+    | 'incident' | 'resolved' | 'rest' | 'hack';
   x: number; y: number; angle?: number; value?: number; text?: string; id?: string; targets?: Pos[];
 }
 
@@ -242,6 +246,35 @@ export class Game {
   }
   get nearCoffee() { const c = this.coffee; return !!c && !c.door.done && dist(this.s.player, c) < SHOP_REACH; }
   get coffeeHeal() { return Math.round(this.s.player.maxHp * COFFEE_HEAL); }
+  /** La terminal de este piso y lo que tiene en pantalla, si su sala es una de las que puedes usar. */
+  get terminal(): { x: number; y: number; door: Door; def: EventDef } | null {
+    for (const fork of forksOf(this.s)) for (const [k, door] of fork.options.entries()) {
+      const def = door.kind === 'event' && this.theme.events.find(e => e.id === door.event);
+      if (def && (fork.chosen === undefined || fork.chosen === k)) return { ...mid(center(door.room)), door, def };
+    }
+    return null;
+  }
+  get nearTerminal() { const t = this.terminal; return !!t && !t.door.done && dist(this.s.player, t) < SHOP_REACH; }
+  eventTerms(id: EventKind): EventTerms {
+    const s = this.s, p = s.player;
+    return {
+      risk: id === 'script' ? SCRIPT_RISK : id === 'usb' ? USB_RISK : 0,
+      coins: SCRIPT_COINS + s.floor * SCRIPT_COINS_FLOOR,
+      heal: p.maxHp - p.hp, cost: Math.min(p.hp - 1, Math.round(p.hp * PORT_COST)),
+      lose: s.coins ?? 0, shards: DISK_SHARDS,
+    };
+  }
+  /** Por qué no se puede aceptar ahora lo que hay en la terminal, o `null` si se puede. */
+  eventBlocked(id: EventKind): string | null {
+    const text = this.theme.ui.terminal;
+    if (id === 'backup' && this.s.player.hp >= this.s.player.maxHp) return text.full;
+    if (id === 'port') {
+      const patches = this.s.player.patches ?? [];
+      const left = this.theme.patches.some(d => patches.filter(x => x === d.id).length < d.max && (!d.requires || patches.includes(d.requires)));
+      if (!left) return text.nothingNew;
+    }
+    return null;
+  }
   /** Hay algo que elegir antes de seguir. */
   get choosing() { return !!this.s.offer?.length; }
   /** El cortafuegos está levantado. */
@@ -284,7 +317,7 @@ export class Game {
 
   buildFloor() {
     const s = this.s, last = s.floor === this.floors, floor = this.floorDef;
-    const forks = this.routes ? floor?.forks ?? [] : [];
+    const forks = this.routes && floor?.forks ? pick(s, floor.forks) : [];
     const layout = forks.length ? generateRoutes(s, s.w, s.h, forks.length, floor!.finalRoom) : null;
     // En un piso con bifurcaciones, `rooms` son solo las salas normales: en las de elegir no aparece nada suelto.
     const { tiles, rooms } = layout ?? generate(s, s.w, s.h, undefined, floor?.finalRoom);
@@ -352,12 +385,25 @@ export class Game {
       return { options: pair.map((o, k) => ({ kind: kinds[i][order[k]], ...o })) };
     });
     s.routes = { floor: s.floor, forks };
-    for (const { kind, room } of forks.flatMap(f => f.options)) {
+    for (const door of forks.flatMap(f => f.options)) {
+      const { kind, room } = door;
+      if (kind === 'event') door.event = this.drawEvent();
       const c = mid(center(room));
       if (kind === 'shop') s.shop = { ...c, stock: this.stockShop() };
       // Dos cajas separadas; la primera guarda al menos una pieza rara.
       else if (kind === 'stash') s.chests!.push({ x: c.x - 1, y: c.y, open: false, rare: true }, { x: c.x + 1, y: c.y, open: false });
     }
+  }
+
+  /** El suceso de una terminal: primero los que aún no han salido en este intento. */
+  private drawEvent(): EventKind {
+    const s = this.s, seen = s.events ?? [];
+    // En el último piso no hay siguiente en el que cobrarse el disco.
+    const pool = this.theme.events.map(e => e.id).filter(id => id !== 'disk' || s.floor < this.floors);
+    const fresh = pool.filter(id => !seen.includes(id));
+    const id = pick(s, fresh.length ? fresh : pool);
+    s.events = [...seen, id];
+    return id;
   }
 
   /** Al entrar en una de las salas de una bifurcación, las demás se cierran: solo un puerto abierto. */
@@ -399,6 +445,7 @@ export class Game {
     this.events.push('seal');
     const mine = fork.options[chosen];
     if (mine.kind === 'incident' && !mine.done) this.openIncident(fork, mine);
+    else if (mine.kind === 'event' && !mine.done) this.log(this.theme.text.eventSeen);
     else if (mine.kind === 'coffee') this.log(this.theme.text.coffeeSeen);
   }
 
@@ -422,10 +469,7 @@ export class Game {
 
     // Sin emboscadores (no engañan a nadie apareciendo así) ni parejas.
     const pool = this.floorDef!.pool.filter(id => { const d = this.theme.enemies.find(x => x.id === id)!; return d.behaviour !== 'ambush' && !d.link; });
-    const tiles: Pos[] = [];
-    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) tiles.push({ x: x + 0.5, y: y + 0.5 });
-    const far = tiles.filter(t => dist(t, p) >= INCIDENT_GAP);
-    const spots = far.length >= 8 ? far : tiles.sort((a, b) => dist(b, p) - dist(a, p)).slice(0, 8);
+    const spots = this.arrivals(r);
     const count = 1 + INCIDENT_ESCORT + (s.floor >= 3 ? 1 : 0), born: Pos[] = [];
     for (let n = 0; n < count && spots.length; n++) {
       const at = spots.splice(int(s, 0, spots.length - 1), 1)[0];
@@ -440,6 +484,52 @@ export class Game {
     this.show('incident', mid(center(r)), { text: this.theme.ui.incidentShout, targets: door.gates.map(i => mid({ x: i % s.w, y: Math.floor(i / s.w) })) });
     this.log(this.theme.text.incidentOpen);
     this.events.push('incident');
+  }
+
+  /** Las casillas de una sala donde puede aparecer alguien sin echársete encima. */
+  private arrivals(r: Door['room']): Pos[] {
+    const p = this.s.player, tiles: Pos[] = [];
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) tiles.push({ x: x + 0.5, y: y + 0.5 });
+    const far = tiles.filter(t => dist(t, p) >= INCIDENT_GAP);
+    return far.length >= 8 ? far : tiles.sort((a, b) => dist(b, p) - dist(a, p)).slice(0, 8);
+  }
+
+  /**
+   * Acepta lo que ofrece la terminal. Las cifras y las probabilidades se enseñan antes (`eventTerms`) y el
+   * azar sale de la semilla. Dejarlo es no llamar aquí: la terminal sigue como estaba.
+   */
+  useTerminal(): boolean {
+    const s = this.s, p = s.player;
+    if (s.status !== 'playing' || this.choosing) return false;
+    const terminal = this.terminal;
+    if (!terminal || !this.nearTerminal) return this.deny(this.theme.text.noTerminal);
+    const { def, door } = terminal, why = this.eventBlocked(def.id);
+    if (why) return this.deny(why);
+    const terms = this.eventTerms(def.id), bad = terms.risk > 0 && random(s) < terms.risk;
+    const spawned: Pos[] = [];
+    const arrive = (ids: string[]) => {
+      const spots = this.arrivals(door.room);
+      for (const id of ids) {
+        if (!spots.length) break;
+        const at = spots.splice(int(s, 0, spots.length - 1), 1)[0];
+        Object.assign(this.spawn(id, at), { awake: true, born: INCIDENT_WARN });
+        spawned.push(at);
+      }
+    };
+    const piece = () => s.loot!.push({ x: p.x, y: p.y, gear: rollGear(this.theme, s, this.cls, USB_LUCK) });
+    switch (def.id) {
+      case 'script': if (bad) arrive(Array(SCRIPT_ZOMBIES).fill(this.theme.act!.eventFoes.script)); else s.coins = (s.coins ?? 0) + terms.coins; break;
+      case 'backup': p.hp = p.maxHp; s.coins = 0; break;
+      case 'port': p.hp -= terms.cost; s.offer = offerPatches(this.theme, s); break;
+      case 'disk': s.shards! += terms.shards; s.extraElites = (s.extraElites ?? 0) + 1; break;
+      case 'usb': piece(); if (bad) arrive([this.theme.act!.eventFoes.usb]); break;
+    }
+    door.done = true;
+    const outcome = bad ? def.lost ?? def.won(terms) : def.won(terms);
+    this.log(outcome);
+    this.show('hack', terminal, { id: bad ? 'bad' : 'good', text: bad ? this.theme.ui.terminal.bad : this.theme.ui.terminal.good, targets: spawned.length ? spawned : [{ x: p.x, y: p.y }] });
+    this.events.push(bad ? 'hackbad' : 'hack');
+    return true;
   }
 
   /** No queda nadie del incidente: las persianas se levantan. */
@@ -491,7 +581,9 @@ export class Game {
     const s = this.s, floor = this.floorDef;
     if (floor ? !floor.elites[1] : s.floor < ELITE_FROM_FLOOR) return;
     const [min, max] = floor ? floor.elites : s.floor === ELITE_FROM_FLOOR ? [1, 1] : [1, 2];
-    const count = max > min && random(s) < 0.5 ? max : min;
+    // Lo que se aceptó en una terminal se paga al llegar.
+    const count = (max > min && random(s) < 0.5 ? max : min) + (s.extraElites ?? 0);
+    delete s.extraElites;
     // El emboscador no puede: un nombre encima delataría el disfraz.
     const pool = s.enemies.filter(e => !['boss', 'ambush'].includes(this.enemyDef(e).behaviour));
     const kinds = this.theme.elites.map(d => d.id);

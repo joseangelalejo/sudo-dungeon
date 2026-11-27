@@ -1,11 +1,12 @@
 /** Salas y rutas: los carteles, la puerta que se cierra y que, apagadas, no aparezcan. */
-import { Game, IDLE } from '../../src/engine/game';
+import { Game, IDLE, SCRIPT_RISK } from '../../src/engine/game';
+import { random } from '../../src/engine/rng';
 import { canSee, reveal } from '../../src/engine/fov';
 import { FLOOR } from '../../src/engine/map';
 import { campaignOf } from '../../src/engine/meta';
 import { forksOf, inRoom } from '../../src/engine/routes';
 import { emptySave, type SaveData } from '../../src/engine/save';
-import type { Pos, RoomKind } from '../../src/engine/types';
+import type { EventKind, Pos, RoomKind } from '../../src/engine/types';
 import { sysadmin } from '../../src/themes/sysadmin';
 import { inside, noSideScroll, sidePanelFits, wait, type Session } from './lib';
 import { at } from './saves';
@@ -13,12 +14,18 @@ import { written } from './stairs';
 
 const cls = sysadmin.classes[0];
 const wrap = (g: Game): SaveData => ({ ...emptySave(), updatedAt: 1, actRun: g.s });
-/** El segundo piso del acto, con su bifurcación y sin enemigos. */
-function fork(routes = true) {
-  const g = Game.create(sysadmin, cls.id, 5, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.act!.id, routes });
-  g.s.floor = 2; g.buildFloor();
-  g.s.enemies = [];
-  return g;
+/** El segundo piso del acto, con las bifurcaciones pedidas y sin enemigos. */
+function fork(plan = 'stash+coffee shop+incident') {
+  // Las salas cambian de un intento a otro: se busca la primera semilla que traiga justo estas.
+  for (let seed = 5; seed < 500; seed++) {
+    const g = Game.create(sysadmin, cls.id, seed, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.act!.id, routes: true });
+    g.s.floor = 2; delete g.s.events; g.buildFloor();
+    const got = forksOf(g.s).map(f => f.options.map(o => o.kind).sort().join('+')).join(' ');
+    if (got !== plan.split(' ').map(p => p.split('+').sort().join('+')).join(' ')) continue;
+    g.s.enemies = [];
+    return g;
+  }
+  throw new Error(`ninguna semilla trae ${plan}`);
 }
 /** La casilla de la sala común desde la que se ven las dos entradas, lo más centrada posible. */
 function lookout(g: Game): Pos {
@@ -128,7 +135,7 @@ export async function shopRoom(s: Session) {
 }
 
 export async function descend(s: Session) {
-  const enabled = process.env.VITE_ROUTES === '1';
+  const enabled = process.env.VITE_ROUTES !== '0';
   await resume(s);
   await wait(500);
   if (s.device.touch) await s.press('button:has-text("Bajar")'); else await s.page.keyboard.press('Enter');
@@ -234,3 +241,83 @@ const breakRoom = (pick: 0 | 1) => async (s: Session) => {
 };
 export const coffeeDrink = breakRoom(0);
 export const coffeeRead = breakRoom(1);
+
+/** En la sala de la terminal, al lado (o a un par de pasos), con la integridad a medias y el suceso pedido. */
+const terminal = (id: EventKind, far = 1) => () => {
+  const g = fork('event+incident shop+coffee');
+  at(g, 1.5, 1.5);
+  const c = centre(g, 'event');
+  Object.assign(g.s.player, c);
+  g.step(IDLE);
+  Object.assign(g.s.player, { x: c.x + far, y: c.y, hp: 20, invuln: 60, history: [] });
+  g.terminal!.door.event = id;
+  g.s.coins = 35; g.s.hazard = g.s.hazard.map(() => 0);
+  reveal(g.s);
+  return wrap(g);
+};
+export const terminalNearSave = terminal('script', 2);
+export const terminalSaves = Object.fromEntries(sysadmin.events.map(e => [e.id, terminal(e.id)])) as Record<EventKind, () => SaveData>;
+
+export async function terminalNear(s: Session) {
+  await resume(s);
+  await s.page.waitForSelector('.floorcard', { state: 'detached', timeout: 9000 });
+  const words = await written(s);
+  s.check(words.includes('Terminal: acércate'), `no se anuncia la terminal: ${words.join(' / ')}`);
+  await s.shot('salas-terminal-cerca');
+}
+
+/** Abre la ventana, la deja sin tocar nada, vuelve y ejecuta. */
+export const terminalRun = (id: EventKind) => async (s: Session) => {
+  await resume(s);
+  await s.page.waitForSelector('.floorcard', { state: 'detached', timeout: 9000 });
+  const how = s.device.touch ? 'Toca «Usar terminal»' : 'Enter · Usar', words = await written(s);
+  s.check(words.includes(how), `junto a la terminal no se dice cómo usarla: ${words.join(' / ')}`);
+  if (id === 'script') await s.shot('salas-terminal');
+  await sidePanelFits(s, 'junto a la terminal');
+  const open = async () => {
+    if (s.device.touch) await s.press('.termbtn'); else await s.page.keyboard.press('Enter');
+    await s.page.waitForSelector('.terminalpanel', { timeout: 4000 });
+    await wait(300);
+  };
+  await open();
+  const text = await s.page.locator('.terminalpanel').innerText();
+  s.check(/Puedes ganar/.test(text) && /Puedes perder/.test(text), `no se ve lo que se puede ganar y perder: ${text}`);
+  await noSideScroll(s, `terminal ${id}`); await inside(s, ['.terminalpanel .patches', '.terminalpanel .close'], `terminal ${id}`);
+  await s.shot(`salas-terminal-${id}`);
+  // No tocar nada no gasta la terminal.
+  if (s.device.touch) await s.page.locator('.terminalpanel button.patch').nth(1).click(); else await s.page.keyboard.press('2');
+  await wait(300);
+  s.check(await s.page.locator('.terminalpanel').count() === 0, 'dejarla no cierra la ventana');
+  await open();
+  if (s.device.touch) await s.page.locator('.terminalpanel button.patch').first().click(); else await s.page.keyboard.press('1');
+  await wait(180);
+  await s.shot(`salas-terminal-${id}-hecho`);
+  await wait(500);
+  if (id === 'script' || id === 'usb') await s.shot(`salas-terminal-${id}-despues`);
+  const run = (await s.saved()).actRun!;
+  s.check(run.routes!.forks.flatMap(f => f.options).some(o => o.kind === 'event' && o.done), 'la terminal no queda usada');
+  s.check(await s.page.locator('.terminalpanel').count() === 0, 'la ventana no se cierra al ejecutar');
+  if (id === 'backup') s.check(run.player.hp === run.player.maxHp && run.coins === 0, `el backup no ha hecho lo suyo (${run.player.hp}, ${run.coins})`);
+  if (id === 'port') s.check(run.player.hp === 14 && await s.page.locator('.patchpanel button.patch').count() === 3, `el puerto no ha hecho lo suyo (${run.player.hp})`);
+  if (id === 'disk') s.check(run.extraElites === 1, 'el disco no deja la élite pendiente');
+  if (id !== 'port') s.check(!(await written(s)).includes(how), 'la terminal sigue ofreciéndose después de usarla');
+};
+
+/** El script a punto de salir mal: se mueve el azar de la partida hasta que la siguiente tirada lo sea. */
+export const terminalBadSave = () => {
+  const save = terminalSaves.script(), run = save.actRun!;
+  while (random({ rng: run.rng }) >= SCRIPT_RISK) run.rng++;
+  return save;
+};
+export async function terminalBad(s: Session) {
+  await resume(s);
+  await s.page.waitForSelector('.floorcard', { state: 'detached', timeout: 9000 });
+  if (s.device.touch) await s.press('.termbtn'); else await s.page.keyboard.press('Enter');
+  await s.page.waitForSelector('.terminalpanel', { timeout: 4000 });
+  await wait(300);
+  if (s.device.touch) await s.page.locator('.terminalpanel button.patch').first().click(); else await s.page.keyboard.press('1');
+  for (const [i, ms] of [150, 350, 900].entries()) { await wait(ms); await s.shot(`salas-terminal-mala-${i}`); }
+  const run = (await s.saved()).actRun!;
+  s.check(run.enemies.filter(e => e.def === 'zombie').length === 2, `el script no ha arrancado los zombis (${run.enemies.length})`);
+  s.check(!run.routes!.forks.some(f => f.locked), 'la terminal no debe cerrar la sala');
+}

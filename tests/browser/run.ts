@@ -1,6 +1,6 @@
 /**
  * Pruebas en navegador en PC, tablet y móvil simulados: npm run e2e (como se publica, con el acto 1)
- * y npm run e2e:sin-acto (compilado sin él). Con VITE_ROUTES=1, las salas y rutas del acto activadas.
+ * y npm run e2e:sin-acto (compilado sin él). Con VITE_ROUTES=0, compilado sin salas.
  * Para una parte: npm run e2e -- minimapa movil. Capturas en tests/browser/shots/.
  */
 import * as act from './act';
@@ -49,6 +49,9 @@ const WITH_ACT: typeof SCENARIOS = [
   { id: 'salas-cafe-cerca', save: routes.coffeeNearSave, run: routes.coffeeNear },
   { id: 'salas-cafe', save: routes.coffeeSave, run: routes.coffeeDrink },
   { id: 'salas-cafe-leer', save: routes.coffeeSave, run: routes.coffeeRead },
+  { id: 'salas-terminal-cerca', save: routes.terminalNearSave, run: routes.terminalNear },
+  ...(Object.keys(routes.terminalSaves) as (keyof typeof routes.terminalSaves)[]).map(id => ({ id: `salas-terminal-${id}`, save: routes.terminalSaves[id], run: routes.terminalRun(id) })),
+  { id: 'salas-terminal-mala', save: routes.terminalBadSave, run: routes.terminalBad },
   { id: 'musica-menu', run: music.menu },
   { id: 'musica-combate', save: act.zombieSave, run: music.combat },
   { id: 'musica-jefe', save: act.phaseSave, run: music.boss },

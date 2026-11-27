@@ -107,12 +107,19 @@ export interface ActFloor {
   signature: { id: string; count: number }; pool: string[];
   /** Mínimo y máximo de élites, si hay máquina expendedora y la moneda permanente que da llegar. */
   elites: [number, number]; shop: boolean; shards: number;
-  /** Bifurcaciones del piso: las dos salas entre las que se elige en cada una, siempre distintas. */
-  forks?: RoomKind[][];
+  /**
+   * Repartos posibles de las bifurcaciones del piso; cada intento toca uno. Un reparto dice, por bifurcación,
+   * las dos salas entre las que se elige, siempre distintas. Todos tienen las mismas bifurcaciones.
+   */
+  forks?: RoomKind[][][];
   /** El último piso reserva una sala final de al menos este tamaño. */
   finalRoom?: { w: number; h: number };
 }
-export interface ActDef { id: number; bossId: string; floors: ActFloor[] }
+export interface ActDef {
+  id: number; bossId: string; floors: ActFloor[];
+  /** Quién sale cuando una terminal sale mal. */
+  eventFoes: { script: string; usb: string };
+}
 /** Modificador de un enemigo de élite. Las reglas dependen de `id`; nombre y texto son de la ambientación. */
 export type EliteKind = 'replica' | 'cipher' | 'turbo' | 'root' | 'persist';
 export interface EliteDef { id: EliteKind; name: string; desc: string }
@@ -136,11 +143,22 @@ export interface Equipment { weapon: Gear; armor: Gear | null; modules: (Gear | 
 export interface EffectDef { id: string; kind: EffectKind; slot: Slot; name: string; desc: [string, string] }
 /** Mejora de un solo intento. */
 export interface PatchDef { id: string; kind: PatchKind; name: string; desc: string; max: number; requires?: string }
-/** Salas entre las que se elige en una bifurcación: armario con dos cajas, máquina expendedora, incidente o café. */
-export type RoomKind = 'stash' | 'shop' | 'incident' | 'coffee';
+/** Salas entre las que se elige en una bifurcación: armario con dos cajas, máquina expendedora, incidente, café o terminal. */
+export type RoomKind = 'stash' | 'shop' | 'incident' | 'coffee' | 'event';
+/** Lo que puede haber en una terminal sin bloquear. Las reglas dependen de `id`; los textos son de la ambientación. */
+export type EventKind = 'script' | 'backup' | 'port' | 'disk' | 'usb';
+/** Las cifras de un suceso, para anunciarlas antes de elegir. `risk` es la probabilidad de que salga mal. */
+export interface EventTerms { risk: number; coins: number; heal: number; cost: number; lose: number; shards: number }
+export interface EventDef {
+  id: EventKind; name: string; line: string;
+  gain: (t: EventTerms) => string; loss: (t: EventTerms) => string;
+  /** Lo que se cuenta después, según haya salido. */
+  won: (t: EventTerms) => string; lost?: string;
+}
 /** Una de las salas de una bifurcación y las casillas de pasillo donde se cierra: la de entrada y la de salida. */
-/** `done`: el incidente ya está cerrado, o en la sala del café ya has elegido. */
-export interface Door { kind: RoomKind; room: { x: number; y: number; w: number; h: number }; gates: number[]; done?: boolean }
+/** `done`: el incidente ya está cerrado, en la sala del café ya has elegido o la terminal ya está usada. */
+/** `event`: lo que hay en la terminal de una sala de evento. */
+export interface Door { kind: RoomKind; room: { x: number; y: number; w: number; h: number }; gates: number[]; done?: boolean; event?: EventKind }
 /** `chosen` es la sala en la que has entrado: las demás quedan cerradas. */
 /** `locked`: la sala en la que has entrado también está cerrada, hasta que acabes con lo que hay dentro. */
 export interface Fork { options: Door[]; chosen?: number; seen?: boolean; locked?: boolean }
@@ -168,6 +186,7 @@ export interface ThemeText {
   forkSeen: string; sealed: (name: string) => string;
   incidentOpen: string; incidentClosed: string; coffeeSeen: string; noCoffee: string;
   coffeeDrunk: (healed: number) => string; docsRead: string;
+  eventSeen: string; noTerminal: string;
   eliteSeen: (name: string, desc: string) => string; eliteDown: (name: string, shards: number) => string; copyName: (name: string) => string;
 }
 export interface RunReport { className: string; floor: number; level: number; seconds: number; kills: number; cause: string; seed: number }
@@ -196,6 +215,8 @@ export interface ThemeUi {
   rooms: Record<RoomKind, string>;
   /** Los gritos al abrirse y cerrarse un incidente, y las dos cosas que se pueden hacer en la sala del café. */
   incidentShout: string; resolvedShout: string;
+  /** La ventana de la terminal. `idle`: motivos por los que un suceso no se puede aceptar ahora. */
+  terminal: { title: string; hint: string; gain: string; loss: string; accept: string; leave: string; leaveHint: string; full: string; nothingNew: string; good: string; bad: string };
   coffee: { title: string; hint: string; drink: string; drinkHint: (heal: number) => string; read: string; readHint: string; full: string; nothingNew: string };
 }
 export interface Theme {
@@ -205,6 +226,7 @@ export interface Theme {
   act?: ActDef;
   classes: ClassDef[]; enemies: EnemyDef[]; items: ItemDef[]; elites: EliteDef[];
   effects: EffectDef[]; patches: PatchDef[];
+  events: EventDef[];
   words: { hp: string; energy: string; hazard: string; stairs: string };
 }
 /** Posiciones en casillas, con decimales. El centro de la casilla (3,4) es (3.5,4.5). */
@@ -285,7 +307,7 @@ export type GameEvent = 'shoot' | 'swing' | 'hit' | 'hurt' | 'kill' | 'pickup' |
   | 'chain' | 'burst' | 'chest' | 'equip' | 'patch' | 'buy' | 'sell' | 'elite' | 'guard' | 'shatter' | 'split'
   | 'down' | 'revive' | 'lob' | 'land' | 'grow' | 'zap' | 'unlink'
   | 'phase' | 'tray' | 'print' | 'lash' | 'strips' | 'surge' | 'slots' | 'hang' | 'ring' | 'shutdown' | 'seal'
-  | 'incident' | 'resolved' | 'rest';
+  | 'incident' | 'resolved' | 'rest' | 'hack' | 'hackbad';
 export interface GameState {
   version: 2; seed: number; rng: number; floor: number; ticks: number; kills: number; nextUid: number;
   w: number; h: number; tiles: number[]; seen: number[]; hazard: number[];
@@ -309,5 +331,7 @@ export interface GameState {
   offer?: string[] | null;
   /** Piso escaneado: mientras estés en él, se marca lo que queda por recoger. */
   scanned?: number;
+  /** Élites de más que esperan en el piso siguiente, y los sucesos que ya han salido en este intento. */
+  extraElites?: number; events?: EventKind[];
   log: string[]; status: 'playing' | 'dead' | 'won'; cause: string;
 }

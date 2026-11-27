@@ -18,14 +18,19 @@ function down(g: Game) {
   expect(g.descend()).toBe(true);
   if (g.choosing) g.choose(0);
 }
-/** Una partida del acto con salas, en el primer piso que ofrece una del tipo pedido (o en el que se diga). */
-function withRoom(seed: number, kind: RoomKind, floor = act.floors.findIndex(f => f.forks?.some(p => p.includes(kind))) + 1) {
-  const g = Game.create(sysadmin, cls.id, seed, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: act.id, routes: true });
-  while (g.s.floor < floor) down(g);
-  const fork = forksOf(g.s).find(f => f.options.some(o => o.kind === kind))!;
-  const k = fork.options.findIndex(o => o.kind === kind);
-  g.s.enemies = []; g.s.hazard = g.s.hazard.map(() => 0);
-  return { g, fork, k, door: fork.options[k], other: fork.options[1 - k] };
+/** Una partida del acto con salas, en el primer piso que puede ofrecer una del tipo pedido (o en el que se diga). */
+function withRoom(seed: number, kind: RoomKind, floor = act.floors.findIndex(f => f.forks!.some(plan => plan.flat().includes(kind))) + 1) {
+  // Las salas cambian de un intento a otro: se prueba a partir de la semilla hasta que toca.
+  for (let n = 0; n < 80; n++) {
+    const g = Game.create(sysadmin, cls.id, seed + n * 997, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: act.id, routes: true });
+    while (g.s.floor < floor) down(g);
+    const fork = forksOf(g.s).find(f => f.options.some(o => o.kind === kind));
+    if (!fork) continue;
+    const k = fork.options.findIndex(o => o.kind === kind);
+    g.s.enemies = []; g.s.hazard = g.s.hazard.map(() => 0);
+    return { g, fork, k, door: fork.options[k], other: fork.options[1 - k] };
+  }
+  throw new Error(`ninguna semilla trae ${kind} en el piso ${floor}`);
 }
 const mid = (r: Room): Pos => ({ x: r.x + (r.w >> 1) + 0.5, y: r.y + (r.h >> 1) + 0.5 });
 const tile = (g: Game, i: number): Pos => ({ x: (i % g.s.w) + 0.5, y: Math.floor(i / g.s.w) + 0.5 });

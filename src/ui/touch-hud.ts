@@ -10,7 +10,7 @@ import { h, icon } from './dom';
 
 export interface HudActions {
   skill: (slot: 0 | 1) => void; use: (slot: number) => void; descend: () => void; pause: () => void;
-  gear: () => void; shop: () => void; coffee: () => void;
+  gear: () => void; shop: () => void; coffee: () => void; terminal: () => void;
 }
 export interface TouchHud {
   root: HTMLElement; field: HTMLElement; stage: HTMLElement; canvas: HTMLCanvasElement; overlay: HTMLElement;
@@ -47,8 +47,10 @@ export function touchHud(canvas: HTMLCanvasElement, actions: HudActions): TouchH
   shop.onclick = () => actions.shop();
   const coffee = h('button', { type: 'button', className: 'coffeebtn primary', hidden: true }, `☕ ${theme.ui.coffee.title}`);
   coffee.onclick = () => actions.coffee();
+  const terminal = h('button', { type: 'button', className: 'termbtn primary', hidden: true }, '⌨ Usar terminal');
+  terminal.onclick = () => actions.terminal();
   const stage = h('div', { className: 'stage' }, canvas);
-  const field = h('div', { className: 'field' }, stage, toast, h('div', { className: 'fieldbtns' }, shop, coffee, stairs));
+  const field = h('div', { className: 'field' }, stage, toast, h('div', { className: 'fieldbtns' }, shop, coffee, terminal, stairs));
 
   const base = h('div', { className: 'stickbase' }), knob = h('div', { className: 'knob' });
   base.append(knob);
@@ -89,6 +91,7 @@ export function touchHud(canvas: HTMLCanvasElement, actions: HudActions): TouchH
       stairs.hidden = !(game.onStairs && s.status === 'playing');
       shop.hidden = !(game.nearShop && s.status === 'playing');
       coffee.hidden = !(game.nearCoffee && s.status === 'playing');
+      terminal.hidden = !(game.nearTerminal && s.status === 'playing');
       bag.classList.toggle('news', game.bag.length > 0);
       const stacks = game.stacks;
       skills.forEach((b, i) => {

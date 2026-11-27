@@ -13,10 +13,10 @@ import { ART, ring } from './art';
 const NEAR = 3.5, PICKUP = 2.2;
 /** Con un enemigo despierto a esta distancia, lo del suelo no distrae del combate. */
 const DANGER = 5;
-const INK = '#160d10', GOLD = '#fbd34a', GO = '#a8ec5a', SHOP = '#86f3e6', PAPER = '#fff3da', COFFEE = '#d9a066';
+const INK = '#160d10', GOLD = '#fbd34a', GO = '#a8ec5a', SHOP = '#86f3e6', PAPER = '#fff3da', COFFEE = '#d9a066', TERMINAL = '#a8ec5a';
 
 export interface Cue {
-  kind: 'stairs' | 'shop' | 'coffee' | 'chest' | 'item';
+  kind: 'stairs' | 'shop' | 'coffee' | 'terminal' | 'chest' | 'item';
   at: Pos; text: string; color: string;
   /** Se puede usar desde donde estás. */
   ready: boolean;
@@ -51,6 +51,11 @@ export function cuesFor(game: Game, touch: boolean): Cue[] {
   if (coffee && !coffee.door.done && canSee(s, coffee) && away(coffee, p) < NEAR) {
     const ready = game.nearCoffee;
     cues.push({ kind: 'coffee', at: coffee, text: ready ? (touch ? 'Toca «Sala del café»' : 'Enter · Descanso') : 'Cafetera: acércate', color: ready ? GO : COFFEE, ready, lift: 20 });
+  }
+  const terminal = game.terminal;
+  if (terminal && !terminal.door.done && canSee(s, terminal) && away(terminal, p) < NEAR) {
+    const ready = game.nearTerminal;
+    cues.push({ kind: 'terminal', at: terminal, text: ready ? (touch ? 'Toca «Usar terminal»' : 'Enter · Usar') : 'Terminal: acércate', color: ready ? GO : TERMINAL, ready, lift: 20 });
   }
   if (s.enemies.some(e => e.awake && away(e, p) < DANGER)) return cues;
   // De lo que hay en el suelo solo se explica lo más cercano, para no llenar la pantalla.

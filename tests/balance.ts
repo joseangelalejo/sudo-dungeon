@@ -6,7 +6,8 @@
  * CAMPAIGN=1 juega la campaña con todas las mejoras y una armadura y un módulo épicos del almacén.
  * ACT=1 baja al acto 1 (se combina con CAMPAIGN=1; sin él, sin mejoras).
  * ROUTES=1 (con ACT=1) añade las bifurcaciones. El bot va a la máquina si le faltan backups y puede pagar uno;
- * si no, al armario. DOOR=stash o DOOR=shop le obliga a elegir siempre la misma.
+ * si no, al armario. DOOR=stash (o cualquier otra sala) le obliga a elegirla siempre que esté.
+ * En las terminales acepta según cómo va; EVENTS=all lo acepta todo y EVENTS=none nada.
  */
 import { BAG, Game, IDLE } from '../src/engine/game';
 import { armorPower, hasRoom } from '../src/engine/gear';
@@ -152,6 +153,11 @@ function think(g: Game, careful: boolean): Input {
   // En la sala del café: si le falta integridad, café; si no, documentación.
   const coffee = g.coffee, inCoffee = !!coffee && !coffee.door.done && forksOf(g.s).some(f => f.chosen !== undefined && f.options[f.chosen] === coffee.door);
   if (inCoffee && g.nearCoffee) { const hurt = p.hp < p.maxHp * 0.75; if (!g.takeBreak(hurt ? 'drink' : 'read')) g.takeBreak(hurt ? 'read' : 'drink'); }
+  // La terminal: acepta lo que le compensa tal como va; lo demás lo deja.
+  const found = g.terminal;
+  const terminal = found && !found.door.done && forksOf(g.s).some(f => f.chosen !== undefined && f.options[f.chosen] === found.door)
+    && !g.eventBlocked(found.def.id) && wantsEvent(g, found.def.id) ? found : null;
+  if (terminal && g.nearTerminal) g.useTerminal();
   const seen = (o: Pos) => !!g.s.seen[Math.floor(o.y) * g.s.w + Math.floor(o.x)];
   const shop = g.s.shop;
   const wantsShop = shop && seen(shop) && !g.nearShop && shop.stock.some(e => !e.sold && e.item && g.itemDef(e.item).kind === 'heal' && g.s.coins! >= e.price);
@@ -159,7 +165,8 @@ function think(g: Game, careful: boolean): Input {
     ?? (g.bag.length < BAG ? g.s.loot?.find(seen) : undefined)
     ?? g.s.chests?.find(c => !c.open && seen(c))
     ?? (wantsShop ? shop : undefined)
-    ?? (inCoffee && !coffee!.door.done ? coffee! : undefined);
+    ?? (inCoffee && !coffee!.door.done ? coffee! : undefined)
+    ?? (terminal && !terminal.door.done ? terminal : undefined);
   const door = loot ? undefined : chooseDoor(g);
   const boss = g.s.enemies.find(e => g.enemyDef(e).behaviour === 'boss');
   // Con un incidente abierto no hay otro sitio al que ir que a por lo que queda de él.
@@ -168,6 +175,12 @@ function think(g: Game, careful: boolean): Input {
   const dir = walk(g, goal);
   return { ...IDLE, mx: dir.x, my: dir.y };
 }
+/** Con EVENTS=all acepta todo y con EVENTS=none nada, para medir cuánto pesa cada decisión. */
+function wantsEvent(g: Game, id: string) {
+  if (process.env.EVENTS) return process.env.EVENTS === 'all';
+  const health = g.s.player.hp / g.s.player.maxHp;
+  return id === 'backup' ? health < 0.5 : id === 'port' ? health > 0.65 : id === 'disk' || id === 'script' ? health > 0.55 : health > 0.4;
+}
 /** En una bifurcación que ya ha visto, el centro de la sala en la que va a entrar. */
 function chooseDoor(g: Game): Pos | undefined {
   const fork = forksOf(g.s).find(f => f.chosen === undefined && f.seen);
@@ -175,7 +188,7 @@ function chooseDoor(g: Game): Pos | undefined {
   const backups = g.s.player.inventory.filter(id => g.itemDef(id).kind === 'heal').length;
   const health = g.s.player.hp / g.s.player.maxHp;
   // De más a menos apetecible según cómo va. Con DOOR se fuerza una sala siempre que esté.
-  const order = [process.env.DOOR, health < 0.55 ? 'coffee' : '', backups < 2 && g.s.coins! >= 15 ? 'shop' : '', health > 0.75 ? 'incident' : '', 'stash', 'coffee', 'shop'];
+  const order = [process.env.DOOR, health < 0.55 ? 'coffee' : '', backups < 2 && g.s.coins! >= 15 ? 'shop' : '', health > 0.75 ? 'incident' : '', health > 0.6 ? 'event' : '', 'stash', 'coffee', 'shop', 'event'];
   const kind = order.find(k => fork.options.some(o => o.kind === k));
   const { room } = (fork.options.find(o => o.kind === kind) ?? fork.options[0]);
   return { x: room.x + (room.w >> 1) + 0.5, y: room.y + (room.h >> 1) + 0.5 };

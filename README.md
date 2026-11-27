@@ -58,7 +58,7 @@ npm run local     # build + API con Postgres en memoria en http://localhost:4173
 npm test          # motor, mapas, sprites y API
 npm run e2e       # PC, tablet y móvil simulados en Chrome (usa el ya instalado, o CHROME_PATH)
 npm run e2e:sin-acto # compilado con VITE_ACT1=0: el intento del acto se conserva sin asomar
-npm run e2e:rutas  # compilado con VITE_ROUTES=1: las mismas pruebas con las salas y rutas activadas
+npm run e2e:sin-rutas # compilado con VITE_ROUTES=0: las mismas pruebas sin bifurcaciones
 npm run balance   # un bot juega 80 partidas por arma, sin y con esquiva (compara cambios; no mide la dificultad humana)
 npm run music -- tema.wav 60 0 0 floor2  # pinta un tema en un WAV (menu, classic, floor1-4, boss, win, lose)
 ```
@@ -67,7 +67,7 @@ La música y los efectos se sintetizan con WebAudio, sin archivos. Las canciones
 
 Para el bot en el acto 1: `ACT=1 npm run balance`. El acto va activado; compilar con `VITE_ACT1=0` lo oculta (no hace falta ninguna variable en Vercel ni al generar el ZIP).
 
-Las salas y rutas del acto (bifurcaciones con puertas) están **desactivadas**: solo se generan al compilar con `VITE_ROUTES=1`. Para el bot: `ACT=1 ROUTES=1 npm run balance` (`DOOR=stash` o `DOOR=shop` fuerza la puerta).
+Las salas y rutas del acto (bifurcaciones con puertas) van activadas, y qué salas tocan cambia de un intento a otro. `VITE_ROUTES=0` compila sin ellas. Para el bot: `ACT=1 ROUTES=1 npm run balance` (`DOOR=event`, por ejemplo, fuerza esa sala; `EVENTS=all` o `none` acepta todo o nada en las terminales).
 
 ## Despliegue en Vercel
 1. Importa el repo (framework: Vite).

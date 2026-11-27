@@ -176,6 +176,10 @@ const SOUNDS: Record<GameEvent, () => void> = {
   resolved: () => { const t = ctx!.currentTime; for (let i = 0; i < 6; i++) noiseHit(0.03, 1100 + i * 260, 0.13, 'bandpass', undefined, t + i * 0.05); arp([67, 71, 74, 79], 0.08, 'triangle'); },
   // Café cayendo en la taza.
   rest: () => { noiseHit(0.55, 700, 0.17, 'bandpass', 2400); tone(330, 0.3, 'sine', 0.12, ctx!.currentTime + 0.55, 660); },
+  // Tecleo rápido y la señal de que ha salido bien…
+  hack: () => { const t = ctx!.currentTime; for (let i = 0; i < 7; i++) noiseHit(0.018, 3200 - (i % 3) * 500, 0.12, 'bandpass', undefined, t + i * 0.055); tone(660, 0.1, 'square', 0.09, t + 0.46); tone(990, 0.16, 'square', 0.09, t + 0.56); },
+  // …o de que no.
+  hackbad: () => { const t = ctx!.currentTime; for (let i = 0; i < 7; i++) noiseHit(0.018, 3200 - (i % 3) * 500, 0.12, 'bandpass', undefined, t + i * 0.055); tone(220, 0.18, 'sawtooth', 0.14, t + 0.46, 180); tone(147, 0.34, 'sawtooth', 0.14, t + 0.66, 90); },
   // Se apaga por partes: ventiladores que paran y un último clic.
   shutdown: () => { const t = ctx!.currentTime; noiseHit(1.6, 900, 0.3, 'lowpass', 60); tone(240, 1.6, 'sawtooth', 0.16, t, 28); tone(1400, 0.05, 'square', 0.14, t + 1.75); },
 };

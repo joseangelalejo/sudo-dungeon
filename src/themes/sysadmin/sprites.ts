@@ -172,6 +172,15 @@ export const sprites: Record<string, string[][]> = {
     '..Aakkwwwwkkka..', '..AakwnnnnwwkA..', '..AakwnnnnwkwA..', '..Aakwwwwwwwka..', '..Aakkwwwwkkka..', '..AaaaaaaaaaaA..', '..AAAAAAAAAAAA..', '...kk......kk...',
   ])),
 
+  // Terminal sin bloquear: monitor con el cursor parpadeando sobre su teclado, y bloqueada cuando ya la has usado.
+  terminal: [0, 1, 2].map(f => full([
+    '', '.aaaaaaaaaaaaaa', '.aAAAAAAAAAAAAa', '.aAkkkkkkkkkkAa',
+    f < 2 ? '.aAkgkkkkkkkkAa' : '.aAkkkkaakkkkAa', f < 2 ? '.aAkkgkkkkkkkAa' : '.aAkkkakkakkkAa',
+    f < 2 ? `.aAkgk${f ? 'kk' : 'gg'}kkkkkAa` : '.aAkkkaaaakkkAa', f < 2 ? '.aAkkkkkkkkkkAa' : '.aAkkkaaaakkkAa',
+    '.aAkkkkkkkkkkAa', '.aAAAAAAAAAAAAa', '.aaaaaaaaaaaaaa', '......AAAA', '....AAAAAAAA',
+    '..aaaaaaaaaaaa', '..akakakakakaa', '..AAAAAAAAAAAA',
+  ])),
+
   // Lo que cada clase lleva en la mano, apuntando a la derecha.
   held_sysadmin: [['..aaaaaaaaaa', 'NNawawawawaa', 'NNaaaaaaaaaa', '..awawwwwawa', '..aaaaaaaaaa', '..AAAAAAAAAA']],
   held_devops: [['.........aaa.', '........aaA..', '.oOoOaaaaa...', '.oOoOaaaaa...', '........aaA..', '.........aaa.']],

@@ -310,6 +310,24 @@ export function push(game: Game, list: Fx[]) {
         label(px, py - 16, `+${f.value}`, '#a8ec5a', 1.3, 1.1);
         break;
       }
+      case 'hack': { // la pantalla escupe líneas y sale el resultado: verde si ha ido bien, rojo si no
+        const bad = f.id === 'bad', tone = bad ? '#ff5a3c' : '#a8ec5a';
+        burst(x, y - 6, 26, [tone, '#fff3da', '#86f3e6'], 60, 0.9, -40);
+        for (const t of f.targets!) burst(t.x * ART, t.y * ART - 4, 12, [tone, '#fff3da'], 45, 0.7, -30);
+        add(0.8, (g, t) => {
+          for (let k = 0; k < 6; k++) {
+            const u = t * 1.6 - k * 0.1;
+            if (u <= 0 || u >= 1) continue;
+            g.globalAlpha = 1 - u; g.fillStyle = tone;
+            g.fillRect(Math.round(x) - 12 + (k % 3) * 3, Math.round(y - 10 - u * 26), 8 + ((k * 7) % 12), 2);
+            g.globalAlpha = 1;
+          }
+          if (t < 0.5) ring(g, x, y, ease(t * 2) * 30, tone, 1);
+        });
+        label(x, y - 30, f.text!, tone, 1.3, 1.2);
+        if (bad) { shake = Math.max(shake, 2.5); redness = Math.max(redness, 0.2); }
+        break;
+      }
       case 'seal': // la persiana baja de golpe y levanta polvo
         slam(f.targets!, performance.now());
         for (const t of f.targets!) burst(t.x * ART, t.y * ART + 5, 14, ['#b5ab98', '#8d8880', '#fff3da'], 55, 0.5, 80);
