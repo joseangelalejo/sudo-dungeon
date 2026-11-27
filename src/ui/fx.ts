@@ -255,7 +255,7 @@ export function push(game: Game, list: Fx[]) {
         add(0.14, g => { for (let i = 0; i < 4; i++) { const b = i * 1.571 + 0.78; line(g, x + Math.cos(b) * 3, y + Math.sin(b) * 3, x + Math.cos(b) * 8, y + Math.sin(b) * 8, '#fff3da'); } });
         break;
       case 'die': {
-        const big = f.id === theme.bossId || f.id === theme.act?.bossId;
+        const big = f.id === theme.bossId || !!theme.acts?.some(a => a.bossId === f.id);
         burst(x, y, big ? 120 : 24, look.blood[f.id!] ?? ['#fff3da'], big ? 170 : 100, 0.7, 160);
         add(0.35, (g, t) => ring(g, x, y, 3 + ease(t) * 15, t < 0.5 ? '#fff3da' : '#c9a98a', t < 0.6 ? 2 : 1));
         if (big) shake = 7;

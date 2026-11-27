@@ -14,7 +14,8 @@
     "music": "tsx tests/music-render.ts",
     "e2e": "npm run build && tsx tests/browser/run.ts",
     "e2e:sin-acto": "VITE_ACT1=0 npm run e2e",
-    "e2e:sin-rutas": "VITE_ROUTES=0 npm run e2e"
+    "e2e:sin-rutas": "VITE_ROUTES=0 npm run e2e",
+    "e2e:acto2": "VITE_ACT2=1 npm run e2e"
   },
   "engines": {
     "node": "22.x"

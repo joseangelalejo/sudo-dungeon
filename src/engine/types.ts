@@ -117,6 +117,15 @@ export interface ActFloor {
 }
 export interface ActDef {
   id: number; bossId: string; floors: ActFloor[];
+  /** Cómo se le llama en la base y qué dice el botón de bajar (si no es el de la ambientación). */
+  name: string; enter?: string;
+  /** Qué falta para abrirlo; se enseña mientras está cerrado. */
+  locked?: string;
+  /** Parches que se eligen nada más entrar, porque el intento empieza en el nivel 1. */
+  startPatches?: number;
+  /** Moneda permanente que da el jefe, si no es la de siempre, e informe al vencerlo. */
+  bossShards?: number;
+  winReport?: (data: RunReport) => string;
   /** Quién sale cuando una terminal sale mal. */
   eventFoes: { script: string; usb: string };
 }
@@ -223,7 +232,7 @@ export interface Theme {
   id: string; text: ThemeText; ui: ThemeUi;
   title: string; floors: number; bossId: string; minionId: string;
   /** Pisos del acto de la campaña. `floors` sigue siendo la partida clásica. */
-  act?: ActDef;
+  acts?: ActDef[];
   classes: ClassDef[]; enemies: EnemyDef[]; items: ItemDef[]; elites: EliteDef[];
   effects: EffectDef[]; patches: PatchDef[];
   events: EventDef[];
@@ -329,6 +338,8 @@ export interface GameState {
   built?: number;
   /** Parches entre los que hay que elegir; mientras tanto la partida no avanza. */
   offer?: string[] | null;
+  /** Elecciones de parche que quedan después de la que está abierta. */
+  picks?: number;
   /** Piso escaneado: mientras estés en él, se marca lo que queda por recoger. */
   scanned?: number;
   /** Élites de más que esperan en el piso siguiente, y los sucesos que ya han salido en este intento. */

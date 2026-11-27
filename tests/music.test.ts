@@ -24,7 +24,7 @@ describe('música', () => {
     expect(Object.keys(song.parts).sort()).toEqual([...new Set(song.order)].sort());
   });
   it('hay un tema por piso del acto y los remates son cortos', () => {
-    expect(floors).toHaveLength(sysadmin.act!.floors.length);
+    expect(floors).toHaveLength(sysadmin.acts![0].floors.length);
     for (const song of [win, lose]) { expect(() => bars(song)).not.toThrow(); expect(songSeconds(song)).toBeLessThan(9); }
   });
   it('los pisos y la clásica tienen capa de combate', () => {

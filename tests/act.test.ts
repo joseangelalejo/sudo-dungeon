@@ -8,7 +8,7 @@ import type { Enemy, GameState } from '../src/engine/types';
 import { sysadmin } from '../src/themes/sysadmin';
 import { X, Y, arena, count, dummy, run, wall } from './helpers';
 
-const act = sysadmin.act!;
+const act = sysadmin.acts![0];
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const cls = sysadmin.classes[0];
 const campaign = () => campaignOf(sysadmin, cls, emptySave().profile);
@@ -278,7 +278,7 @@ describe('guardado del acto', () => {
     expect(Number.isFinite(h.s.player.hp + h.s.player.x)).toBe(true);
   });
   it.each([
-    ['otro acto', (s: any) => { s.act = 2; }],
+    ['un acto que no existe', (s: any) => { s.act = 99; }],
     ['un piso que no existe', (s: any) => { s.floor = 5; }],
     ['un enemigo desconocido', (s: any) => { s.enemies[0].def = 'dragon'; }],
     ['un carrete ilegible', (s: any) => { s.lobs = [{ x: 'a' }]; }],

@@ -5,13 +5,14 @@ import {
   CARRY_ARMOR, CARRY_BONUS, RECYCLE_VALUE, RESCUE_LOSS, RESCUE_WIN, UPGRADE_COSTS, UPGRADE_KINDS, buyUpgrade, carried, carryCopy, carryLimit,
   recycle, rescue, stashOf, stashSize, toggleCarry, upgradeCost, upgradeLevel, usable,
 } from '../engine/meta';
-import type { Profile, SaveData } from '../engine/save';
+import { actOpen, chosenAct, type Profile, type SaveData } from '../engine/save';
 import type { ClassDef, GameState, Gear } from '../engine/types';
 import { theme } from '../themes/active';
 import { floorsOf } from '../engine/game';
 import { classOf } from './base-screen';
 import { h, icon } from './dom';
 import { RARITY_COLOR } from './render';
+import { ACT_ENABLED } from './flags';
 
 export type BasePanel = StationId | 'rescue';
 export interface BasePanelHost {
@@ -24,9 +25,26 @@ export interface BasePanelHost {
   close: () => void;
   changed: () => void;
   redraw: () => void;
-  start: () => void;
+  start: (act?: number) => void;
   resume: (run: GameState) => void;
   abandon: () => void;
+}
+
+/** El acto marcado en el servidor; si no se ha tocado, el último abierto. */
+let wantedAct: number | undefined;
+/** Con más de un acto, se elige a cuál bajar. Los cerrados dicen qué falta. */
+function actPicker(a: BasePanelHost, chosen: number): HTMLElement {
+  const profile = a.data().profile;
+  const row = h('div', { className: 'row actpick' }, ...theme.acts!.map(act => {
+    const open = actOpen(theme, profile, act.id), on = act.id === chosen;
+    const b = a.button(`${on ? '✓ ' : open ? '' : '🔒 '}Acto ${act.id}: ${act.name}`, () => { wantedAct = act.id; confirming = null; a.redraw(); }, `act${on ? ' primary' : ''}`);
+    b.setAttribute('aria-pressed', String(on));
+    b.disabled = !open;
+    return b;
+  }));
+  row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Acto');
+  const shut = theme.acts!.find(act => !actOpen(theme, profile, act.id));
+  return h('div', { className: 'acts' }, row, shut?.locked ? h('p', {}, shut.locked) : null);
 }
 
 /** Lo que está pendiente de confirmar. */
@@ -200,6 +218,8 @@ function server(a: BasePanelHost) {
   const ongoing = runs.filter(r => r.mode === 'campaign');
   const classic = runs.some(r => r.mode !== 'campaign');
   const blocked = a.blockedAct();
+  const act = ACT_ENABLED ? chosenAct(theme, p, wantedAct) : undefined, enter = act?.enter ?? theme.ui.base.enter;
+  const go = () => a.start(act?.id);
   const where = (r: GameState) => `${theme.classes.find(c => c.id === r.player.cls)?.name ?? r.player.cls}, ${r.act !== undefined ? `acto ${r.act}, ` : ''}piso ${r.floor} de ${floorsOf(theme, r)}, nivel ${r.player.level}.`;
   const ready = h('section', { className: 'col' },
     h('h3', {}, ongoing.length > 1 ? 'Hay dos intentos a medias' : ongoing.length ? 'Hay un intento a medias' : blocked ? 'Hay un intento que no se puede abrir' : 'Antes de bajar'),
@@ -212,12 +232,13 @@ function server(a: BasePanelHost) {
       h('p', {}, 'Tu partida guarda un intento de una versión más nueva del juego. Se conserva tal cual: actualiza el juego para seguirlo.'),
       confirmed(a, 'discard', 'Descartar ese intento', '¿Descartarlo? Se borra para siempre y no podrás recuperarlo.', 'Sí, descartarlo', a.discardAct),
     ] : [
+      act && theme.acts!.length > 1 ? actPicker(a, act.id) : null,
       h('p', {}, h('b', {}, cls.name), ` con ${going.find(g => g.slot === 'weapon') ? titleOf(going.find(g => g.slot === 'weapon')!) : weapon.name}.`),
       h('p', {}, `Del almacén: ${going.map(titleOf).join(', ') || 'nada'}.`),
       h('p', {}, `Mejoras: ${bought.map(k => `${theme.ui.base.upgrades[k].name} (${upgradeLevel(p, k)})`).join(', ') || 'ninguna todavía'}.`),
       h('div', { className: 'row' }, a.button('Cambiar clase o arma', () => a.open('lockers')), a.button('Almacén', () => a.open('stash'))),
-      classic ? confirmed(a, 'enter', theme.ui.base.enter, 'Tienes una partida clásica a medias. Si bajas ahora, se pierde.', 'Bajar igualmente', a.start, 'primary enter')
-        : a.button(theme.ui.base.enter, a.start, 'primary enter'),
+      classic ? confirmed(a, 'enter', enter, 'Tienes una partida clásica a medias. Si bajas ahora, se pierde.', 'Bajar igualmente', go, 'primary enter')
+        : a.button(enter, go, 'primary enter'),
     ]));
   return frame(theme.ui.base.stations.server.name, a, ready);
 }

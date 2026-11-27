@@ -10,7 +10,7 @@ import { actRunOf, emptySave, loadSave } from '../src/engine/save';
 import type { GameState, Pos } from '../src/engine/types';
 import { sysadmin } from '../src/themes/sysadmin';
 
-const act = sysadmin.act!;
+const act = sysadmin.acts![0];
 const cls = sysadmin.classes[0];
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const campaign = (routes: boolean) => ({ ...campaignOf(sysadmin, cls, emptySave().profile), act: act.id, routes });

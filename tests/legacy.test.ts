@@ -31,7 +31,7 @@ const hurts = (g: Game) => count(g, 'hurt');
 
 describe('El Legacy: cuerpo y fases', () => {
   it('es el jefe del último piso del acto y no toca la clásica', () => {
-    expect(sysadmin.act!.bossId).toBe('legacy');
+    expect(sysadmin.acts![0].bossId).toBe('legacy');
     expect(sysadmin.bossId).toBe('ransomware');
   });
 

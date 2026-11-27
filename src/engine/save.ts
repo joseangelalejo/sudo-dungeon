@@ -70,7 +70,8 @@ export function validRun(run: unknown, theme: Theme): run is GameState {
     && run.items.every((o: any) => item(o?.def))
     && run.player.inventory.every(item)
     && [run.player.armor, run.player.weapon].every(id => id === null || item(id))
-    && (run.act === undefined || (run.act === theme.act?.id && run.floor <= theme.act!.floors.length))
+    // Un acto que esta versión no conoce (o que aún no está activado) no se puede continuar.
+    && (run.act === undefined || run.floor <= (theme.acts?.find(a => a.id === run.act)?.floors.length ?? 0))
     && validExtras(run, theme);
 }
 
@@ -88,6 +89,17 @@ export function trackAct(profile: Profile, run: GameState, won = false) {
   profile.acts = { ...profile.acts, [run.act]: { ...before, deepest: Math.max(count(before?.deepest), run.floor), wins: count(before?.wins) + (won ? 1 : 0) } };
 }
 
+/** Un acto está abierto si es el primero o ya se ha ganado el anterior. */
+export function actOpen(theme: Theme, profile: Profile, id: number): boolean {
+  const index = theme.acts?.findIndex(a => a.id === id) ?? -1;
+  return index === 0 || (index > 0 && count(profile.acts?.[theme.acts![index - 1].id]?.wins) > 0);
+}
+/** El acto al que se baja: el que se pide, si está abierto, y si no el último abierto. */
+export function chosenAct(theme: Theme, profile: Profile, wanted?: number) {
+  const open = theme.acts?.filter(a => actOpen(theme, profile, a.id)) ?? [];
+  return open.find(a => a.id === wanted) ?? open[open.length - 1];
+}
+
 /** Lo añadido con el equipo es opcional, pero si está tiene que existir en esta ambientación. */
 function validExtras(run: Record<string, any>, theme: Theme): boolean {
   const p = run.player, cls = theme.classes.find(c => c.id === p.cls);
@@ -99,6 +111,7 @@ function validExtras(run: Record<string, any>, theme: Theme): boolean {
     && Array.isArray(p.gear.modules) && p.gear.modules.every((m: unknown) => m === null || gear(m)));
   return equipped && list(p.bag, gear) && list(p.patches, patch)
     && (run.offer === null || list(run.offer, patch))
+    && (run.picks === undefined || Number.isInteger(run.picks))
     && list(run.chests, c => isObject(c))
     && list(run.loot, l => isObject(l) && gear(l.gear))
     && list(run.pulses, q => isObject(q) && Array.isArray(q.hits))

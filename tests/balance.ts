@@ -194,7 +194,7 @@ function chooseDoor(g: Game): Pos | undefined {
   return { x: room.x + (room.w >> 1) + 0.5, y: room.y + (room.h >> 1) + 0.5 };
 }
 const N = Number(process.env.RUNS ?? 80);
-const ACT = process.env.ACT ? sysadmin.act!.id : undefined;
+const ACT = process.env.ACT ? sysadmin.acts![0].id : undefined;
 const perks: Campaign | undefined = process.env.CAMPAIGN ? {
   levels: Object.fromEntries(UPGRADE_KINDS.map(k => [k, UPGRADE_COSTS[k].length])),
   carry: [{ uid: 1, slot: 'armor', base: 'zerotrust', rarity: 2, bonus: 0, effect: 'honeypot' }, { uid: 2, slot: 'module', base: 'gc', rarity: 2, bonus: 0, effect: 'gc' }],

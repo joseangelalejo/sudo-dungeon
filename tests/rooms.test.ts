@@ -10,7 +10,7 @@ import type { Enemy, Pos, RoomKind } from '../src/engine/types';
 import { sysadmin } from '../src/themes/sysadmin';
 import { cuesFor } from '../src/ui/cues';
 
-const act = sysadmin.act!;
+const act = sysadmin.acts![0];
 const cls = sysadmin.classes[0];
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 function down(g: Game) {

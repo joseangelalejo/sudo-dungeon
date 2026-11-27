@@ -1,9 +1,10 @@
 /**
  * Pruebas en navegador en PC, tablet y móvil simulados: npm run e2e (como se publica, con el acto 1)
- * y npm run e2e:sin-acto (compilado sin él). Con VITE_ROUTES=0, compilado sin salas.
+ * y npm run e2e:sin-acto (compilado sin él). Con VITE_ROUTES=0, compilado sin salas, y con VITE_ACT2=1, con el acto 2.
  * Para una parte: npm run e2e -- minimapa movil. Capturas en tests/browser/shots/.
  */
 import * as act from './act';
+import * as acts from './acts';
 import * as music from './music';
 import * as routes from './routes';
 import * as stairs from './stairs';
@@ -58,7 +59,10 @@ const WITH_ACT: typeof SCENARIOS = [
   { id: 'musica-final', save: act.endSave, run: music.ending },
 ];
 // La compilación decide qué hay que comprobar: la misma variable activa el acto en el juego.
-SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.disabledSave, run: act.disabled }] : WITH_ACT));
+SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.disabledSave, run: act.disabled }] : [...WITH_ACT,
+  ...(process.env.VITE_ACT2 === '1'
+    ? [{ id: 'actos-cerrado', save: acts.shutSave, run: acts.shut }, { id: 'actos-elegir', save: acts.beatenSave, run: acts.choose }]
+    : [{ id: 'actos-ocultos', save: acts.beatenSave, run: acts.hidden }])]));
 
 const wanted = process.argv.slice(2);
 const ids = (list: { id: string }[]) => list.filter(x => wanted.includes(x.id)).map(x => x.id);

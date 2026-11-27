@@ -19,7 +19,7 @@ export interface BaseHost {
   /** Los intentos a medias (de campaña o clásico). Casi siempre uno como mucho. */
   runs: () => GameState[];
   /** Baja al servidor: empieza un intento de campaña. */
-  start: () => void;
+  start: (act?: number) => void;
   resume: (run: GameState) => void;
   /** Cierra los intentos a medias sin empezar otro. */
   abandon: () => void;

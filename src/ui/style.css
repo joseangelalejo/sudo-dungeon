@@ -360,6 +360,9 @@ button.patch:disabled { cursor: default; }
 .rescuebar { position: sticky; bottom: 0; padding: 8px; background: #0f0807; }
 .rescuebar button, .basepanel .col > button, .basepanel .enter { min-height: 44px; }
 .basepanel button:disabled { cursor: default; filter: saturate(.3) brightness(.85); }
+.actpick { flex-wrap: wrap; }
+.actpick button { flex: 1 1 12em; min-height: 44px; }
+.acts p { margin: 6px 0 0; }
 .kept { font: 400 13px/1.4 var(--print); opacity: .85; max-width: 60ch; }
 .baseprompt kbd { margin-right: 4px; }
 @media (pointer: coarse) { .baseprompt kbd { display: none; } }

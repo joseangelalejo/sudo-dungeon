@@ -4,6 +4,7 @@ import type { GameState } from '../../engine/types';
 import { ART, disc, line, makeCanvas, noise } from '../../ui/pixel';
 import type { Light, Mood } from '../look';
 import { sysadmin } from './index';
+import { actOf } from '../../engine/game';
 
 type Rect = (x: number, y: number, w: number, h: number, color: string) => void;
 interface Tile { g: CanvasRenderingContext2D; rect: Rect; x: number; y: number; px: number; py: number; seed: number; open: (dx: number, dy: number) => boolean }
@@ -164,7 +165,7 @@ const unlisted: Style = {
 };
 
 const STYLES: Record<string, Style> = { wiring, tapes, cooling, unlisted };
-const floorId = (s: GameState) => sysadmin.act!.floors[s.floor - 1]?.id ?? 'wiring';
+const floorId = (s: GameState) => actOf(sysadmin, s.act)?.floors[s.floor - 1]?.id ?? 'wiring';
 const styleOf = (s: GameState) => STYLES[floorId(s)] ?? wiring;
 const seedOf = (s: GameState) => s.floor * 97 + (s.seed & 1023);
 

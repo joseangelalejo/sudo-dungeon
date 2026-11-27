@@ -18,7 +18,7 @@ const wrap = (g: Game): SaveData => ({ ...emptySave(), updatedAt: 1, actRun: g.s
 function fork(plan = 'stash+coffee shop+incident') {
   // Las salas cambian de un intento a otro: se busca la primera semilla que traiga justo estas.
   for (let seed = 5; seed < 500; seed++) {
-    const g = Game.create(sysadmin, cls.id, seed, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.act!.id, routes: true });
+    const g = Game.create(sysadmin, cls.id, seed, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.acts![0].id, routes: true });
     g.s.floor = 2; delete g.s.events; g.buildFloor();
     const got = forksOf(g.s).map(f => f.options.map(o => o.kind).sort().join('+')).join(' ');
     if (got !== plan.split(' ').map(p => p.split('+').sort().join('+')).join(' ')) continue;
@@ -75,7 +75,7 @@ export const shopSave = () => {
 };
 /** En la salida del primer piso: al bajar, el segundo trae salas solo si la compilación las tiene activadas. */
 export const stairsSave = () => {
-  const g = Game.create(sysadmin, cls.id, 5, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.act!.id });
+  const g = Game.create(sysadmin, cls.id, 5, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.acts![0].id });
   g.s.enemies = [];
   at(g, g.s.stairs!.x + 0.5, g.s.stairs!.y + 0.5);
   return wrap(g);

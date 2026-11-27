@@ -12,7 +12,7 @@ import { cuesFor } from '../src/ui/cues';
 /** El segundo piso del acto, vacío, con el jugador a `far` casillas de la máquina. */
 function scene(far: number) {
   const cls = sysadmin.classes[0];
-  const g = Game.create(sysadmin, cls.id, 5, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.act!.id });
+  const g = Game.create(sysadmin, cls.id, 5, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.acts![0].id });
   g.s.floor = 2; g.buildFloor();
   const target: Pos = { x: g.s.shop!.x, y: g.s.shop!.y };
   g.s.enemies = []; g.s.items = []; g.s.loot = []; g.s.chests = [];

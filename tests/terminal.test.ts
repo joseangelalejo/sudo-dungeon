@@ -9,7 +9,7 @@ import type { EventKind, Pos } from '../src/engine/types';
 import { sysadmin } from '../src/themes/sysadmin';
 import { cuesFor } from '../src/ui/cues';
 
-const act = sysadmin.act!, cls = sysadmin.classes[0];
+const act = sysadmin.acts![0], cls = sysadmin.classes[0];
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const start = (seed: number) => Game.create(sysadmin, cls.id, seed, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: act.id, routes: true });
 function down(g: Game) {

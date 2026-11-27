@@ -1,5 +1,6 @@
 import { MELEE_REACH, SWING_TIME, shotRadius } from '../../engine/hitbox';
 import type { Theme, WeaponDef } from '../../engine/types';
+import { ACT2 } from './act2';
 
 /** La media luna de siempre: la comparten las armas de serie de las dos clases cuerpo a cuerpo. */
 const sweep = { kind: 'sweep', reach: MELEE_REACH, time: SWING_TIME, power: 1, cooldown: 0.45, knock: 5, stun: 0.08 } as const;
@@ -186,9 +187,9 @@ export const sysadmin: Theme = {
         ring: { charge: 1.1, speed: 4.2, width: 0.45, gap: 1.1, reach: 11 },
       } },
   ],
-  // Acto 1.
-  act: {
-    id: 1, bossId: 'legacy', eventFoes: { script: 'zombie', usb: 'trojan' },
+  // La campaña, por orden. El acto 2 está en su archivo y solo se activa al compilar con VITE_ACT2=1.
+  acts: [{
+    id: 1, bossId: 'legacy', eventFoes: { script: 'zombie', usb: 'trojan' }, name: 'El sótano',
     floors: [
       { id: 'wiring', name: 'Cuarto de cableado',
         line: 'El sótano no responde y hay cables que bajan a un puerto que no está en el esquema.',
@@ -217,7 +218,7 @@ export const sysadmin: Theme = {
         forks: [[['shop', 'coffee']], [['shop', 'event']], [['shop', 'incident']], [['shop', 'stash']]],
         signature: { id: 'dependency', count: 4 }, pool: ['miner', 'tape', 'leak'], elites: [1, 2], shop: true, shards: 4, finalRoom: { w: 12, h: 9 } },
     ],
-  },
+  }, ACT2],
   // Terminal sin bloquear. Siempre se enseña qué se puede ganar y perder antes de ejecutar nada.
   events: [
     { id: 'script', name: 'Script sin comentarios', line: 'Un script llamado arregla_todo.sh. Nadie firma.',

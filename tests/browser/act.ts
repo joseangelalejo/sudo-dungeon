@@ -9,9 +9,9 @@ import { at, open, saveWith } from './saves';
 
 const cls = sysadmin.classes[0];
 /** El botón que lleva andando al servidor. */
-const SERVER = `.basenav button:has-text("${sysadmin.ui.base.stations.server.name}")`;
+export const SERVER = `.basenav button:has-text("${sysadmin.ui.base.stations.server.name}")`;
 function actGame(floor = 1, seed = 21) {
-  const g = Game.create(sysadmin, cls.id, seed, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.act!.id });
+  const g = Game.create(sysadmin, cls.id, seed, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.acts![0].id });
   if (floor > 1) { g.s.floor = floor; g.buildFloor(); }
   return g;
 }
@@ -20,7 +20,7 @@ const tough = (g: Game) => Object.assign(g.s.player, { hp: 999, maxHp: 999 });
 
 /** Un piso de verdad, con el jugador junto a los enemigos que lo presentan. */
 export const floorSave = (floor: number) => () => {
-  const g = actGame(floor), s = g.s, id = sysadmin.act!.floors[floor - 1].signature.id;
+  const g = actGame(floor), s = g.s, id = sysadmin.acts![0].floors[floor - 1].signature.id;
   const who = s.enemies.find(e => e.def === id)!;
   const spot = [[-2.5, 0], [2.5, 0], [0, 2.5], [0, -2.5], [-1.5, 0], [1.5, 0], [0, 1.5], [0, -1.5], [0, 0]].map(([x, y]) => ({ x: who.x + x, y: who.y + y })).find(p => g.fits(p.x, p.y, 0.3))!;
   tough(g); at(g, spot.x, spot.y);

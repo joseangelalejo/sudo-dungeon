@@ -59,6 +59,7 @@ npm test          # motor, mapas, sprites y API
 npm run e2e       # PC, tablet y móvil simulados en Chrome (usa el ya instalado, o CHROME_PATH)
 npm run e2e:sin-acto # compilado con VITE_ACT1=0: el intento del acto se conserva sin asomar
 npm run e2e:sin-rutas # compilado con VITE_ROUTES=0: las mismas pruebas sin bifurcaciones
+npm run e2e:acto2  # compilado con VITE_ACT2=1: el acto 2, en construcción
 npm run balance   # un bot juega 80 partidas por arma, sin y con esquiva (compara cambios; no mide la dificultad humana)
 npm run music -- tema.wav 60 0 0 floor2  # pinta un tema en un WAV (menu, classic, floor1-4, boss, win, lose)
 ```
@@ -68,6 +69,8 @@ La música y los efectos se sintetizan con WebAudio, sin archivos. Las canciones
 Para el bot en el acto 1: `ACT=1 npm run balance`. El acto va activado; compilar con `VITE_ACT1=0` lo oculta (no hace falta ninguna variable en Vercel ni al generar el ZIP).
 
 Las salas y rutas del acto (bifurcaciones con puertas) van activadas, y qué salas tocan cambia de un intento a otro. `VITE_ROUTES=0` compila sin ellas. Para el bot: `ACT=1 ROUTES=1 npm run balance` (`DOOR=event`, por ejemplo, fuerza esa sala; `EVENTS=all` o `none` acepta todo o nada en las terminales).
+
+El acto 2 («La nube») está en construcción y no se publica: solo existe al compilar con `VITE_ACT2=1`. De momento permite elegirlo en la base y elegir 2 parches al entrar; sus enemigos, jefe, dibujo y música aún son los del acto 1. Sin la variable, un intento suyo guardado se conserva sin tocarlo.
 
 ## Despliegue en Vercel
 1. Importa el repo (framework: Vite).

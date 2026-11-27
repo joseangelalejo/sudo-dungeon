@@ -3,7 +3,7 @@ import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
 import { forksOf, generateRoutes, inRoom, isShut, type RouteLayout } from './routes';
 import { FIREWALL_R, NOVA_REACH, NOVA_TIME, enemyZone, radiusOf, shotTravel, slamRadius, swingArc, thrustLength, touchCircle, touchSector, touchSegment, waveRadius } from './hitbox';
-import type { ActFloor, ClassId, Door, EventDef, EventKind, EventTerms, EliteKind, Enemy, EnemyAct, EnemyAttack, Fork, GameEvent, GameState, Gear, Input, Lob, Mark, Pos, Projectile, Pulse, RoomKind, Theme, WeaponDef } from './types';
+import type { ActDef, ActFloor, ClassId, Door, EventDef, EventKind, EventTerms, EliteKind, Enemy, EnemyAct, EnemyAttack, Fork, GameEvent, GameState, Gear, Input, Lob, Mark, Pos, Projectile, Pulse, RoomKind, Theme, WeaponDef } from './types';
 import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, gearTitle, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
 import { PERKS, carryCopy, type Campaign } from './meta';
@@ -69,7 +69,8 @@ export const SWING_DONE = 99;
 export const swingTime = (w: WeaponDef) => (w.kind === 'shot' ? 0 : w.time + (w.kind === 'slam' ? w.windup : 0));
 export const IDLE: Input = { mx: 0, my: 0, aim: null, attack: false };
 /** Cuántos pisos tiene este intento: los del acto o los de siempre. */
-export const floorsOf = (theme: Theme, s: GameState) => (s.act !== undefined && theme.act ? theme.act.floors.length : theme.floors);
+export const actOf = (theme: Theme, id: number | undefined) => (id === undefined ? undefined : theme.acts?.find(a => a.id === id));
+export const floorsOf = (theme: Theme, s: GameState) => actOf(theme, s.act)?.floors.length ?? theme.floors;
 export type WirePhase = 'rest' | 'warn' | 'live';
 /** Un cable entre dos: dónde está, en qué momento va (`k` avanza de 0 a 1 en cada fase) y si ninguna pared lo corta. */
 export interface Cable { a: Enemy; b: Enemy; phase: WirePhase; k: number; connected: boolean; width: number }
@@ -106,7 +107,7 @@ export class Game {
     if (!cls) return;
     s.coins ??= 0; s.shards ??= 0; s.chests ??= []; s.loot ??= []; s.pulses ??= [];
     // Una versión anterior puede haber cambiado de piso sin saber nada de esto.
-    if (s.built !== undefined && s.built !== s.floor) { s.chests = []; s.loot = []; s.pulses = []; s.shop = null; s.offer = null; s.built = s.floor; }
+    if (s.built !== undefined && s.built !== s.floor) { s.chests = []; s.loot = []; s.pulses = []; s.shop = null; s.offer = null; delete s.picks; s.built = s.floor; }
     p.bag ??= []; p.patches ??= [];
     const arm = (cls.weapons.find(w => w.id === p.arm) ?? cls.weapons[0]).id;
     const piece = (slot: 'weapon' | 'armor', base: string, bonus: number): Gear => ({ uid: s.nextUid++, slot, base, rarity: 0, bonus });
@@ -165,6 +166,8 @@ export class Game {
     g.routes = !!campaign?.routes;
     g.buildFloor();
     g.log(theme.text.start);
+    const picks = g.act?.startPatches ?? 0;
+    if (picks > 0) { s.picks = picks; g.nextPick(); }
     return g;
   }
 
@@ -216,7 +219,8 @@ export class Game {
   ghost(e: Enemy) { return !!e.born || !!e.boss?.shift || (e.down !== undefined && e.down > this.enemyDef(e).revive!.after - DOWN_SAFE); }
   /** Pisos de este intento y, si es de un acto, cómo es el piso en el que estás. */
   get floors() { return floorsOf(this.theme, this.s); }
-  get floorDef(): ActFloor | undefined { return this.s.act !== undefined ? this.theme.act?.floors[this.s.floor - 1] : undefined; }
+  get act(): ActDef | undefined { return actOf(this.theme, this.s.act); }
+  get floorDef(): ActFloor | undefined { return this.act?.floors[this.s.floor - 1]; }
   /** El arma que llevas, con las mejoras de alcance y ritmo ya aplicadas. */
   get weapon(): WeaponDef {
     const base = this.cls.weapons.find(w => w.id === this.s.player.arm) ?? this.cls.weapons[0];
@@ -344,7 +348,7 @@ export class Game {
       return null;
     };
     if (last) {
-      const boss = this.spawn(floor ? this.theme.act!.bossId : this.theme.bossId, mid(end)), room = rooms[rooms.length - 1];
+      const boss = this.spawn(floor ? this.act!.bossId : this.theme.bossId, mid(end)), room = rooms[rooms.length - 1];
       if (boss.boss) boss.boss.area = { x0: room.x, y0: room.y, x1: room.x + room.w, y1: room.y + room.h };
     }
     const total = 5 + s.floor * 2;
@@ -518,11 +522,11 @@ export class Game {
     };
     const piece = () => s.loot!.push({ x: p.x, y: p.y, gear: rollGear(this.theme, s, this.cls, USB_LUCK) });
     switch (def.id) {
-      case 'script': if (bad) arrive(Array(SCRIPT_ZOMBIES).fill(this.theme.act!.eventFoes.script)); else s.coins = (s.coins ?? 0) + terms.coins; break;
+      case 'script': if (bad) arrive(Array(SCRIPT_ZOMBIES).fill(this.act!.eventFoes.script)); else s.coins = (s.coins ?? 0) + terms.coins; break;
       case 'backup': p.hp = p.maxHp; s.coins = 0; break;
       case 'port': p.hp -= terms.cost; s.offer = offerPatches(this.theme, s); break;
       case 'disk': s.shards! += terms.shards; s.extraElites = (s.extraElites ?? 0) + 1; break;
-      case 'usb': piece(); if (bad) arrive([this.theme.act!.eventFoes.usb]); break;
+      case 'usb': piece(); if (bad) arrive([this.act!.eventFoes.usb]); break;
     }
     door.done = true;
     const outcome = bad ? def.lost ?? def.won(terms) : def.won(terms);
@@ -1034,7 +1038,7 @@ export class Game {
     }
     if (e.elite === 'replica') this.split(e);
     if (d.legacy) { this.show('shutdown', e, { id: d.id }); this.events.push('shutdown'); }
-    if (d.behaviour === 'boss') { this.s.shards! += SHARDS_FOR_BOSS; this.s.status = 'won'; this.events.push('win'); }
+    if (d.behaviour === 'boss') { this.s.shards! += this.act?.bossShards ?? SHARDS_FOR_BOSS; this.s.status = 'won'; this.events.push('win'); }
   }
 
   /** Se desploma sin morir: quedan los restos, que hay que rematar antes de que se levante. */
@@ -1345,11 +1349,20 @@ export class Game {
     if (d.kind === 'vigor') { p.maxHp += PATCHES.vigor; p.hp = Math.min(p.maxHp, p.hp + PATCHES.vigor); }
     if (d.kind === 'energy') { p.maxCpu += PATCHES.energy; p.cpu = p.maxCpu; }
     s.offer = null;
+    if (s.picks) this.nextPick();
     // Que nada golpee justo al volver.
     p.invuln = Math.max(p.invuln, 1);
     this.log(this.theme.text.patched(d.name));
     this.events.push('patch');
     return true;
+  }
+
+  /** Siguiente de las elecciones de parche que quedan por hacer. */
+  private nextPick() {
+    const s = this.s, offer = offerPatches(this.theme, s);
+    s.offer = offer.length ? offer : null;
+    s.picks = offer.length ? s.picks! - 1 : 0;
+    if (!s.picks) delete s.picks;
   }
 
   private deny(message: string) { this.log(message); this.events.push('deny'); return false; }

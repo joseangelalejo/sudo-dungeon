@@ -5,7 +5,7 @@ import '@fontsource/courier-prime/latin-700.css';
 import '@fontsource/gochi-hand/latin-400.css';
 import './style.css';
 import { DT, Game, INVENTORY, SWING_DONE, floorsOf } from '../engine/game';
-import { bankRun, trackAct } from '../engine/save';
+import { bankRun, chosenAct, trackAct } from '../engine/save';
 import { blockedAct, clearRun, keepRun, openRuns } from '../engine/slots';
 import { ACT_ENABLED, ROUTES_ENABLED } from './flags';
 import { campaignOf, settleRun } from '../engine/meta';
@@ -155,7 +155,7 @@ function start(cls: string) {
   launch(Game.create(theme, cls, newSeed(), store.data.profile.loadout[cls]));
 }
 /** Baja al servidor desde la base. La base ya ha pedido confirmación si había otra partida a medias. */
-function startCampaign() {
+function startCampaign(wanted?: number) {
   // Encima de un intento del acto que no se entiende no se empieza otro: la base ofrece descartarlo.
   if (blockedAct(store.data, theme, ACT_ENABLED)) return;
   abandon();
@@ -164,8 +164,8 @@ function startCampaign() {
   if (profile.pending) { base = null; enterBase(); return; }
   const cls = classOf(store.data);
   profile.cls = cls.id; profile.nights = (profile.nights ?? 0) + 1;
-  const campaign = campaignOf(theme, cls, profile);
-  launch(Game.create(theme, cls.id, newSeed(), profile.loadout[cls.id], ACT_ENABLED && theme.act ? { ...campaign, act: theme.act.id, routes: ROUTES_ENABLED } : campaign));
+  const campaign = campaignOf(theme, cls, profile), act = ACT_ENABLED ? chosenAct(theme, profile, wanted) : undefined;
+  launch(Game.create(theme, cls.id, newSeed(), profile.loadout[cls.id], act ? { ...campaign, act: act.id, routes: ROUTES_ENABLED } : campaign));
 }
 function enterBase() {
   if (screen === 'game' && game?.s.status === 'playing') saveProgress(true);
@@ -520,7 +520,7 @@ function updateOverlay() {
     }
   } else if (mode) {
     const data = { className: game!.cls.name, floor: s.floor, level: p.level, seconds: game!.seconds, kills: s.kills, cause: s.cause, seed: s.seed };
-    const report = mode === 'won' ? (s.act !== undefined ? theme.ui.actWinReport(data) : theme.ui.winReport(data)) : theme.ui.deathReport(data);
+    const report = mode === 'won' ? (s.act !== undefined ? (game!.act?.winReport ?? theme.ui.actWinReport)(data) : theme.ui.winReport(data)) : theme.ui.deathReport(data);
     // Al jefe del acto se le ve apagarse antes de que salga el informe.
     if (mode === 'won' && s.act !== undefined) overlay.classList.add('late');
     overlay.append(h('pre', {}, report), h('p', { className: 'earned' }, `${theme.ui.shards} guardados: +${s.shards ?? 0} (tienes ${store.data.profile.shards ?? 0}).`));

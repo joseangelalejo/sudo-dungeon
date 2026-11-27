@@ -14,7 +14,7 @@ import { at } from './saves';
 /** El primer piso, sin enemigos, con el jugador encima de la escalera o a unos pasos. */
 function save(away: boolean): SaveData {
   const cls = sysadmin.classes[0];
-  const g = Game.create(sysadmin, cls.id, 5, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.act!.id });
+  const g = Game.create(sysadmin, cls.id, 5, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.acts![0].id });
   g.s.enemies = [];
   const st = g.s.stairs!;
   at(g, st.x + 0.5, st.y + 0.5);
@@ -34,7 +34,7 @@ export const nearSave = () => save(true);
  */
 function thing(kind: 'shop' | 'chest' | 'item', far: number): SaveData {
   const cls = sysadmin.classes[0];
-  const g = Game.create(sysadmin, cls.id, 5, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.act!.id });
+  const g = Game.create(sysadmin, cls.id, 5, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: sysadmin.acts![0].id });
   g.s.floor = 2; g.buildFloor();
   const s = g.s, target = { ...s.shop! };
   s.enemies = []; s.items = []; s.loot = [];
