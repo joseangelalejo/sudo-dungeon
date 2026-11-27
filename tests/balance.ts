@@ -149,16 +149,22 @@ function think(g: Game, careful: boolean): Input {
     return { mx: move.x, my: move.y, aim: { x: t.x - p.x, y: t.y - p.y }, attack: true };
   }
   if (g.onStairs) g.descend();
+  // En la sala del café: si le falta integridad, café; si no, documentación.
+  const coffee = g.coffee, inCoffee = !!coffee && !coffee.door.done && forksOf(g.s).some(f => f.chosen !== undefined && f.options[f.chosen] === coffee.door);
+  if (inCoffee && g.nearCoffee) { const hurt = p.hp < p.maxHp * 0.75; if (!g.takeBreak(hurt ? 'drink' : 'read')) g.takeBreak(hurt ? 'read' : 'drink'); }
   const seen = (o: Pos) => !!g.s.seen[Math.floor(o.y) * g.s.w + Math.floor(o.x)];
   const shop = g.s.shop;
   const wantsShop = shop && seen(shop) && !g.nearShop && shop.stock.some(e => !e.sold && e.item && g.itemDef(e.item).kind === 'heal' && g.s.coins! >= e.price);
   const loot = g.s.items.find(o => seen(o) && hasRoom(p.inventory, o.def))
     ?? (g.bag.length < BAG ? g.s.loot?.find(seen) : undefined)
     ?? g.s.chests?.find(c => !c.open && seen(c))
-    ?? (wantsShop ? shop : undefined);
+    ?? (wantsShop ? shop : undefined)
+    ?? (inCoffee && !coffee!.door.done ? coffee! : undefined);
   const door = loot ? undefined : chooseDoor(g);
   const boss = g.s.enemies.find(e => g.enemyDef(e).behaviour === 'boss');
-  const goal = loot ?? door ?? boss ?? { x: g.s.stairs!.x + 0.5, y: g.s.stairs!.y + 0.5 };
+  // Con un incidente abierto no hay otro sitio al que ir que a por lo que queda de él.
+  const wave = g.s.enemies.find(e => e.incident);
+  const goal = wave ?? loot ?? door ?? boss ?? { x: g.s.stairs!.x + 0.5, y: g.s.stairs!.y + 0.5 };
   const dir = walk(g, goal);
   return { ...IDLE, mx: dir.x, my: dir.y };
 }
@@ -167,8 +173,11 @@ function chooseDoor(g: Game): Pos | undefined {
   const fork = forksOf(g.s).find(f => f.chosen === undefined && f.seen);
   if (!fork) return;
   const backups = g.s.player.inventory.filter(id => g.itemDef(id).kind === 'heal').length;
-  const wanted = process.env.DOOR ?? (backups < 2 && g.s.coins! >= 15 ? 'shop' : 'stash');
-  const { room } = (fork.options.find(o => o.kind === wanted) ?? fork.options[0]);
+  const health = g.s.player.hp / g.s.player.maxHp;
+  // De más a menos apetecible según cómo va. Con DOOR se fuerza una sala siempre que esté.
+  const order = [process.env.DOOR, health < 0.55 ? 'coffee' : '', backups < 2 && g.s.coins! >= 15 ? 'shop' : '', health > 0.75 ? 'incident' : '', 'stash', 'coffee', 'shop'];
+  const kind = order.find(k => fork.options.some(o => o.kind === k));
+  const { room } = (fork.options.find(o => o.kind === kind) ?? fork.options[0]);
   return { x: room.x + (room.w >> 1) + 0.5, y: room.y + (room.h >> 1) + 0.5 };
 }
 const N = Number(process.env.RUNS ?? 80);

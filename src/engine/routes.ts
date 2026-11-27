@@ -193,7 +193,7 @@ export const forksOf = (s: GameState) => (s.routes && s.routes.floor === s.floor
 export function isShut(s: GameState, i: number): boolean {
   for (const f of forksOf(s)) {
     if (f.chosen === undefined) continue;
-    for (let k = 0; k < f.options.length; k++) if (k !== f.chosen && f.options[k].gates.includes(i)) return true;
+    for (let k = 0; k < f.options.length; k++) if ((k !== f.chosen || f.locked) && f.options[k].gates.includes(i)) return true;
   }
   return false;
 }
@@ -207,6 +207,6 @@ export interface GateView extends Pos {
 /** Todas las compuertas del piso, para dibujarlas. `x` e `y` son su casilla. */
 export function gatesOf(s: GameState): GateView[] {
   return forksOf(s).flatMap((f, fork) => f.options.flatMap((door, option) => door.gates.map((i, k) => ({
-    x: i % s.w, y: Math.floor(i / s.w), door, fork, option, entry: k === 0, shut: f.chosen !== undefined && f.chosen !== option,
+    x: i % s.w, y: Math.floor(i / s.w), door, fork, option, entry: k === 0, shut: f.chosen !== undefined && (f.chosen !== option || !!f.locked),
   }))));
 }

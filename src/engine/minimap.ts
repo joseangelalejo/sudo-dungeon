@@ -6,9 +6,9 @@ import { canSee } from './fov';
 import type { Game } from './game';
 import { forksOf, gatesOf, inRoom, isShut } from './routes';
 import { WALL } from './map';
-import type { GameState, Mark, Pos } from './types';
+import type { Door, GameState, Mark, Pos } from './types';
 
-export type MapMark = Pos & { kind: Mark['kind'] | 'boss' | 'shut' };
+export type MapMark = Pos & { kind: Mark['kind'] | 'boss' | 'shut' | 'incident' | 'coffee' };
 /** 0 sin explorar, 1 pared, 2 suelo recordado, 3 suelo a la vista, 4 infección a la vista, 5 compuerta cerrada. */
 export type MapCell = 0 | 1 | 2 | 3 | 4 | 5;
 
@@ -21,6 +21,11 @@ export function mapCell(s: GameState, x: number, y: number): MapCell {
   if (!canSee(s, { x, y })) return 2;
   return s.hazard[i] ? 4 : 3;
 }
+
+/** Con qué marca se apunta lo que anunciaba cada cartel. */
+const ROOM_MARK: Record<string, MapMark['kind'] | undefined> = { stash: 'chest', shop: 'shop', incident: 'incident', coffee: 'coffee' };
+/** La sala del café ya elegida: antes de elegir, la marca la pone su cartel. */
+const entered = (s: GameState, door: Door) => forksOf(s).some(f => f.chosen !== undefined && f.options.includes(door));
 
 export function mapMarks(game: Game): MapMark[] {
   const s = game.s;
@@ -37,12 +42,14 @@ export function mapMarks(game: Game): MapMark[] {
     if (!s.seen[gate.y * s.w + gate.x]) continue;
     if (gate.shut) marks.push({ x: gate.x + 0.5, y: gate.y + 0.5, kind: 'shut' });
   }
+  const coffee = game.coffee;
+  if (coffee && !coffee.door.done && entered(s, coffee.door) && known(coffee)) marks.push({ x: coffee.x, y: coffee.y, kind: 'coffee' });
   for (const fork of forksOf(s)) {
     if (fork.chosen !== undefined) continue;
     for (const { kind, room, gates } of fork.options) {
       // Visto el cartel, se apunta qué hay en la sala mientras no esté ya marcado de otra forma.
       const centre = { x: room.x + room.w / 2, y: room.y + room.h / 2 };
-      if (s.seen[gates[0]] && !marks.some(m => inRoom(room, m))) marks.push({ ...centre, kind: kind === 'shop' ? 'shop' : 'chest' });
+      if (s.seen[gates[0]] && !marks.some(m => inRoom(room, m))) marks.push({ ...centre, kind: ROOM_MARK[kind] ?? 'chest' });
     }
   }
   // El jefe aparece cuando ya te ha visto o lo tienes delante.

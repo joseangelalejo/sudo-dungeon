@@ -1,6 +1,6 @@
 /**
  * Las pistas de lo que se puede usar: una flecha pequeña que bota encima y un rótulo corto que dice qué hay
- * que hacer. La escalera y la tienda se usan con una tecla o un botón; los cofres y lo que hay en el suelo,
+ * que hacer. La escalera, la tienda y la cafetera se usan con una tecla o un botón; los cofres y lo que hay en el suelo,
  * acercándose. Qué se puede hacer y cuándo lo decide el motor; aquí solo se enseña.
  */
 import { canSee } from '../engine/fov';
@@ -13,10 +13,10 @@ import { ART, ring } from './art';
 const NEAR = 3.5, PICKUP = 2.2;
 /** Con un enemigo despierto a esta distancia, lo del suelo no distrae del combate. */
 const DANGER = 5;
-const INK = '#160d10', GOLD = '#fbd34a', GO = '#a8ec5a', SHOP = '#86f3e6', PAPER = '#fff3da';
+const INK = '#160d10', GOLD = '#fbd34a', GO = '#a8ec5a', SHOP = '#86f3e6', PAPER = '#fff3da', COFFEE = '#d9a066';
 
 export interface Cue {
-  kind: 'stairs' | 'shop' | 'chest' | 'item';
+  kind: 'stairs' | 'shop' | 'coffee' | 'chest' | 'item';
   at: Pos; text: string; color: string;
   /** Se puede usar desde donde estás. */
   ready: boolean;
@@ -46,6 +46,11 @@ export function cuesFor(game: Game, touch: boolean): Cue[] {
   if (shop && canSee(s, shop) && away(shop, p) < NEAR) {
     const ready = game.nearShop;
     cues.push({ kind: 'shop', at: shop, text: ready ? (touch ? 'Toca 🛒' : 'Enter · Tienda') : 'Tienda: acércate', color: ready ? GO : SHOP, ready, lift: 20 });
+  }
+  const coffee = game.coffee;
+  if (coffee && !coffee.door.done && canSee(s, coffee) && away(coffee, p) < NEAR) {
+    const ready = game.nearCoffee;
+    cues.push({ kind: 'coffee', at: coffee, text: ready ? (touch ? 'Toca «Sala del café»' : 'Enter · Descanso') : 'Cafetera: acércate', color: ready ? GO : COFFEE, ready, lift: 20 });
   }
   if (s.enemies.some(e => e.awake && away(e, p) < DANGER)) return cues;
   // De lo que hay en el suelo solo se explica lo más cercano, para no llenar la pantalla.

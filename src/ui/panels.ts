@@ -182,3 +182,22 @@ export function patchPanel(game: Game, a: PanelActions, ready: boolean): HTMLEle
       return b;
     })));
 }
+
+/** La sala del café: dos opciones y solo se puede coger una. Se puede cerrar y volver más tarde. */
+export function coffeePanel(game: Game, a: PanelActions): HTMLElement {
+  const p = game.s.player, text = theme.ui.coffee;
+  const option = (key: string, choice: 'drink' | 'read', name: string, desc: string, off?: string) => {
+    const b = a.button('', () => {
+      let done = false;
+      a.act(x => { done = x.takeBreak(choice); });
+      if (done) a.close();
+    }, 'patch');
+    b.append(h('kbd', {}, key), h('strong', {}, name), h('span', {}, desc), h('small', {}, off ?? 'Una sola vez'));
+    b.disabled = !!off;
+    return b;
+  };
+  return h('div', { className: 'panel patchpanel coffeepanel' }, header(text.title, a), h('p', { className: 'greeting' }, text.hint),
+    h('div', { className: 'patches' },
+      option('1', 'drink', text.drink, text.drinkHint(game.coffeeHeal), p.hp >= p.maxHp ? text.full : undefined),
+      option('2', 'read', text.read, text.readHint)));
+}

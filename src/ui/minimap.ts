@@ -21,6 +21,8 @@ export const GLYPHS: Record<MapMark['kind'] | 'you', Glyph> = {
   chest: { name: 'Caja', color: '#f7922d', detail: '#fbd34a', rows: ['kkkkkk', 'k####k', 'k++++k', 'k####k', 'kkkkkk'] },
   gear: { name: 'Equipo', color: '#fbd34a', detail: '#fff3da', rows: ['...k...', '..k#k..', '.k#+#k.', 'k##+##k', '.k###k.', '..k#k..', '...k...'] },
   item: { name: 'Objeto', color: '#a8ec5a', detail: '#e6ffc4', rows: ['kkkk', 'k+#k', 'k##k', 'kkkk'] },
+  incident: { name: 'Incidente', color: '#ff5a3c', detail: '#fff3da', rows: ['...k...', '..k#k..', '..k+k..', '.k#+#k.', '.k###k.', 'k##+##k', 'kkkkkkk'] },
+  coffee: { name: 'Café', color: '#d9a066', detail: '#fff3da', rows: ['.+.+..', 'kkkkk.', 'k###kk', 'k###k#', 'k###kk', 'kkkkk.'] },
   shut: { name: 'Puerta cerrada', color: '#e4533f', detail: '#fff3da', rows: ['kkkkk', 'k+k+k', 'kk#kk', 'k+k+k', 'kkkkk'] },
   boss: { name: 'Jefe', color: '#f2599f', detail: '#fff3da', rows: ['k.....k', 'kk...kk', 'k#kkk#k', 'k#####k', 'k#+#+#k', '.k###k.', '..kkk..'] },
 };

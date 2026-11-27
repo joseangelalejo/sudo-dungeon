@@ -136,12 +136,14 @@ export interface Equipment { weapon: Gear; armor: Gear | null; modules: (Gear | 
 export interface EffectDef { id: string; kind: EffectKind; slot: Slot; name: string; desc: [string, string] }
 /** Mejora de un solo intento. */
 export interface PatchDef { id: string; kind: PatchKind; name: string; desc: string; max: number; requires?: string }
-/** Salas entre las que se elige en una bifurcación: un armario con dos cajas o la máquina expendedora. */
-export type RoomKind = 'stash' | 'shop';
+/** Salas entre las que se elige en una bifurcación: armario con dos cajas, máquina expendedora, incidente o café. */
+export type RoomKind = 'stash' | 'shop' | 'incident' | 'coffee';
 /** Una de las salas de una bifurcación y las casillas de pasillo donde se cierra: la de entrada y la de salida. */
-export interface Door { kind: RoomKind; room: { x: number; y: number; w: number; h: number }; gates: number[] }
+/** `done`: el incidente ya está cerrado, o en la sala del café ya has elegido. */
+export interface Door { kind: RoomKind; room: { x: number; y: number; w: number; h: number }; gates: number[]; done?: boolean }
 /** `chosen` es la sala en la que has entrado: las demás quedan cerradas. */
-export interface Fork { options: Door[]; chosen?: number; seen?: boolean }
+/** `locked`: la sala en la que has entrado también está cerrada, hasta que acabes con lo que hay dentro. */
+export interface Fork { options: Door[]; chosen?: number; seen?: boolean; locked?: boolean }
 /** Las puertas de un piso. Si `floor` no es el piso en el que estás, no cuentan. */
 export interface Routes { floor: number; forks: Fork[] }
 export interface ShopEntry { price: number; item?: string; gear?: Gear; sold?: boolean }
@@ -164,6 +166,8 @@ export interface ThemeText {
   noSellCopy: string;
   floorNamed: (floor: number, name: string) => string;
   forkSeen: string; sealed: (name: string) => string;
+  incidentOpen: string; incidentClosed: string; coffeeSeen: string; noCoffee: string;
+  coffeeDrunk: (healed: number) => string; docsRead: string;
   eliteSeen: (name: string, desc: string) => string; eliteDown: (name: string, shards: number) => string; copyName: (name: string) => string;
 }
 export interface RunReport { className: string; floor: number; level: number; seconds: number; kills: number; cause: string; seed: number }
@@ -190,6 +194,9 @@ export interface ThemeUi {
   patchTitle: string; patchHint: string;
   /** Cómo se anuncia cada sala en su cartel. */
   rooms: Record<RoomKind, string>;
+  /** Los gritos al abrirse y cerrarse un incidente, y las dos cosas que se pueden hacer en la sala del café. */
+  incidentShout: string; resolvedShout: string;
+  coffee: { title: string; hint: string; drink: string; drinkHint: (heal: number) => string; read: string; readHint: string; full: string; nothingNew: string };
 }
 export interface Theme {
   id: string; text: ThemeText; ui: ThemeUi;
@@ -220,6 +227,8 @@ export interface Enemy extends Pos {
   link?: number; wire?: number; zapped?: boolean;
   /** Se ha quedado sin pareja y va acelerado. */
   solo?: boolean;
+  /** Forma parte de un incidente abierto: la sala no se reabre mientras quede alguno. */
+  incident?: boolean;
   /** Estado del jefe por fases. `heir`: invocado por él; no da premio. */
   boss?: LegacyState; heir?: boolean;
 }
@@ -275,7 +284,8 @@ export type GameEvent = 'shoot' | 'swing' | 'hit' | 'hurt' | 'kill' | 'pickup' |
   | 'whip' | 'heavy' | 'blast' | 'spread' | 'dodge' | 'evade' | 'warn' | 'bite' | 'quake' | 'lunge'
   | 'chain' | 'burst' | 'chest' | 'equip' | 'patch' | 'buy' | 'sell' | 'elite' | 'guard' | 'shatter' | 'split'
   | 'down' | 'revive' | 'lob' | 'land' | 'grow' | 'zap' | 'unlink'
-  | 'phase' | 'tray' | 'print' | 'lash' | 'strips' | 'surge' | 'slots' | 'hang' | 'ring' | 'shutdown' | 'seal';
+  | 'phase' | 'tray' | 'print' | 'lash' | 'strips' | 'surge' | 'slots' | 'hang' | 'ring' | 'shutdown' | 'seal'
+  | 'incident' | 'resolved' | 'rest';
 export interface GameState {
   version: 2; seed: number; rng: number; floor: number; ticks: number; kills: number; nextUid: number;
   w: number; h: number; tiles: number[]; seen: number[]; hazard: number[];

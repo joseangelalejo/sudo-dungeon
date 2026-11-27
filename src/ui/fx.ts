@@ -4,7 +4,7 @@ import { COPY_BORN } from '../engine/game';
 import { FIREWALL_R, NOVA_REACH, NOVA_TIME, SWING_TIME, ease, swingArc, waveRadius } from '../engine/hitbox';
 import { look, theme } from '../themes/active';
 import { ART, disc, line, ring, sprite } from './art';
-import { slam } from './doors';
+import { lift, slam } from './doors';
 import { eliteColor } from './elite';
 
 type G = CanvasRenderingContext2D;
@@ -291,6 +291,25 @@ export function push(game: Game, list: Fx[]) {
         break;
       case 'hang': label(x, y - 40, theme.ui.legacyHang, '#86c4ff', 1.2, 1.6); break;
       case 'shutdown': shutdown(x, f.y * ART - 3); break;
+      case 'incident': // la sala se cierra y salta la alarma
+        slam(f.targets!, performance.now());
+        for (const t of f.targets!) burst(t.x * ART, t.y * ART + 5, 12, ['#ff5a3c', '#fbd34a', '#fff3da'], 60, 0.5, 80);
+        label(x, y - 30, f.text!, '#ff5a3c', 1.5, 1.4);
+        add(0.7, (g, t) => { for (let k = 0; k < 3; k++) { const u = t * 1.5 - k * 0.22; if (u > 0 && u < 1) ring(g, x, y, ease(u) * 60, '#ff5a3c', 1); } });
+        shake = Math.max(shake, 3); redness = Math.max(redness, 0.25);
+        break;
+      case 'resolved': // las persianas suben y todo se calma
+        lift(f.targets!, performance.now());
+        for (const t of f.targets!) burst(t.x * ART, t.y * ART, 12, ['#a8ec5a', '#e6ffc4', '#fff3da'], 55, 0.6, -20);
+        label(x, y - 30, f.text!, '#a8ec5a', 1.4, 1.5);
+        break;
+      case 'rest': { // vapor sobre la cafetera y un hilo caliente hasta ti
+        const to = f.targets![0], px = to.x * ART, py = to.y * ART - 5;
+        burst(x, y - 8, 22, ['#fff3da', '#d9cfb4', '#b5ab98'], 26, 1.1, -60);
+        burst(px, py, 20, ['#a8ec5a', '#e6ffc4', '#d9a066'], 45, 0.9, -50);
+        label(px, py - 16, `+${f.value}`, '#a8ec5a', 1.3, 1.1);
+        break;
+      }
       case 'seal': // la persiana baja de golpe y levanta polvo
         slam(f.targets!, performance.now());
         for (const t of f.targets!) burst(t.x * ART, t.y * ART + 5, 14, ['#b5ab98', '#8d8880', '#fff3da'], 55, 0.5, 80);

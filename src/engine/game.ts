@@ -3,7 +3,7 @@ import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
 import { forksOf, generateRoutes, inRoom, isShut, type RouteLayout } from './routes';
 import { FIREWALL_R, NOVA_REACH, NOVA_TIME, enemyZone, radiusOf, shotTravel, slamRadius, swingArc, thrustLength, touchCircle, touchSector, touchSegment, waveRadius } from './hitbox';
-import type { ActFloor, ClassId, EliteKind, Enemy, EnemyAct, EnemyAttack, Fork, GameEvent, GameState, Gear, Input, Lob, Mark, Pos, Projectile, Pulse, RoomKind, Theme, WeaponDef } from './types';
+import type { ActFloor, ClassId, Door, EliteKind, Enemy, EnemyAct, EnemyAttack, Fork, GameEvent, GameState, Gear, Input, Lob, Mark, Pos, Projectile, Pulse, RoomKind, Theme, WeaponDef } from './types';
 import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, gearTitle, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
 import { PERKS, carryCopy, type Campaign } from './meta';
@@ -23,6 +23,13 @@ export const REWIND_TIME = 3, REWIND_HEAL = 0.2, REWIND_SAFE = 1;
 export const BURST_WARN = 0.8, BURST_EVERY = 4.5;
 /** Élites: desde qué piso salen, cuánta vida tienen y qué dan al caer. */
 export const ELITE_FROM_FLOOR = 2, ELITE_HP = 1.8, ELITE_SHARDS = 2, ELITE_REWARD = 2;
+/**
+ * Incidente abierto: lo que se ve venir cada proceso antes de aparecer del todo, a qué distancia mínima de ti
+ * aparece y cuántos acompañan a la élite (uno más a partir del tercer piso).
+ */
+export const INCIDENT_WARN = 0.9, INCIDENT_GAP = 2.2, INCIDENT_ESCORT = 2;
+/** Sala del café: la parte de la integridad que devuelve el café. */
+export const COFFEE_HEAL = 0.4;
 /** Cifrado: tamaño del escudo respecto a su vida. */
 export const CIPHER_GUARD = 0.4;
 /** Turbo: cuánto más corre y cuánto menos descansa. El aviso antes de golpear no cambia. */
@@ -73,7 +80,8 @@ export interface Fx {
     | 'dodge' | 'evade' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt' | 'chain' | 'burst' | 'chest' | 'coins' | 'equip'
     | 'block' | 'burn' | 'drain' | 'elite' | 'spoils' | 'guard' | 'shatter' | 'split' | 'ooze'
     | 'down' | 'revive' | 'land' | 'grow' | 'zap' | 'unlink'
-    | 'phase' | 'lash' | 'surge' | 'slots' | 'hang' | 'shutdown' | 'seal';
+    | 'phase' | 'lash' | 'surge' | 'slots' | 'hang' | 'shutdown' | 'seal'
+    | 'incident' | 'resolved' | 'rest';
   x: number; y: number; angle?: number; value?: number; text?: string; id?: string; targets?: Pos[];
 }
 
@@ -225,6 +233,15 @@ export class Game {
   get seconds() { return Math.floor(this.s.ticks / TICK_RATE); }
   get onStairs() { const st = this.s.stairs; return !!st && dist(this.s.player, mid(st)) < 0.7; }
   get nearShop() { const shop = this.s.shop; return !!shop && dist(this.s.player, shop) < SHOP_REACH; }
+  /** La cafetera de este piso, si la sala del café es una de las que puedes usar. */
+  get coffee(): { x: number; y: number; door: Door } | null {
+    for (const fork of forksOf(this.s)) for (const [k, door] of fork.options.entries()) {
+      if (door.kind === 'coffee' && (fork.chosen === undefined || fork.chosen === k)) return { ...mid(center(door.room)), door };
+    }
+    return null;
+  }
+  get nearCoffee() { const c = this.coffee; return !!c && !c.door.done && dist(this.s.player, c) < SHOP_REACH; }
+  get coffeeHeal() { return Math.round(this.s.player.maxHp * COFFEE_HEAL); }
   /** Hay algo que elegir antes de seguir. */
   get choosing() { return !!this.s.offer?.length; }
   /** El cortafuegos está levantado. */
@@ -339,13 +356,14 @@ export class Game {
       const c = mid(center(room));
       if (kind === 'shop') s.shop = { ...c, stock: this.stockShop() };
       // Dos cajas separadas; la primera guarda al menos una pieza rara.
-      else s.chests!.push({ x: c.x - 1, y: c.y, open: false, rare: true }, { x: c.x + 1, y: c.y, open: false });
+      else if (kind === 'stash') s.chests!.push({ x: c.x - 1, y: c.y, open: false, rare: true }, { x: c.x + 1, y: c.y, open: false });
     }
   }
 
   /** Al entrar en una de las salas de una bifurcación, las demás se cierran: solo un puerto abierto. */
   private updateRoutes() {
     for (const fork of forksOf(this.s)) {
+      if (fork.locked && !this.s.enemies.some(e => e.incident)) this.resolve(fork);
       if (fork.chosen !== undefined) continue;
       if (!fork.seen && fork.options.some(o => this.s.seen[o.gates[0]])) { fork.seen = true; this.log(this.theme.text.forkSeen); }
       const k = fork.options.findIndex(o => inRoom(o.room, this.s.player));
@@ -379,6 +397,83 @@ export class Game {
       this.log(this.theme.text.sealed(this.theme.ui.rooms[door.kind]));
     }
     this.events.push('seal');
+    const mine = fork.options[chosen];
+    if (mine.kind === 'incident' && !mine.done) this.openIncident(fork, mine);
+    else if (mine.kind === 'coffee') this.log(this.theme.text.coffeeSeen);
+  }
+
+  /**
+   * La sala se cierra contigo dentro y aparecen una élite y su escolta, avisando antes de estar del todo.
+   * Las compuertas están junto a las salas comunes, a varias casillas: al cerrarse nunca pillan a quien entra.
+   */
+  private openIncident(fork: Fork, door: Door) {
+    const s = this.s, p = s.player, r = door.room;
+    fork.locked = true;
+    this.flow = null;
+    p.history = [this.moment()];
+    // Quien estuviera justo en una compuerta se aparta a una casilla libre de al lado.
+    for (const e of s.enemies) {
+      if (this.fits(e.x, e.y, this.radius(e))) continue;
+      const gate = door.gates.map(i => mid({ x: i % s.w, y: Math.floor(i / s.w) })).sort((a, b) => dist(e, a) - dist(e, b))[0];
+      const out = [{ x: gate.x - 1, y: gate.y }, { x: gate.x + 1, y: gate.y }, { x: gate.x, y: gate.y - 1 }, { x: gate.x, y: gate.y + 1 }]
+        .filter(o => this.fits(o.x, o.y, this.radius(e))).sort((a, b) => dist(e, a) - dist(e, b))[0];
+      if (out) { Object.assign(e, out); e.act = null; e.kx = 0; e.ky = 0; }
+    }
+
+    // Sin emboscadores (no engañan a nadie apareciendo así) ni parejas.
+    const pool = this.floorDef!.pool.filter(id => { const d = this.theme.enemies.find(x => x.id === id)!; return d.behaviour !== 'ambush' && !d.link; });
+    const tiles: Pos[] = [];
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) tiles.push({ x: x + 0.5, y: y + 0.5 });
+    const far = tiles.filter(t => dist(t, p) >= INCIDENT_GAP);
+    const spots = far.length >= 8 ? far : tiles.sort((a, b) => dist(b, p) - dist(a, p)).slice(0, 8);
+    const count = 1 + INCIDENT_ESCORT + (s.floor >= 3 ? 1 : 0), born: Pos[] = [];
+    for (let n = 0; n < count && spots.length; n++) {
+      const at = spots.splice(int(s, 0, spots.length - 1), 1)[0];
+      const e = this.spawn(pick(s, pool), at);
+      Object.assign(e, { incident: true, awake: true, born: INCIDENT_WARN });
+      born.push(at);
+      if (n) continue;
+      const d = this.enemyDef(e);
+      this.promote(e, pick(s, this.theme.elites.map(x => x.id).filter(k => (k !== 'persist' || d.behaviour !== 'spreader') && (k !== 'replica' || !(d.revive || d.link)))));
+      this.announce(e);
+    }
+    this.show('incident', mid(center(r)), { text: this.theme.ui.incidentShout, targets: door.gates.map(i => mid({ x: i % s.w, y: Math.floor(i / s.w) })) });
+    this.log(this.theme.text.incidentOpen);
+    this.events.push('incident');
+  }
+
+  /** No queda nadie del incidente: las persianas se levantan. */
+  private resolve(fork: Fork) {
+    const s = this.s, door = fork.options[fork.chosen!];
+    fork.locked = false;
+    door.done = true;
+    this.flow = null;
+    this.show('resolved', s.player, { text: this.theme.ui.resolvedShout, targets: door.gates.map(i => mid({ x: i % s.w, y: Math.floor(i / s.w) })) });
+    this.log(this.theme.text.incidentClosed);
+    this.events.push('resolved');
+  }
+
+  /** En la sala del café se elige una sola vez: recuperar integridad o leer la documentación y añadir un parche. */
+  takeBreak(choice: 'drink' | 'read'): boolean {
+    const s = this.s, p = s.player;
+    if (s.status !== 'playing' || this.choosing) return false;
+    const coffee = this.coffee;
+    if (!coffee || !this.nearCoffee) return this.deny(this.theme.text.noCoffee);
+    if (choice === 'drink') {
+      if (p.hp >= p.maxHp) return this.deny(this.theme.ui.coffee.full);
+      const healed = Math.min(p.maxHp - p.hp, this.coffeeHeal);
+      p.hp += healed;
+      this.log(this.theme.text.coffeeDrunk(healed));
+      this.show('rest', coffee, { value: healed, targets: [{ x: p.x, y: p.y }] });
+    } else {
+      const offer = offerPatches(this.theme, s);
+      if (!offer.length) return this.deny(this.theme.ui.coffee.nothingNew);
+      s.offer = offer;
+      this.log(this.theme.text.docsRead);
+    }
+    coffee.door.done = true;
+    this.events.push('rest');
+    return true;
   }
 
   /** Las casillas a las que se puede ir andando desde donde estás. */
@@ -438,7 +533,7 @@ export class Game {
       const at = { x: e.x + side.x * 0.6 * k, y: e.y + side.y * 0.6 * k };
       const spot = this.fits(at.x, at.y, ENEMY_R) && this.clearPath(e, at) ? at : { x: e.x, y: e.y };
       this.s.enemies.push({ uid: this.s.nextUid++, def: e.def, x: spot.x, y: spot.y, hp, maxHp: hp, awake: true, cooldown: 0.8, special: 4,
-        stun: 0, flash: 0, kx: 0, ky: 0, copy: true, born: COPY_BORN });
+        stun: 0, flash: 0, kx: 0, ky: 0, copy: true, born: COPY_BORN, ...(e.incident ? { incident: true } : {}) });
       born.push(spot);
     }
     this.show('split', e, { id: e.def, targets: born });

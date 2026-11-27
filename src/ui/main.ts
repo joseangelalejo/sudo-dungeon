@@ -23,7 +23,7 @@ import { itemSlot } from './input-rules';
 import * as fx from './fx';
 import * as store from './store';
 import { AROUND, covers, mapPanel, paintMap } from './minimap';
-import { gearPanel, itemText, patchPanel, shopPanel, shopState, type PanelActions } from './panels';
+import { coffeePanel, gearPanel, itemText, patchPanel, shopPanel, shopState, type PanelActions } from './panels';
 
 const button = (label: string, onclick: () => void, className = '', title = '') =>
   h('button', { type: 'button', className, title, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); audio.unlock(); onclick(); } }, label);
@@ -34,7 +34,7 @@ let base: BaseScreen | null = null;
 let busy = false;
 let paused = false;
 /** Pantalla abierta encima de la partida: mientras tanto, el tiempo está parado. */
-let panel: 'gear' | 'shop' | 'map' | null = null;
+let panel: 'gear' | 'shop' | 'coffee' | 'map' | null = null;
 let panelNote = '', patchReadyAt = 0, patchTimer = 0;
 
 const muteButton = (after: () => void = () => render()) => button(audio.isMuted() ? '🔇 Sonido' : '🔊 Sonido', () => { audio.toggleMute(); after(); });
@@ -213,7 +213,7 @@ function drain() {
     bankRun(store.data, game.s);
     if (game.s.mode === 'campaign') { settleRun(store.data.profile, game.s); store.data.profile.last = events.has('win') ? 'won' : 'dead'; }
   }
-  const now = (['stairs', 'buy', 'sell', 'patch', 'seal'] as const).some(e => events.has(e));
+  const now = (['stairs', 'buy', 'sell', 'patch', 'seal', 'incident', 'resolved', 'rest'] as const).some(e => events.has(e));
   const soon = (['use', 'pickup', 'equip', 'chest'] as const).some(e => events.has(e));
   if (over || now) saveProgress(true);
   else if (soon || game.s.ticks - lastSave >= 300) saveProgress(false);
@@ -233,9 +233,10 @@ function setPaused(value: boolean) {
   if (value) saveProgress(true);
   update(true);
 }
-function openPanel(which: 'gear' | 'shop' | 'map') {
+function openPanel(which: 'gear' | 'shop' | 'coffee' | 'map') {
   if (screen !== 'game' || !game || game.s.status !== 'playing' || game.choosing) return;
   if (which === 'shop' && !game.nearShop) return;
+  if (which === 'coffee' && !game.nearCoffee) return;
   panel = which; panelNote = ''; shopState.confirm = null; controls.reset(); saveProgress(false); update(true);
 }
 const toggleMap = () => { if (panel === 'map') closePanel(); else openPanel('map'); };
@@ -387,7 +388,7 @@ function gameScreen() {
     const t = touch = touchHud(canvas, {
       skill: i => command(g => g.skill(i, controls.aim(g, view))), use: i => command(g => g.use(i)),
       descend: () => command(g => g.descend()), pause: () => setPaused(!paused),
-      gear: () => openPanel('gear'), shop: () => openPanel('shop'),
+      gear: () => openPanel('gear'), shop: () => openPanel('shop'), coffee: () => openPanel('coffee'),
     });
     overlay = t.overlay;
     t.stage.append(corner());
@@ -430,7 +431,7 @@ function update(force = false) {
   if (!game || screen !== 'game') return;
   const s = game.s, p = s.player;
   if (touch) { touch.update(game); updateOverlay(); return; }
-  const key = JSON.stringify([p.hp, p.maxHp, p.cpu, p.maxCpu, p.xp, p.level, p.gear, p.bag?.length, p.patches?.length, p.inventory, s.coins, game.attackPower, game.defense, s.floor, s.status, s.log.slice(-6), game.onStairs, game.nearShop, paused]);
+  const key = JSON.stringify([p.hp, p.maxHp, p.cpu, p.maxCpu, p.xp, p.level, p.gear, p.bag?.length, p.patches?.length, p.inventory, s.coins, game.attackPower, game.defense, s.floor, s.status, s.log.slice(-6), game.onStairs, game.nearShop, game.nearCoffee, paused]);
   if (!force && key === hudKey) { updateOverlay(); return; }
   hudKey = key;
   const stacks = game.stacks;
@@ -449,6 +450,7 @@ function update(force = false) {
     })),
     dodgeButton(),
     game.nearShop && button(`⏎ ${theme.ui.shop}`, () => openPanel('shop'), 'primary hatch shophatch') || '',
+    game.nearCoffee && button(`⏎ ${theme.ui.coffee.title}`, () => openPanel('coffee'), 'primary hatch coffeehatch') || '',
     game.onStairs && button('⏎ Bajar al siguiente piso', () => command(g => g.descend()), 'primary hatch stairs') || '',
     h('div', { className: 'inventory' }, ...Array.from({ length: INVENTORY }, (_, i) => {
       const k = stacks[i];
@@ -474,7 +476,7 @@ function updateOverlay() {
   if (overlay.dataset.mode === mode) return;
   const same = overlay.dataset.shown === mode, scrolled = overlay.scrollTop;
   overlay.dataset.mode = mode; overlay.dataset.shown = mode;
-  const modal = mode === 'gear' || mode === 'shop' || mode === 'patch' || mode === 'map';
+  const modal = mode === 'gear' || mode === 'shop' || mode === 'coffee' || mode === 'patch' || mode === 'map';
   overlay.className = `overlay ${modal ? 'modal' : mode === 'won' ? 'won' : mode === 'dead' ? 'panic' : 'pause'}`;
   overlay.replaceChildren();
   // El cartel del piso va por encima de la pantalla de juego: no puede tapar la pausa ni los paneles.
@@ -487,8 +489,8 @@ function updateOverlay() {
     // Con el dedo se cierra tocando en cualquier parte.
     map.root.onclick = () => { if (touch) closePanel(); };
     overlay.append(map.root);
-  } else if (mode === 'gear' || mode === 'shop') {
-    overlay.append(mode === 'gear' ? gearPanel(game!, panelActions) : shopPanel(game!, panelActions));
+  } else if (mode === 'gear' || mode === 'shop' || mode === 'coffee') {
+    overlay.append((mode === 'gear' ? gearPanel : mode === 'shop' ? shopPanel : coffeePanel)(game!, panelActions));
     const note = h('p', { className: 'panelnote', hidden: !panelNote }, panelNote);
     note.setAttribute('aria-live', 'polite');
     overlay.append(note);
@@ -554,14 +556,18 @@ controls.onKey((k, ev) => {
   if (screen !== 'game' || !game) return;
   // Tab es el mapa solo mientras juegas; en las demás pantallas sigue moviendo el foco.
   if (k === 'tab' && (panel === 'map' || playing())) { ev.preventDefault(); return toggleMap(); }
-  if (panel) { if (k === 'escape' || (k === 'i' && panel === 'gear')) closePanel(); return; }
+  if (panel) {
+    if (k === 'escape' || (k === 'i' && panel === 'gear')) closePanel();
+    else if (panel === 'coffee') { const n = itemSlot(ev.code, ev.shiftKey); if (n === 0 || n === 1) overlay.querySelectorAll<HTMLButtonElement>('button.patch')[n]?.click(); }
+    return;
+  }
   if (k === 'p' || k === 'escape') return setPaused(!paused);
   if (k === 'r' && game.s.status !== 'playing') return game.s.mode === 'campaign' ? enterBase() : start(game.s.player.cls);
   if (k === 'i') return openPanel('gear');
   const slot = itemSlot(ev.code, ev.shiftKey);
   if (game.choosing) { if (slot !== null && slot < 3) choosePatch(slot); return; }
   if (k === 'q' || k === 'e') command(g => g.skill(k === 'q' ? 0 : 1, controls.aim(g, view)));
-  else if (k === 'enter') { if (game.nearShop) openPanel('shop'); else command(g => g.descend()); }
+  else if (k === 'enter') { if (game.nearShop) openPanel('shop'); else if (game.nearCoffee) openPanel('coffee'); else command(g => g.descend()); }
   else if (slot !== null) command(g => g.use(slot));
 });
 window.addEventListener('pointerdown', () => audio.unlock(), { once: true });

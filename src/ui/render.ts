@@ -1,9 +1,9 @@
 import { canSee } from '../engine/fov';
 import { FIREWALL_R, enemyZone, radiusOf, shotTravel, slamRadius, thrustLength } from '../engine/hitbox';
 import { EFFECTS } from '../engine/gear';
-import { BURST_WARN, CIPHER_GUARD, COPY_BORN, DODGE_SAFE, type Game } from '../engine/game';
+import { BURST_WARN, CIPHER_GUARD, COPY_BORN, DODGE_SAFE, INCIDENT_WARN, type Game } from '../engine/game';
 import { cables, lobMarks, lobsInFlight, remains } from './act';
-import { doors, overFog, resetDoors } from './doors';
+import { alarm, doors, overFog, resetDoors } from './doors';
 import { drawCues } from './cues';
 import { theme } from '../themes/active';
 import { legacyAir, legacyBody, legacyGround, paper } from './legacy';
@@ -316,6 +316,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   lobMarks(g, game, cx, cy, now);
   const where = (uid: number, at: Pos) => lerp(`e${uid}`, at, alpha);
   legacyGround(g, game, cx, cy, now, where);
+  alarm(g, game, cx, cy, now, fx.reducedMotion());
   const wires = cables(g, game, cx, cy, now, (uid, at) => lerp(`e${uid}`, at, alpha));
   thrustBand(g, game, me, cx, cy);
   pulses(g, game, cx, cy);
@@ -339,6 +340,16 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
       if (!c.open) ring(g, x, y, 10 + Math.sin(now / 320 + c.x) * 1.2, 'rgba(251,211,74,.55)');
     } });
   }
+  const coffee = game.coffee;
+  if (coffee && canSee(s, coffee)) {
+    const x = coffee.x * ART - cx, y = coffee.y * ART - cy, used = !!coffee.door.done;
+    bodies.push({ y: y - 3, draw: () => {
+      shadow(x, y + 7, 8);
+      if (!used) disc(g, x, y + 5, 12, 'rgba(217,160,102,.16)', 0.5);
+      stand(sprite('coffeemachine', used ? 2 : Math.floor(now / 450) % 2), x, y + 8);
+      if (game.nearCoffee) ring(g, x, y + 4, 14, '#d9a066');
+    } });
+  }
   if (s.shop && canSee(s, s.shop)) {
     const shop = s.shop, x = shop.x * ART - cx, y = shop.y * ART - cy;
     bodies.push({ y: y - 3, draw: () => {
@@ -358,6 +369,12 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
       if (rarity === 2) for (let i = 0; i < 4; i++) { const a = now / 700 + i * 1.571; line(g, x + Math.cos(a) * 10, y + Math.sin(a) * 10, x + Math.cos(a) * 14, y + Math.sin(a) * 14, color); }
       stand(sprite(gearSprite(game, o.gear)), x, y + 5 + bob);
     } });
+  }
+  // Dónde va a aparecer cada proceso de un incidente: una mira que se cierra mientras aún no se le puede tocar ni él a ti.
+  for (const e of s.enemies) if (e.incident && !e.copy && e.born && canSee(s, e)) {
+    const x = e.x * ART - cx, y = e.y * ART - cy, left = e.born / INCIDENT_WARN, r = 7 + left * 14;
+    ring(g, x, y + 5, r, '#ff5a3c', 1);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) line(g, x + dx * (r - 3), y + 5 + dy * (r - 3), x + dx * (r + 3), y + 5 + dy * (r + 3), '#fff3da', 1);
   }
   const gates = doors(g, game, theme.ui.rooms, cx, cy, now);
   bodies.push(...gates.bodies);
@@ -392,7 +409,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
         elite.ghosts(g, e, x, y - hover, now, { x: e.x - before.x, y: e.y - before.y }, body);
       }
       // Una copia que está saliendo parpadea y se va haciendo sólida: aún no se la puede tocar.
-      if (e.born) g.globalAlpha = (Math.floor(now / 45) % 2 ? 0.35 : 0.65) * (1 - e.born / COPY_BORN) + 0.15;
+      if (e.born) g.globalAlpha = (Math.floor(now / 45) % 2 ? 0.35 : 0.65) * Math.max(0, 1 - e.born / COPY_BORN) + 0.15;
       body(0, 0);
       g.globalAlpha = 1;
       if (e.copy) for (let i = 0; i < 3; i++) { // interferencias: se nota que es una copia

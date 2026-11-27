@@ -17,13 +17,30 @@ const INK = '#160d10';
 /** Cada sala tiene su color y su dibujo en el cartel. Una de una versión más nueva sale con un cartel neutro. */
 const SIGNS: Record<string, { color: string; icon: string } | undefined> = {
   stash: { color: '#f7922d', icon: 'chest' }, shop: { color: '#86f3e6', icon: 'vending' },
+  incident: { color: '#ff5a3c', icon: '' }, coffee: { color: '#d9a066', icon: 'coffee' },
 } satisfies Record<RoomKind, { color: string; icon: string }>;
 const sign = (kind: string) => SIGNS[kind] ?? { color: '#fff3da', icon: '' };
 
-const closing = new Map<string, number>();
+const closing = new Map<string, number>(), opening = new Map<string, number>();
 const keyOf = (p: Pos) => `${Math.floor(p.x)},${Math.floor(p.y)}`;
-export const slam = (targets: Pos[], now: number) => { for (const t of targets) closing.set(keyOf(t), now); };
-export const resetDoors = () => closing.clear();
+export const slam = (targets: Pos[], now: number) => { for (const t of targets) { closing.set(keyOf(t), now); opening.delete(keyOf(t)); } };
+/** La persiana vuelve a subir. */
+export const lift = (targets: Pos[], now: number) => { for (const t of targets) { opening.set(keyOf(t), now); closing.delete(keyOf(t)); } };
+export const resetDoors = () => { closing.clear(); opening.clear(); };
+
+/** Mientras dura un incidente, la sala parpadea en rojo por el borde. */
+export function alarm(g: CanvasRenderingContext2D, game: Game, cx: number, cy: number, now: number, still: boolean) {
+  for (const fork of game.s.routes?.floor === game.s.floor ? game.s.routes.forks : []) {
+    if (!fork.locked) continue;
+    const r = fork.options[fork.chosen!].room, x = r.x * ART - cx, y = r.y * ART - cy, w = r.w * ART, tall = r.h * ART;
+    const beat = still ? 0.5 : 0.5 + Math.sin(now / 220) * 0.5;
+    g.fillStyle = `rgba(255,90,60,${0.03 + beat * 0.05})`; g.fillRect(x, y, w, tall);
+    g.fillStyle = `rgba(255,90,60,${0.35 + beat * 0.45})`;
+    const march = still ? 0 : Math.floor(now / 70) % 12;
+    for (let k = march - 12; k < w; k += 12) { const from = Math.max(0, k), len = Math.min(w, k + 6) - from; if (len > 0) { g.fillRect(x + from, y, len, 2); g.fillRect(x + w - from - len, y + tall - 2, len, 2); } }
+    for (let k = march - 12; k < tall; k += 12) { const from = Math.max(0, k), len = Math.min(tall, k + 6) - from; if (len > 0) { g.fillRect(x, y + tall - from - len, 2, len); g.fillRect(x + w - 2, y + from, 2, len); } }
+  }
+}
 
 /** El umbral abierto: franja de aviso en el suelo, atravesada en el pasillo, y la caja de la persiana en los lados. */
 function open(g: CanvasRenderingContext2D, x: number, y: number, along: boolean, color: string, now: number) {
@@ -66,7 +83,11 @@ function plate(g: CanvasRenderingContext2D, x: number, y: number, kind: string, 
   g.fillStyle = INK; g.fillRect(left - 1, top - 1, ART + 4, 17);
   g.fillStyle = color; g.fillRect(left, top, ART + 2, 15);
   g.fillStyle = '#2a1a1c'; g.fillRect(left + 1, top + 1, ART, 13);
-  if (!icon) { g.fillStyle = color; g.fillRect(x + 7, top + 3, 2, 6); g.fillRect(x + 7, top + 11, 2, 2); return; }
+  if (!icon) {
+    // Sin dibujo propio: una exclamación (la del incidente parpadea).
+    g.fillStyle = kind === 'incident' && Math.floor(now / 300) % 2 ? '#fff3da' : color;
+    g.fillRect(x + 7, top + 3, 2, 6); g.fillRect(x + 7, top + 11, 2, 2); return;
+  }
   const img = sprite(icon), k = Math.min(1, 14 / img.width, 13 / img.height), w = Math.round(img.width * k), h = Math.round(img.height * k);
   g.drawImage(img, Math.round(x + ART / 2 - w / 2), top + 1 + Math.floor((13 - h) / 2), w, h);
 }
@@ -129,4 +150,6 @@ function draw(g: CanvasRenderingContext2D, gate: GateView, x: number, y: number,
   }
   open(g, x, y, along, sign(gate.door.kind).color, now);
   if (gate.entry) plate(g, x, y, gate.door.kind, now);
+  const rose = opening.get(`${gate.x},${gate.y}`);
+  if (rose !== undefined && now - rose < SHUTTER_TIME) { const t = (now - rose) / SHUTTER_TIME; shutter(g, x, y, 0.99 * (1 - t * t), now); }
 }

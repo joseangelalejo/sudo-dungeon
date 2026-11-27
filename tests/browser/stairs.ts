@@ -8,7 +8,7 @@ import { FLOOR } from '../../src/engine/map';
 import { campaignOf } from '../../src/engine/meta';
 import { emptySave, type SaveData } from '../../src/engine/save';
 import { sysadmin } from '../../src/themes/sysadmin';
-import { wait, type Session } from './lib';
+import { sidePanelFits, wait, type Session } from './lib';
 import { at } from './saves';
 
 /** El primer piso, sin enemigos, con el jugador encima de la escalera o a unos pasos. */
@@ -60,6 +60,7 @@ const says = (name: string, expected: (touch: boolean) => string) => async (s: S
   const words = await written(s), text = expected(s.device.touch);
   s.check(words.includes(text), `no se lee «${text}»: ${words.join(' / ')}`);
   await s.shot(`pista-${name}`);
+  if (name === 'tienda') await sidePanelFits(s, 'junto a la tienda');
 };
 export const shopNear = says('tienda-cerca', () => 'Tienda: acércate');
 export const shop = says('tienda', touch => (touch ? 'Toca 🛒' : 'Enter · Tienda'));
@@ -78,7 +79,7 @@ export async function base(s: Session) {
 }
 
 /** Lo que se ha escrito en el lienzo en el último medio segundo. */
-async function written(s: Session) {
+export async function written(s: Session) {
   await s.page.evaluate(() => {
     const w = window as unknown as { words?: Set<string> };
     if (!w.words) {
@@ -110,6 +111,7 @@ export async function on(s: Session) {
   const pulse = await s.page.locator(s.device.touch ? '.stairsbtn' : 'aside button.stairs').first().evaluate(el => getComputedStyle(el).animationName).catch(() => 'sin botón');
   s.check(pulse === 'beckon', `el botón de bajar no llama la atención (${pulse})`);
   await s.shot('escalera-encima');
+  await sidePanelFits(s, 'encima de la escalera');
   if (s.device.touch) await s.press('.stairsbtn'); else await s.page.keyboard.press('Enter');
   await s.page.waitForFunction(() => !!document.querySelector('.floorcard'));
   s.check((await s.saved()).actRun!.floor === 2, 'no se ha bajado');

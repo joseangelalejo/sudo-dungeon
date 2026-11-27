@@ -98,4 +98,8 @@ export async function inside(s: Session, selectors: string[], screen: string) {
       `${screen}: ${selector} se sale o no se ve (${box ? [box.x, box.y, box.width, box.height].map(Math.round).join(',') : 'sin caja'})`);
   }
 }
+/** Con teclado, el panel lateral cabe entero también cuando aparece un botón de más. */
+export async function sidePanelFits(s: Session, screen: string) {
+  if (!s.device.touch) await inside(s, ['.game aside .hatch', '.game aside .row button:last-child'], screen);
+}
 export const wait = (ms: number) => new Promise(r => setTimeout(r, ms));

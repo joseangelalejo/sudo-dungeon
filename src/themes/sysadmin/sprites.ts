@@ -162,6 +162,16 @@ export const sprites: Record<string, string[][]> = {
     '.rkyykmmkbbkRkR', '.rAAAAAAAAAARRr', '.rrrrrrrrrrrrRr', '.rrkkkkkkkkrrRr', '.rrkAAAAAAkrrRr', '.RRRRRRRRRRRRRR', '..kk........kk',
   ])),
 
+  // Cafetera de oficina: dos fotogramas humeando y uno apagada, para cuando ya has descansado.
+  coffeemachine: [
+    ['......a..a......', '.....a..a.......', '......a..a......'],
+    ['.....a..a.......', '......a..a......', '.....a..a.......'],
+    ['', '', ''],
+  ].map((steam, f) => full([...steam,
+    '..AAAAAAAAAAAA..', f < 2 ? '..AaaaaaaaaroA..' : '..AaaaaaaaaAAA..', '..AAAAAAAAAAAA..', '..AakkkkkkkkaA..', '..Aakk.AA.kkaA..',
+    '..Aakkwwwwkkka..', '..AakwnnnnwwkA..', '..AakwnnnnwkwA..', '..Aakwwwwwwwka..', '..Aakkwwwwkkka..', '..AaaaaaaaaaaA..', '..AAAAAAAAAAAA..', '...kk......kk...',
+  ])),
+
   // Lo que cada clase lleva en la mano, apuntando a la derecha.
   held_sysadmin: [['..aaaaaaaaaa', 'NNawawawawaa', 'NNaaaaaaaaaa', '..awawwwwawa', '..aaaaaaaaaa', '..AAAAAAAAAA']],
   held_devops: [['.........aaa.', '........aaA..', '.oOoOaaaaa...', '.oOoOaaaaa...', '........aaA..', '.........aaa.']],

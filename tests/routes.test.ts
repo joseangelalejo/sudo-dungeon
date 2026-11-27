@@ -102,37 +102,47 @@ describe('salas y puertas en la partida', () => {
     }
   });
 
-  it('cada piso con bifurcación ofrece un armario y la máquina, y fuera de ellas no se pierde nada', () => {
+  const pairs = (list: string[][]) => list.map(p => [...p].sort().join('+'));
+  it('cada piso ofrece las salas que dice la temática, y fuera de ellas no se pierde nada', () => {
     for (const seed of SEEDS) {
       const g = actGame(seed);
       for (const [n, floor] of act.floors.entries()) {
         if (n) down(g);
         const s = g.s, where = `semilla ${seed}, piso ${n + 1}`, forks = forksOf(s);
         expect(forks.length, where).toBe(floor.forks?.length ?? 0);
-        if (!forks.length) continue;
+        expect(pairs(forks.map(f => f.options.map(o => o.kind))), where).toEqual(pairs(floor.forks!));
         for (const fork of forks) expect(new Set(fork.options.map(o => o.kind)).size, where).toBe(2);
-        const doors = forks.flatMap(f => f.options), stash = doors.find(d => d.kind === 'stash')!, shop = doors.find(d => d.kind === 'shop')!;
-        expect(inRoom(shop.room, s.shop!), where).toBe(true);
-        const inside = s.chests!.filter(c => inRoom(stash.room, c));
-        expect(inside, where).toHaveLength(2);
-        expect(inside.filter(c => c.rare), where).toHaveLength(1);
-        expect(s.chests!.length, `${where}: cajas sueltas`).toBe(CHESTS_PER_FLOOR - 1 + 2);
+        const doors = forks.flatMap(f => f.options), find = (k: string) => doors.find(d => d.kind === k);
+        expect(doors.filter(d => d.kind === 'incident').length, `${where}: más de un incidente`).toBeLessThanOrEqual(1);
+        const stash = find('stash'), shop = find('shop'), coffee = find('coffee');
+        if (shop) expect(inRoom(shop.room, s.shop!), where).toBe(true);
+        else expect(!!s.shop, where).toBe(floor.shop);
+        if (stash) {
+          const inside = s.chests!.filter(c => inRoom(stash.room, c));
+          expect(inside, where).toHaveLength(2);
+          expect(inside.filter(c => c.rare), where).toHaveLength(1);
+        }
+        expect(s.chests!.length, `${where}: cajas`).toBe(stash ? CHESTS_PER_FLOOR - 1 + 2 : CHESTS_PER_FLOOR);
+        expect(!!g.coffee, where).toBe(!!coffee);
+        if (coffee) expect(inRoom(coffee.room, g.coffee!), where).toBe(true);
         for (const door of doors) {
           for (const e of s.enemies) expect(inRoom(door.room, e), `${where}: enemigo dentro`).toBe(false);
           for (const i of s.items) expect(inRoom(door.room, i), `${where}: objeto dentro`).toBe(false);
         }
         expect(s.enemies.filter(e => e.def === floor.signature.id).length, where).toBeGreaterThanOrEqual(floor.signature.count);
-        // La máquina solo se usa desde dentro de su sala.
+        // La máquina y la cafetera solo se usan desde dentro de su sala.
         for (const i of reach(s.tiles, s.player)) {
           const p = { x: (i % s.w) + 0.5, y: Math.floor(i / s.w) + 0.5 };
-          if (!inRoom(shop.room, p)) expect(Math.hypot(p.x - s.shop!.x, p.y - s.shop!.y), where).toBeGreaterThan(1.3);
+          for (const [door, thing] of [[shop, s.shop], [coffee, g.coffee]] as const) {
+            if (door && !inRoom(door.room, p)) expect(Math.hypot(p.x - thing!.x, p.y - thing!.y), where).toBeGreaterThan(1.3);
+          }
         }
       }
     }
   });
 
   const enter = (g: Game, kind: 'stash' | 'shop') => {
-    const fork = forksOf(g.s)[0], k = fork.options.findIndex(o => o.kind === kind);
+    const fork = forksOf(g.s).find(f => f.options.some(o => o.kind === kind))!, k = fork.options.findIndex(o => o.kind === kind);
     g.s.enemies = [];
     Object.assign(g.s.player, mid(fork.options[k].room));
     g.step(IDLE);
@@ -157,7 +167,7 @@ describe('salas y puertas en la partida', () => {
       expect(got.has(s.stairs!.y * s.w + s.stairs!.x)).toBe(true);
       expect(tilesOf(other.room).some(i => got.has(i))).toBe(false);
       // Lo de la sala cerrada se pierde y el escáner no lo señala; lo de la elegida sigue.
-      expect(!!s.shop).toBe(kind === 'shop');
+      expect(!!s.shop).toBe(other.kind !== 'shop');
       expect(s.chests!.some(c => inRoom(other.room, c))).toBe(false);
       s.scanned = s.floor;
       expect(g.scan().some(m => inRoom(other.room, m))).toBe(false);
@@ -229,11 +239,11 @@ describe('salas y puertas en la partida', () => {
   });
 
   it('el minimapa apunta lo que anuncian los carteles y la puerta cerrada', () => {
-    const g = onFloor(5, 2), s = g.s, fork = forksOf(s)[0];
+    const g = onFloor(5, 2), s = g.s, fork = forksOf(s).find(f => f.options.some(o => o.kind === 'stash'))!;
     expect(mapMarks(g).some(m => fork.options.some(o => inRoom(o.room, m)))).toBe(false);
     for (const o of fork.options) s.seen[o.gates[0]] = 1;
     const kinds = fork.options.map(o => mapMarks(g).find(m => inRoom(o.room, m))?.kind);
-    expect(kinds).toEqual(fork.options.map(o => (o.kind === 'shop' ? 'shop' : 'chest')));
+    expect(kinds).toEqual(fork.options.map(o => (o.kind === 'stash' ? 'chest' : o.kind)));
     expect(mapMarks(g).some(m => m.kind === 'shut')).toBe(false);
     const { other } = enter(g, 'stash');
     for (const i of other.gates) s.seen[i] = 1;
@@ -264,7 +274,7 @@ describe('guardados', () => {
     expect(forksOf(g.s)).toHaveLength(0);
     expect(g.s.tiles).toEqual(before.s.tiles);
     down(g);
-    expect(forksOf(g.s)).toHaveLength(1);
+    expect(forksOf(g.s)).toHaveLength(act.floors[2].forks!.length);
   });
 
   it('las puertas de otro piso no cuentan: una versión anterior baja sin saber de ellas', () => {
@@ -291,7 +301,7 @@ describe('guardados', () => {
     }
     // Una sala de un tipo que esta versión no conoce no invalida el intento.
     const later = copy(g.s);
-    (later.routes!.forks[0].options[0] as { kind: string }).kind = 'cafe';
+    (later.routes!.forks[0].options[0] as { kind: string }).kind = 'terminal';
     expect(actRunOf(stored(later), sysadmin)).not.toBeNull();
   });
 });
