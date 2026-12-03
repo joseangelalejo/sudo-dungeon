@@ -140,6 +140,33 @@ export const sprites: Record<string, string[][]> = {
     mirror(['.......w', '.......k', '.......k', '..OOOOOO', '.OoooooO', '.OoooooO', '.Oookkkk', '.Ookkwww', '.Ookkkww', '.Oookkkk', '.OooooOO', '.OooyyoO', '.OOOOOOO', '...kk...', '..kk....', '..kkk...']),
   ],
 
+
+  // Enemigos del acto 2.
+  // Bot de botnet: un dron con visor rojo y antena.
+  bot: [
+    mirror(['........', '........', '.......y', '.......k', '..AAAAAA', '.AaaaaaA', '.AakkkkA', '.AakrrkA', '.AakkkkA', '.AaaaaaA', '..AAAAAA', '..c.cc.c', '.c..c..c']),
+    mirror(['........', '........', '.......w', '.......k', '..AAAAAA', '.AaaaaaA', '.AakkkkA', '.AakrrkA', '.AakkkkA', '.AaaaaaA', '..AAAAAA', '..c.cc.c', '..c.c..c']),
+  ],
+  // WAF: un muro de ladrillo con llamas encima y un visor.
+  waf: [
+    mirror(['....o..o', '...oooOo', '.rrrrrrr', '.rRrRrRr', '.rrrrrrr', '.rrkkkkk', '.rrkyyyk', '.rrkkkkk', '.rRrrRrr', '.rrrrrrr', '.rRrRrRr', '.rrrrrrr', '..RRRRRR', '..kk..kk']),
+    mirror(['.....o.o', '...oOooo', '.rrrrrrr', '.rRrRrRr', '.rrrrrrr', '.rrkkkkk', '.rrkyyyk', '.rrkkkkk', '.rRrrRrr', '.rrrrrrr', '.rRrRrRr', '.rrrrrrr', '..RRRRRR', '..kk..kk']),
+  ],
+  // Réplica con retardo: una silueta cian con ojos negros y una franja que se desplaza.
+  echo: ((m: string[]) => [m, m.map((r, i) => (i >= 5 && i <= 7 ? '.' + r.slice(0, 15) : r))])(
+    mirror(['........', '.....ccc', '....cccc', '....ckcc', '....cccc', '.....mmm', '...CCCCC', '..CCcCCC', '..C.CCCC', '..C.CCCC', '...CCCCC', '...CC.CC', '...mm.mm']),
+  ),
+  // Autoescalador: un armario con su flecha de «más» y la pantalla de carga.
+  scaler: [
+    mirror(['.......g', '......gg', '.....ggg', '......gg', '..wwwwww', '..wbbbbb', '..wbkkkk', '..wbkgkk', '..wbkkkk', '..wbbbbb', '..wwwwww', '..wbbBBB', '..BBBBBB', '..kk..kk']),
+    mirror(['.......g', '......gg', '.....ggg', '......gg', '..wwwwww', '..wbbbbb', '..wbkkkk', '..wbkkgk', '..wbkkkk', '..wbbbbb', '..wwwwww', '..wbbBBB', '..BBBBBB', '..kk..kk']),
+  ],
+  // Pod: una cápsula naranja con su ojo.
+  pod: [
+    mirror(['........', '........', '..OOOOOO', '.OoooooO', '.Ookwkkk', '.OokkkkO', '.OoooooO', '.OyyyyyO', '..OOOOOO', '..k....k']),
+    mirror(['........', '........', '........', '..OOOOOO', '.OoooooO', '.Ookwkkk', '.OokkkkO', '.OoooooO', '.OyyyyyO', '..OOOOOO']),
+  ],
+
   // Objetos
   backup: [full(['', '', '..bbbbbbbbbbb', '..bbaaaaaakbbb', '..bbaaaakaabbb', '..bbaaaakaabbb', '..bbaaaaaaabbb', '..bbbbbbbbbbbb', '..bwwwwwwwwwwb', '..bwrrrrrrrrwb', '..bwwwwwwwwwwb', '..bwaaaaaaaawb', '..bwwwwwwwwwwb', '..BBBBBBBBBBBB'])],
   coffee: [

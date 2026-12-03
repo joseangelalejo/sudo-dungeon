@@ -7,6 +7,7 @@ import type { ActDef, ActFloor, ClassId, Door, EventDef, EventKind, EventTerms, 
 import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, gearTitle, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
 import { PERKS, carryCopy, type Campaign } from './meta';
+import { echoTick, makeLanes, scalerTick, shieldTick, shielded, updateBotnets, updateLanes, TRACK_MAX } from './cloud';
 import { legacyArea, legacyDamage, legacyPhase, legacyPush, legacyResume, newLegacy, updateLegacy } from './legacy';
 
 export const MAP_W = 40, MAP_H = 26, HAZARD_DAMAGE = 2;
@@ -84,7 +85,7 @@ export interface Fx {
   kind: 'slash' | 'muzzle' | 'impact' | 'damage' | 'die' | 'hurt' | 'wake' | 'enemyshot' | 'nova' | 'skill' | 'item' | 'text' | 'levelup' | 'wall'
     | 'dodge' | 'evade' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt' | 'chain' | 'burst' | 'chest' | 'coins' | 'equip'
     | 'block' | 'burn' | 'drain' | 'elite' | 'spoils' | 'guard' | 'shatter' | 'split' | 'ooze'
-    | 'down' | 'revive' | 'land' | 'grow' | 'zap' | 'unlink'
+    | 'down' | 'revive' | 'land' | 'grow' | 'zap' | 'unlink' | 'ward' | 'discharge' | 'pod'
     | 'phase' | 'lash' | 'surge' | 'slots' | 'hang' | 'shutdown' | 'seal'
     | 'incident' | 'resolved' | 'rest' | 'hack';
   x: number; y: number; angle?: number; value?: number; text?: string; id?: string; targets?: Pos[];
@@ -95,6 +96,8 @@ export class Game {
   fx: Fx[] = [];
   /** Los pisos que se creen a partir de ahora tienen bifurcaciones. Las puertas ya guardadas valen siempre. */
   routes = false;
+  /** Por dónde has ido en los últimos instantes (un punto por tick). No se guarda: la Réplica solo lo necesita desde hace un momento. */
+  track: Pos[] = [];
   private flow: { key: string; cost: Int16Array } | null = null;
   constructor(public theme: Theme, public s: GameState) { this.adopt(); }
 
@@ -330,6 +333,8 @@ export class Game {
     s.enemies = []; s.items = []; s.projectiles = []; s.wave = null; s.player.swing = null; s.player.dash = null; this.flow = null;
     s.chests = []; s.loot = []; s.pulses = []; s.shop = null; s.built = s.floor;
     if (floor) s.lobs = [];
+    this.track = [];
+    if (floor?.lanes) s.lanes = makeLanes(s, rooms, floor.lanes); else delete s.lanes;
     Object.assign(s.player, mid(center(rooms[0])));
     s.player.invuln = 1;
     // No se puede rebobinar a otro piso.
@@ -472,7 +477,7 @@ export class Game {
     }
 
     // Sin emboscadores (no engañan a nadie apareciendo así) ni parejas.
-    const pool = this.floorDef!.pool.filter(id => { const d = this.theme.enemies.find(x => x.id === id)!; return d.behaviour !== 'ambush' && !d.link; });
+    const pool = this.floorDef!.pool.filter(id => { const d = this.theme.enemies.find(x => x.id === id)!; return d.behaviour !== 'ambush' && !d.link && !d.botnet && !d.scaler; });
     const spots = this.arrivals(r);
     const count = 1 + INCIDENT_ESCORT + (s.floor >= 3 ? 1 : 0), born: Pos[] = [];
     for (let n = 0; n < count && spots.length; n++) {
@@ -639,7 +644,14 @@ export class Game {
   /** Pone un enemigo de un piso de acto; si va en pareja, los dos. Devuelve cuántos ha puesto. */
   private populate(id: string, p: Pos): number {
     this.spawn(id, p);
-    if (!this.theme.enemies.find(d => d.id === id)!.link) return 1;
+    const def = this.theme.enemies.find(d => d.id === id)!;
+    if (def.botnet) {
+      // Un grupo entero, pegado: así su descarga se ve desde la primera sala.
+      const first = this.s.enemies[this.s.enemies.length - 1];
+      for (let i = 1; i < def.botnet.pack; i++) this.spawn(id, this.beside(first, i));
+      return def.botnet.pack;
+    }
+    if (!def.link) return 1;
     const a = this.s.enemies[this.s.enemies.length - 1];
     this.spawn(id, this.beside(a));
     const b = this.s.enemies[this.s.enemies.length - 1];
@@ -647,8 +659,9 @@ export class Game {
     return 2;
   }
   /** Un hueco cercano a la vista de `at`, para el segundo de una pareja. */
-  private beside(at: Pos): Pos {
-    for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2], [1, 1], [-1, -1], [1, 0], [0, 1], [-1, 0], [0, -1]]) {
+  private beside(at: Pos, skip = 0): Pos {
+    const spots = [[2, 0], [-2, 0], [0, 2], [0, -2], [1, 1], [-1, -1], [1, 0], [0, 1], [-1, 0], [0, -1]];
+    for (const [dx, dy] of [...spots.slice(skip % spots.length), ...spots.slice(0, skip % spots.length)]) {
       const p = { x: at.x + dx, y: at.y + dy };
       if (this.fits(p.x, p.y, ENEMY_R) && this.clearPath(at, p)) return p;
     }
@@ -688,6 +701,8 @@ export class Game {
       this.slide(p, move.x * v, move.y * v, PLAYER_R);
       p.dirX = move.x; p.dirY = move.y;
     }
+    this.track.push({ x: p.x, y: p.y });
+    if (this.track.length > TRACK_MAX) this.track.shift();
     const aim = input.aim ? unit(input.aim.x, input.aim.y) : null;
     if (!this.dashing) {
       if (aim && (aim.x || aim.y)) { p.dirX = aim.x; p.dirY = aim.y; }
@@ -714,6 +729,8 @@ export class Game {
     legacyPush(this);
     this.updateLobs();
     this.updateCables();
+    updateBotnets(this);
+    updateLanes(this);
     this.updateFirewall();
     if (s.ticks % (TICK_RATE * 3) === 0) this.spreadHazard();
     if (s.status === 'playing' && !this.dashing && s.hazard[this.idx(p)] && !p.hazardCd) {
@@ -998,6 +1015,11 @@ export class Game {
     // A unos restos no les queda defensa.
     let dmg = Math.max(1, raw + int(this.s, -1, 1) - (pierce || e.down !== undefined ? 0 : Math.round(d.def * armor)));
     if (e.boss) dmg = legacyDamage(this, e, dmg);
+    // El escudo del WAF para los golpes directos que llegan por delante; el resto (llamas, estallidos, descargas) pasa.
+    if (direct && shielded(this, e, push ? { x: -push.x, y: -push.y } : unit(this.s.player.x - e.x, this.s.player.y - e.y))) {
+      this.events.push('guard'); this.show('ward', e, { angle: e.face });
+      return;
+    }
     if (!e.awake) this.announce(e);
     e.awake = true; e.flash = 0.12;
     if (push && !this.anchored(e) && e.down === undefined) { e.kx = push.x * knock; e.ky = push.y * knock; e.stun = Math.max(e.stun, stun); }
@@ -1569,6 +1591,8 @@ export class Game {
       if (e.growth >= d.grow.every && !e.act) this.swell(e);
     }
     if (d.legacy) { updateLegacy(this, e); return; }
+    if (d.shield) shieldTick(this, e);
+    if (d.echo && echoTick(this, e, true)) return;
     if (e.stun > 0) {
       e.stun -= DT;
       this.slide(e, e.kx * DT, e.ky * DT, r);
@@ -1576,6 +1600,8 @@ export class Game {
       return;
     }
     e.cooldown = Math.max(0, e.cooldown - DT);
+    if (d.echo && echoTick(this, e, false)) return;
+    if (d.scaler) { scalerTick(this, e); return; }
     if (e.elite === 'persist') this.leaveTrail(e);
     const range = dist(e, p), sight = lineOfSight(s, e, p);
     const toPlayer = unit(p.x - e.x, p.y - e.y);

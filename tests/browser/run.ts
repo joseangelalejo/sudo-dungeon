@@ -5,6 +5,7 @@
  */
 import * as act from './act';
 import * as acts from './acts';
+import * as cloud from './cloud';
 import * as music from './music';
 import * as routes from './routes';
 import * as stairs from './stairs';
@@ -61,7 +62,14 @@ const WITH_ACT: typeof SCENARIOS = [
 // La compilación decide qué hay que comprobar: la misma variable activa el acto en el juego.
 SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.disabledSave, run: act.disabled }] : [...WITH_ACT,
   ...(process.env.VITE_ACT2 === '1'
-    ? [{ id: 'actos-cerrado', save: acts.shutSave, run: acts.shut }, { id: 'actos-elegir', save: acts.beatenSave, run: acts.choose }]
+    ? [{ id: 'actos-cerrado', save: acts.shutSave, run: acts.shut }, { id: 'actos-elegir', save: acts.beatenSave, run: acts.choose },
+      ...[1, 2, 3, 4].map(n => ({ id: `nube-piso${n}`, save: cloud.floorSave(n), run: cloud.floorRun(n) })),
+      { id: 'nube-bots', save: cloud.botsSave, run: cloud.showcase('bots', 8, 330) },
+      { id: 'nube-waf', save: cloud.wafSave, run: cloud.showcase('waf', 4, 500) },
+      { id: 'nube-eco', save: cloud.echoSave, run: cloud.walkThen('eco', 10, 140) },
+      { id: 'nube-escalador', save: cloud.scalerSave, run: cloud.showcase('escalador', 8, 260) },
+      { id: 'nube-carriles', save: cloud.lanesSave(2), run: cloud.showcase('carriles', 3, 400) },
+      { id: 'nube-carriles-inversion', save: cloud.lanesSave(4), run: cloud.showcase('carriles-inv', 6, 1100) }]
     : [{ id: 'actos-ocultos', save: acts.beatenSave, run: acts.hidden }])]));
 
 const wanted = process.argv.slice(2);

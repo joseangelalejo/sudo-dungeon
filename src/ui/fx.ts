@@ -13,6 +13,7 @@ interface Anim { age: number; life: number; follow?: boolean; draw: (g: G, t: nu
 interface Particle { x: number; y: number; vx: number; vy: number; age: number; life: number; color: string; size: number; gravity: number }
 export interface Label { x: number; y: number; text: string; color: string; age: number; life: number; size: number }
 
+const CYANISH = '#86f3e6';
 let anims: Anim[] = [], particles: Particle[] = [];
 export let labels: Label[] = [];
 let shake = 0, redness = 0;
@@ -229,6 +230,25 @@ export function push(game: Game, list: Fx[]) {
         label(x, y - 18, '▲', '#86f3e6', 1.2 + 0.2 * (f.value ?? 0), 0.8);
         add(0.4, (g, t) => { ring(g, x, y + 2, 22 * (1 - ease(t)) + 8, '#86f3e6', 2); });
         burst(x, y, 14, ['#86f3e6', '#fff3da'], 60, 0.4, -40);
+        break;
+      case 'ward': // el golpe rebota en el escudo del WAF: chispas por el lado que da la cara
+        burst(x + Math.cos(a) * 11, y + 2 + Math.sin(a) * 11, 8, ['#fff3da', '#7ab8ff', '#fbd34a'], 80, 0.3, 30, a, 1.6);
+        add(0.18, (g, t) => ring(g, x, y + 1, 14, `rgba(255,243,218,${1 - t})`, 2, a - 0.9, a + 0.9));
+        break;
+      case 'discharge': { // la descarga de la botnet: lo que se ve se extiende hasta el círculo avisado
+        const r = (f.value ?? 1.6) * ART;
+        for (const t of f.targets ?? []) {
+          const tx = t.x * ART, ty = t.y * ART - 5;
+          add(0.22, (g, k) => { let ox = tx, oy = ty; for (let i = 1; i <= 5; i++) { const j = i / 5, nx = tx + (x - tx) * j + (Math.random() - 0.5) * 4, ny = ty + (y - ty) * j + (Math.random() - 0.5) * 4; line(g, ox, oy, nx, ny, k < 0.5 ? '#fff3da' : CYANISH, 1); ox = nx; oy = ny; } });
+        }
+        burst(x, y + 3, 26, ['#fff3da', '#86f3e6', '#ff5a3c'], 130, 0.4, 0);
+        add(0.3, (g, t) => { disc(g, x, y + 3, r * (0.7 + 0.3 * ease(t)), `rgba(255,90,60,${0.3 * (1 - t)})`); ring(g, x, y + 3, r, t < 0.4 ? '#fff3da' : '#86f3e6', t < 0.5 ? 2 : 1); });
+        shake = Math.max(shake, 2.5);
+        break;
+      }
+      case 'pod': // un pod nace en el círculo avisado
+        burst(x, y + 3, 14, ['#f7922d', '#fbd34a', '#fff3da'], 70, 0.4, -20);
+        add(0.3, (g, t) => ring(g, x, y + 3, 0.5 * ART * (1 - 0.5 * t), t < 0.5 ? '#fff3da' : '#9ad94f', t < 0.5 ? 2 : 1));
         break;
       case 'zap':
         burst(x, y, 18, ['#fff3da', '#86f3e6', '#fbd34a'], 120, 0.3, 0);

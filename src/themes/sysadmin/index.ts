@@ -172,6 +172,17 @@ export const sysadmin: Theme = {
       melee: { kind: 'slam', radius: 0.9, windup: 0.55, recover: 0.85 }, grow: { every: 5, stages: 2, hp: 0.5, atk: 2, size: 0.28 } },
     { id: 'dependency', name: 'Dependencia', sprite: 'dependency', behaviour: 'chase', actOnly: true, hp: 9, atk: 8, def: 0, xp: 6, minFloor: 1, speed: 2.6,
       melee: { kind: 'bite', offset: 0.55, radius: 0.48, windup: 0.42, recover: 0.7 }, link: { rest: 1.6, warn: 0.6, live: 0.8, width: 0.12, haste: 1.45 } },
+    // Los del acto 2, «La nube».
+    { id: 'bot', name: 'Bot de botnet', sprite: 'bot', behaviour: 'chase', actOnly: true, hp: 7, atk: 6, def: 0, xp: 5, minFloor: 1, speed: 2.8,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.42, windup: 0.4, recover: 0.7 }, botnet: { pack: 3, need: 3, gather: 3.2, warn: 0.9, radius: 1.6, rest: 2.5 } },
+    { id: 'waf', name: 'WAF', sprite: 'waf', behaviour: 'chase', actOnly: true, hp: 22, atk: 9, def: 1, xp: 13, minFloor: 1, speed: 1.5,
+      melee: { kind: 'bite', offset: 0.6, radius: 0.55, windup: 0.55, recover: 0.9 }, shield: { arc: Math.PI * 0.42, turn: 1.4, drop: 0.8 } },
+    { id: 'echo', name: 'Réplica con retardo', sprite: 'echo', behaviour: 'chase', actOnly: true, hp: 12, atk: 9, def: 0, xp: 11, minFloor: 1, speed: 2,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.5, recover: 1 }, echo: { trail: 1.2, delay: 0.7, speed: 9, width: 0.45, rest: 2, range: 8 } },
+    { id: 'scaler', name: 'Autoescalador', sprite: 'scaler', behaviour: 'chase', actOnly: true, hp: 26, atk: 6, def: 0, xp: 14, minFloor: 1, speed: 1,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.5, recover: 1 }, scaler: { every: 4.5, warn: 0.8, max: 3, pod: 'pod' } },
+    { id: 'pod', name: 'Pod', sprite: 'pod', behaviour: 'chase', actOnly: true, hp: 4, atk: 6, def: 0, xp: 0, minFloor: 1, speed: 3,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.42, windup: 0.4, recover: 0.7 } },
     { id: 'legacy', name: 'El Legacy', sprite: 'legacy', behaviour: 'boss', actOnly: true, hp: 480, atk: 14, def: 3, xp: 80, minFloor: 1, speed: 0,
       // No pelea cuerpo a cuerpo: sus ataques están en `legacy`.
       melee: { kind: 'slam', radius: 2.3, windup: 0.75, recover: 1 },

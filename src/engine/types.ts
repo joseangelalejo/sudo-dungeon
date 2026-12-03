@@ -63,6 +63,14 @@ export interface EnemyDef {
   legacy?: LegacyDef;
   /** Va en pareja, unida por un cable que alterna reposo, aviso y descarga. Si cae uno, el otro se acelera `haste`. */
   link?: { rest: number; warn: number; live: number; width: number; haste: number };
+  /** Sale en grupos de `pack`. Si `need` o más están a menos de `gather` unos de otros, tras `warn` s sueltan una descarga conjunta de radio `radius`; `rest` es lo que callan después (y antes de la primera). */
+  botnet?: { pack: number; need: number; gather: number; warn: number; radius: number; rest: number };
+  /** Escudo frontal: cubre `arc` (medio ángulo, en radianes) hacia donde mira, gira `turn` rad/s hacia ti y se baja `drop` s tras atacar. */
+  shield?: { arc: number; turn: number; drop: number };
+  /** Repite tu camino: toma los últimos `trail` s, avisa `delay` s y lo recorre a `speed` casillas/s (hiere a `width` de su centro); luego descansa `rest`. Solo lo intenta desde `range`. */
+  echo?: { trail: number; delay: number; speed: number; width: number; rest: number; range: number };
+  /** No ataca: cada `every` s crea un `pod` (hasta `max` vivos) tras avisar `warn` s dónde saldrá. */
+  scaler?: { every: number; warn: number; max: number; pod: string };
 }
 /** Cifras del jefe por fases. Los tiempos van en segundos y las distancias en casillas. */
 export interface LegacyDef {
@@ -114,6 +122,8 @@ export interface ActFloor {
   forks?: RoomKind[][][];
   /** El último piso reserva una sala final de al menos este tamaño. */
   finalRoom?: { w: number; h: number };
+  /** Carriles de tráfico: cuántos y cada cuántos segundos cambian de sentido (0, nunca). */
+  lanes?: { count: number; flip: number };
 }
 export interface ActDef {
   id: number; bossId: string; floors: ActFloor[];
@@ -262,7 +272,19 @@ export interface Enemy extends Pos {
   incident?: boolean;
   /** Estado del jefe por fases. `heir`: invocado por él; no da premio. */
   boss?: LegacyState; heir?: boolean;
+  /** Descarga de grupo: segundos acumulados (negativo mientras descansa). */
+  charge?: number;
+  /** Escudo: hacia dónde mira (radianes), segundos que lo tiene bajado y si estaba atacando el tick anterior. */
+  face?: number; lower?: number; acting?: boolean;
+  /** Réplica con retardo: su recorrido en curso. */
+  echo?: EchoRun;
+  /** Autoescalador: dónde va a salir el siguiente pod y cuánto lleva avisando; `owner` en un pod, quién lo creó. */
+  build?: { at: Pos; age: number }; owner?: number;
 }
+/** El recorrido de una Réplica: `phase` aviso o carrera, `i` el tramo por el que va y `hit` si ya ha herido. */
+export interface EchoRun { phase: 'warn' | 'run'; age: number; path: Pos[]; i: number; hit?: boolean }
+/** Una franja del suelo que arrastra: casillas de (x0, y0) a (x1, y1) incluidas. `sign` es el sentido y `flip` los segundos que tarda en invertirse (0, nunca). */
+export interface Lane { x0: number; y0: number; x1: number; y1: number; axis: 'x' | 'y'; sign: 1 | -1; flip: number }
 export interface EnemyAct { kind: 'melee' | 'shot' | 'lob'; phase: 'wind' | 'strike'; age: number; dx: number; dy: number; hit?: boolean }
 export interface Projectile extends Pos {
   uid: number; vx: number; vy: number; ttl: number; damage: number;
@@ -324,7 +346,7 @@ export interface GameState {
   /** Opcional: las partidas guardadas antes no lo tienen. */
   wave?: Wave | null;
   /** Acto al que pertenece el intento (sin esto, los cinco pisos de siempre) y lo que está cayendo. */
-  act?: number; lobs?: Lob[];
+  act?: number; lobs?: Lob[]; lanes?: Lane[];
   /** Bifurcaciones del piso y qué has elegido en cada una. */
   routes?: Routes;
   /** Monedas del intento y moneda permanente ganada en él (`banked`: la parte ya sumada al perfil). */

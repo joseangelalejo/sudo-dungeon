@@ -1,4 +1,4 @@
-/** Los cuatro ambientes del acto 1. La partida clásica sigue con el sótano de scenery.ts. */
+/** Los ambientes de los actos: cuatro del acto 1 y cuatro del acto 2. La partida clásica sigue con el sótano de scenery.ts. */
 import { WALL } from '../../engine/map';
 import type { GameState } from '../../engine/types';
 import { ART, disc, line, makeCanvas, noise } from '../../ui/pixel';
@@ -164,7 +164,125 @@ const unlisted: Style = {
   mood: { near: 'rgba(255,196,80,.11)', mid: 'rgba(120,90,20,.10)', far: 'rgba(20,12,0,.66)' },
 };
 
-const STYLES: Record<string, Style> = { wiring, tapes, cooling, unlisted };
+
+/** DMZ: hormigón con vallas, barreras amarillas y negras y balizas naranjas. */
+const dmz: Style = {
+  floors: ['#6b6c68', '#666763', '#706f6a', '#62635f'], grain: ['#555651', '#807f78'], shadow: '14,12,6',
+  top: '#1b1b19', speck: '#262623', edge: ['#8d8b80', '#555449'], lip: '#e3b422', front: '#383835',
+  floor({ g, rect, x, y, px, py, seed, open }) {
+    if (!open(0, -1) && noise(x, y, seed + 14) < 0.6) for (let u = 0; u < ART; u += 4) { rect(px + u, py + 2, 2, 3, '#e3b422'); rect(px + u + 2, py + 2, 2, 3, '#1b1b19'); } // franja de obras
+    else if (noise(x, y, seed + 15) < 0.05) { // cono caído
+      rect(px + 5, py + 8, 7, 4, '#e8742a'); rect(px + 6, py + 9, 5, 1, '#fff3da'); rect(px + 4, py + 12, 9, 1, '#2a1d14');
+    } else if (noise(x, y, seed + 16) < 0.06) { rect(px + 1, py + 7, ART - 2, 1, '#8d8b80'); rect(px + 5, py, 1, ART, '#5a5a55'); } // juntas del hormigón
+    else if (noise(x, y, seed + 17) < 0.05) disc(g, px + 8, py + 9, 4 + noise(x, y, 3) * 3, 'rgba(10,10,8,.25)', 0.6);
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.55) { // valla de malla
+      rect(px, py + 3, ART, 13, '#2a2b2a');
+      for (let u = 0; u < ART; u += 3) rect(px + u, py + 4, 1, 11, '#9aa0a4');
+      for (let v = 0; v < 11; v += 3) rect(px, py + 4 + v, ART, 1, '#7c8286');
+      rect(px, py + 3, ART, 1, '#c9ced0'); rect(px + 1, py + 3, 1, 13, '#c9ced0'); rect(px + 14, py + 3, 1, 13, '#5b6064');
+    } else if (kind < 0.82) { // barrera a rayas
+      rect(px, py + 3, ART, 13, '#1b1b19'); rect(px, py + 3, ART, 2, '#e3b422'); rect(px, py + 14, ART, 2, '#e3b422');
+      for (let u = -9; u < ART; u += 5) for (let v = 0; v < 9; v++) { const xx = u + v; if (xx >= 0 && xx < ART) rect(px + xx, py + 5 + v, Math.min(3, ART - xx), 1, '#e3b422'); }
+    } else { // cartel de triángulo y baliza
+      rect(px + 2, py + 4, 12, 11, '#e3b422'); rect(px + 3, py + 5, 10, 9, '#1b1b19');
+      for (let i = 0; i < 5; i++) rect(px + 8 - i, py + 6 + i * 2 - (i ? 1 : 0), 1 + i * 2, 1, '#e3b422');
+      rect(px + 7, py + 10, 2, 2, '#e3b422');
+    }
+  },
+  lights: (kind, x, y, now) => kind < 0.55 ? (noise(x, y, 35) > 0.7 && Math.floor(now / 500 + x) % 2 ? [{ x: x * ART + 8, y: y * ART + 3, color: '#ff8a2a' }] : []) : kind >= 0.82 && blink(x, y, 3, now) ? [{ x: x * ART + 8, y: y * ART + 5, color: '#ff8a2a' }] : [],
+  mood: { near: 'rgba(255,160,50,.10)', mid: 'rgba(120,64,10,.10)', far: 'rgba(10,6,2,.66)' },
+};
+
+/** Granja de contenedores: azul petróleo de noche, contenedores de colores apilados y brazos de grúa. */
+const containers: Style = {
+  floors: ['#2e4752', '#2a424d', '#324c58', '#283f4a'], grain: ['#223640', '#436070'], shadow: '2,12,18',
+  top: '#0d171d', speck: '#142329', edge: ['#5d8396', '#2b4655'], lip: '#7fb0c4', front: '#17262e',
+  floor({ g, rect, x, y, px, py, seed }) {
+    if (y % 4 === 0) rect(px, py + 7, ART, 2, 'rgba(230,236,240,.2)'); // marca de calle pintada
+    const r = noise(x, y, seed + 18);
+    if (r < 0.07) { disc(g, px + 8, py + 9, 5 + noise(x, y, 5) * 3, 'rgba(110,180,210,.3)', 0.55); rect(px + 6, py + 8, 4, 1, '#cfe6fa'); } // charco con reflejo
+    else if (r < 0.1) { rect(px + 4, py + 4, 8, 8, '#1d2f38'); rect(px + 5, py + 5, 6, 6, '#35505d'); rect(px + 7, py + 7, 2, 2, '#1d2f38'); } // tapa de registro
+    else if (r < 0.14) for (let i = 0; i < 4; i++) rect(px + 3 + i * 3, py + 6, 1, 4, 'rgba(8,16,22,.5)'); // marcas de ruedas
+  },
+  face({ rect, x, y, px, py, seed }, kind) {
+    if (kind < 0.72) { // contenedor con nervios
+      const c = [['#b5442f', '#7e2d1f'], ['#2f6fa8', '#1f4a73'], ['#d9822b', '#9a5a1b'], ['#3f8f5a', '#2a6240']][Math.floor(noise(x, y, seed + 21) * 4)];
+      rect(px, py + 3, ART, 13, c[0]); rect(px, py + 3, ART, 1, '#ffffff22'); rect(px, py + 15, ART, 1, c[1]);
+      for (let u = 1; u < ART; u += 3) rect(px + u, py + 4, 1, 11, c[1]);
+      rect(px + 1, py + 3, 1, 13, '#e6eef0'); rect(px + 14, py + 3, 1, 13, '#101a1f');
+      if (noise(x, y, seed + 22) < 0.5) { rect(px + 4, py + 7, 8, 3, '#e6eef0'); rect(px + 5, py + 8, 6, 1, c[1]); } // rótulo
+    } else if (kind < 0.9) { // mástil de grúa y cables
+      rect(px, py + 3, ART, 13, '#17262e');
+      rect(px + 6, py + 3, 4, 13, '#e3b422'); for (let v = 0; v < 13; v += 4) { rect(px + 6, py + 4 + v, 4, 1, '#8b6a14'); rect(px + 7, py + 3 + v, 2, 2, '#8b6a14'); }
+      rect(px + 2, py + 3, 1, 13, '#7fb0c4'); rect(px + 13, py + 3, 1, 13, '#7fb0c4');
+    } else { // foco de sodio y su soporte
+      rect(px, py + 3, ART, 13, '#17262e'); rect(px + 7, py + 5, 2, 10, '#5d8396'); rect(px + 4, py + 4, 8, 3, '#2b4655'); rect(px + 5, py + 6, 6, 1, '#ffd98a');
+    }
+  },
+  lights: (kind, x, y, now) => kind >= 0.9 ? [{ x: x * ART + 8, y: y * ART + 7, color: '#ffd98a' }] : kind >= 0.72 && blink(x, y, 4, now) && noise(x, y, 36) > 0.5 ? [{ x: x * ART + 8, y: y * ART + 3, color: '#ff5a3c' }] : [],
+  mood: { near: 'rgba(120,210,225,.09)', mid: 'rgba(20,80,100,.15)', far: 'rgba(2,10,18,.74)' },
+};
+
+/** Región de respaldo: la oficina en espejo, magenta y cian, con la imagen fallando. */
+const replica: Style = {
+  floors: ['#2b2040', '#271d3b', '#2f2345', '#251b38'], grain: ['#1f1730', '#41305f'], shadow: '14,4,26',
+  top: '#0d0816', speck: '#171028', edge: ['#c458d6', '#3a8fa8'], lip: '#59e0e8', front: '#1b1230',
+  floor({ g, rect, x, y, px, py, seed }) {
+    if ((x + y) % 2 === 0) rect(px, py, ART, ART, 'rgba(255,90,210,.05)');
+    rect(px, py, ART, 1, 'rgba(89,224,232,.14)'); rect(px, py, 1, ART, 'rgba(255,90,210,.12)');
+    const r = noise(x, y, seed + 23);
+    if (r < 0.08) { const o = Math.floor(noise(x, y, 6) * 5) - 2; rect(px + o, py + 3 + Math.floor(noise(y, x, 7) * 8), ART - Math.abs(o), 2, 'rgba(89,224,232,.35)'); rect(px - o, py + 9, ART, 1, 'rgba(255,90,210,.35)'); } // franja desplazada
+    else if (r < 0.11) { rect(px + 3, py + 5, 10, 6, '#3b2a5c'); rect(px + 4, py + 6, 8, 4, '#59e0e8'); rect(px + 4, py + 6, 8, 1, '#fff3da'); } // papel espejo
+    else if (r < 0.13) disc(g, px + 8, py + 8, 4, 'rgba(255,90,210,.18)', 0.6);
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.5) { // monitor: la oficina de arriba, al revés
+      rect(px + 1, py + 3, 14, 11, '#3b2a5c'); rect(px + 1, py + 3, 14, 1, '#c458d6'); rect(px + 2, py + 4, 12, 9, '#0d0816');
+      for (let u = 0; u < 4; u++) rect(px + 3, py + 5 + u * 2, 3 + Math.floor(noise(x, y, u) * 7), 1, u % 2 ? '#59e0e8' : '#ff5ad2');
+      rect(px + 6, py + 14, 4, 2, '#3b2a5c');
+    } else if (kind < 0.8) { // archivadores con la etiqueta al revés
+      for (const bx of [1, 8]) { rect(px + bx, py + 3, 7, 13, '#33264f'); rect(px + bx, py + 3, 7, 1, '#59e0e8'); for (let v = 0; v < 3; v++) { rect(px + bx + 1, py + 5 + v * 4, 5, 3, '#241a38'); rect(px + bx + 2, py + 6 + v * 4, 3, 1, v % 2 ? '#ff5ad2' : '#59e0e8'); } }
+    } else if (kind < 0.9) { // reloj parado a las 3:00
+      rect(px + 3, py + 4, 10, 10, '#241a38'); rect(px + 4, py + 5, 8, 8, '#e8dcf8');
+      rect(px + 8, py + 6, 1, 3, '#1b1230'); rect(px + 8, py + 9, 3, 1, '#1b1230'); rect(px + 8, py + 9, 1, 1, '#ff5ad2');
+    } else { // pared que se ha desgarrado: media imagen desplazada
+      rect(px, py + 3, ART, 13, '#241a38'); rect(px + 3, py + 5, ART - 3, 3, '#59e0e8'); rect(px, py + 9, ART - 4, 2, '#ff5ad2'); rect(px + 2, py + 12, ART - 2, 1, '#e8dcf8');
+    }
+  },
+  lights: (kind, x, y, now) => kind < 0.5 ? (blink(x, y, 5, now) ? [{ x: x * ART + 4, y: y * ART + 14, color: noise(x, y, 37) > 0.5 ? '#59e0e8' : '#ff5ad2' }] : []) : kind >= 0.9 && Math.floor(now / 260 + x) % 3 ? [{ x: x * ART + 8, y: y * ART + 8, color: '#59e0e8' }] : [],
+  mood: { near: 'rgba(255,100,220,.10)', mid: 'rgba(100,40,160,.14)', far: 'rgba(8,2,18,.72)' },
+};
+
+/** Plano de control: centro de datos blanco y azul, con paneles enormes de luces verdes. */
+const control: Style = {
+  floors: ['#c9d3dc', '#c3cdd7', '#ced8e1', '#bfc9d3'], grain: ['#aab6c2', '#e1e9f0'], shadow: '12,24,44',
+  top: '#16263f', speck: '#1f3454', edge: ['#7fa2d4', '#3a5b8c'], lip: '#e6f0fb', front: '#243a5c',
+  floor({ g, rect, x, y, px, py, seed, open }) {
+    rect(px, py, ART, 1, '#9fb0c2'); rect(px, py, 1, ART, '#9fb0c2'); rect(px + 1, py + 1, ART - 1, 1, '#f0f6fb');
+    const r = noise(x, y, seed + 24);
+    if (!open(0, -1) && r < 0.4) { rect(px, py + 3, ART, 2, '#2f6fd0'); rect(px, py + 3, ART, 1, '#7fb0ff'); } // canaleta azul pegada al muro
+    else if (r < 0.1) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) rect(px + 4 + i * 3, py + 4 + j * 3, 2, 2, '#9fb0c2'); // baldosa ventilada
+    else if (r < 0.13) { rect(px + 2, py + 7, ART - 4, 1, '#2f6fd0'); rect(px + 8, py + 2, 1, ART - 4, '#2f6fd0'); }
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.7) { // panel de servidores con filas de luces
+      rect(px + 1, py + 3, 14, 13, '#1a2b46'); rect(px + 1, py + 3, 14, 1, '#7fa2d4'); rect(px + 1, py + 3, 1, 13, '#7fa2d4');
+      for (let v = 0; v < 5; v++) { rect(px + 2, py + 5 + v * 2, 12, 1, '#0d1626'); for (let u = 0; u < 4; u++) rect(px + 3 + u * 3, py + 5 + v * 2, 1, 1, noise(x * 4 + u, y + v, 9) > 0.1 ? '#3fe07a' : '#2a3a54'); }
+    } else if (kind < 0.88) { // pantalla de estado: todo en verde
+      rect(px + 1, py + 3, 14, 12, '#e6f0fb'); rect(px + 2, py + 4, 12, 10, '#0d1626');
+      for (let v = 0; v < 3; v++) { rect(px + 3, py + 5 + v * 3, 8, 2, '#1c5a36'); rect(px + 3, py + 5 + v * 3, 8, 1, '#3fe07a'); rect(px + 12, py + 5 + v * 3, 1, 2, '#3fe07a'); }
+    } else { // cuadro de refrigeración con rótulo
+      rect(px + 2, py + 3, 12, 13, '#e6f0fb'); rect(px + 3, py + 4, 10, 4, '#2f6fd0'); rect(px + 5, py + 5, 6, 1, '#e6f0fb'); for (let v = 0; v < 3; v++) rect(px + 4, py + 10 + v * 2, 8, 1, '#9fb0c2');
+    }
+  },
+  lights: (kind, x, y, now) => kind < 0.7
+    ? [0, 1, 2, 3].filter(u => noise(x, y, u + 40) > 0.2 && Math.floor(now / (300 + noise(x, y, u) * 700) + u) % 5 !== 0).map(u => ({ x: x * ART + 3 + u * 3, y: y * ART + 5 + Math.floor(noise(x, y, u + 44) * 4) * 2, color: '#3fe07a' })) : [],
+  mood: { near: 'rgba(210,240,255,.12)', mid: 'rgba(70,120,190,.10)', far: 'rgba(4,10,24,.62)' },
+};
+
+const STYLES: Record<string, Style> = { wiring, tapes, cooling, unlisted, dmz, containers, replica, control };
 const floorId = (s: GameState) => actOf(sysadmin, s.act)?.floors[s.floor - 1]?.id ?? 'wiring';
 const styleOf = (s: GameState) => STYLES[floorId(s)] ?? wiring;
 const seedOf = (s: GameState) => s.floor * 97 + (s.seed & 1023);
@@ -214,6 +332,14 @@ export function actAmbient(g: CanvasRenderingContext2D, s: GameState, x: number,
   if (id === 'cooling' && noise(x, y, seedOf(s) + 50) < 0.04) for (let i = 0; i < 4; i++) {
     const k = (now / 2200 + i / 4 + noise(x, y, i)) % 1;
     disc(g, x * ART - ox + 8 + Math.sin(k * 6 + i) * 3, y * ART - oy + 12 - k * 20, 2 + k * 4, `rgba(226,240,255,${0.16 * Math.sin(k * Math.PI)})`);
+  }
+  if (id === 'replica' && noise(x, y, seedOf(s) + 52) < 0.05) { // la imagen falla: una franja se desplaza un instante
+    const k = (now / 1800 + noise(x, y, 11)) % 1;
+    if (k < 0.12) { g.fillStyle = k < 0.06 ? 'rgba(89,224,232,.5)' : 'rgba(255,90,210,.5)'; g.fillRect(Math.round(x * ART - ox + (k < 0.06 ? 2 : -2)), Math.round(y * ART - oy + 3 + noise(x, y, 12) * 9), ART, 2); }
+  }
+  if (id === 'containers' && noise(x, y, seedOf(s) + 53) < 0.03) { // llovizna sobre el patio
+    const k = (now / 900 + noise(x, y, 13)) % 1;
+    g.fillStyle = `rgba(200,225,240,${0.5 * Math.sin(k * Math.PI)})`; g.fillRect(Math.round(x * ART - ox + noise(x, y, 14) * 14), Math.round(y * ART - oy + k * 14), 1, 3);
   }
   if (id === 'unlisted' && noise(x, y, seedOf(s) + 51) < 0.12) { // motas de polvo en el aire
     const k = (now / 5200 + noise(x, y, 9)) % 1;

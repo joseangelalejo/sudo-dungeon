@@ -3,6 +3,7 @@ import { FIREWALL_R, enemyZone, radiusOf, shotTravel, slamRadius, thrustLength }
 import { EFFECTS } from '../engine/gear';
 import { BURST_WARN, CIPHER_GUARD, COPY_BORN, DODGE_SAFE, INCIDENT_WARN, type Game } from '../engine/game';
 import { cables, lobMarks, lobsInFlight, remains } from './act';
+import { cloudGround, shieldArc, swellOf } from './cloud';
 import { alarm, doors, overFog, resetDoors } from './doors';
 import { drawCues } from './cues';
 import { theme } from '../themes/active';
@@ -315,6 +316,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   const warnings = telegraphs(g, game, cx, cy, now, alpha);
   lobMarks(g, game, cx, cy, now);
   const where = (uid: number, at: Pos) => lerp(`e${uid}`, at, alpha);
+  cloudGround(g, game, cx, cy, now, where);
   legacyGround(g, game, cx, cy, now, where);
   alarm(g, game, cx, cy, now, fx.reducedMotion());
   const wires = cables(g, game, cx, cy, now, (uid, at) => lerp(`e${uid}`, at, alpha));
@@ -413,15 +415,19 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
       if (e.elite) elite.under(g, e, x, y - hover, now);
       const img = sprite(d.sprite, frames(d.sprite) > 1 ? frame : 0, e.flash > 0 || (charge > 0.8 && Math.floor(now / 50) % 2 === 0));
       const bx = x + tremble + (act?.dx ?? 0) * lean, by = y + 7 - hover + (act?.dy ?? 0) * lean, side = look.facing.includes(d.sprite) ? facings.get(e.uid) ?? 1 : 1;
-      const body = (dx: number, dy: number) => stand(img, bx + dx, by + dy, side, (2 - breathe) * grown, breathe * grown);
+      const swell = swellOf(game, e);
+      const body = (dx: number, dy: number) => stand(img, bx + dx, by + dy, side, (2 - breathe) * grown * swell, breathe * grown * swell);
       if (e.elite) {
         const before = previous.get(`e${e.uid}`) ?? e;
         elite.ghosts(g, e, x, y - hover, now, { x: e.x - before.x, y: e.y - before.y }, body);
       }
       // Una copia que está saliendo parpadea y se va haciendo sólida: aún no se la puede tocar.
       if (e.born) g.globalAlpha = (Math.floor(now / 45) % 2 ? 0.35 : 0.65) * Math.max(0, 1 - e.born / COPY_BORN) + 0.15;
+      // Mientras la réplica prepara su carrera se vuelve inestable.
+      if (e.echo?.phase === 'warn') g.globalAlpha = Math.floor(now / 55) % 2 ? 0.4 : 0.85;
       body(0, 0);
       g.globalAlpha = 1;
+      shieldArc(g, game, e, x, y - hover, now);
       if (e.copy) for (let i = 0; i < 3; i++) { // interferencias: se nota que es una copia
         g.fillStyle = 'rgba(168,236,90,.55)'; g.fillRect(Math.round(x) - 7 + ((i * 5) % 4), Math.round(y - hover - 6 + i * 4 + (now / 90) % 4), 13, 1);
       }
