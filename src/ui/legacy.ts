@@ -26,7 +26,7 @@ function screenRect(q: Rect, cx: number, cy: number) {
 }
 
 /** Franja recta de ancho dado: la silueta de lo que puede tocar la bandeja. */
-function band(g: G, a: Pos, b: Pos, half: number) {
+export function band(g: G, a: Pos, b: Pos, half: number) {
   const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
   g.beginPath();
   g.moveTo(a.x - uy * half, a.y + ux * half); g.lineTo(b.x - uy * half, b.y + ux * half);

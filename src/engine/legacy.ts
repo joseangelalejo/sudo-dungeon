@@ -5,7 +5,8 @@
 import { DT, PLAYER_R, COPY_BORN, type Game } from './game';
 import { ringRadius, stripBands, touchCircle, touchRect, touchSegment, trayLength, inGap } from './hitbox';
 import { int, random } from './rng';
-import type { Enemy, LegacyDef, LegacyMove, LegacyMoveKind, LegacyState, Pos, Rect } from './types';
+import { orchPhase } from './orchestrator';
+import type { BossBase, Enemy, LegacyDef, LegacyMove, LegacyMoveKind, LegacyState, Pos, Rect } from './types';
 
 /** El orden de los ataques en cada fase. Si te pegas a él, el latigazo se cuela en su turno. */
 const ROTATION: Record<LegacyState['phase'], LegacyMoveKind[]> = {
@@ -28,7 +29,7 @@ export const newLegacy = (area: Rect): LegacyState => ({ phase: 1, shift: 0, res
  * también puede ver a quien lo golpea, así que no hay esquina desde la que pegarle sin que responda.
  */
 export function legacySees(g: Game, e: Enemy): boolean {
-  const p = g.s.player, r = g.enemyDef(e).legacy!.hurt;
+  const p = g.s.player, r = g.hurtRadius(e);
   if (Math.hypot(p.x - e.x, p.y - e.y) > SIGHT) return false;
   if (g.clearPath(e, p)) return true;
   for (let i = 0; i < 16; i++) {
@@ -48,7 +49,7 @@ export function legacyDamage(g: Game, e: Enemy, dmg: number) {
  * se salte una fase; durante el cambio es intocable y sus disparos desaparecen.
  */
 export function legacyPhase(g: Game, e: Enemy) {
-  const b = e.boss!, d = g.enemyDef(e).legacy!;
+  const b = e.boss!, def = g.enemyDef(e), d: BossBase = def.legacy ?? def.orch!;
   if (b.phase === 3) return;
   const mark = Math.ceil(e.maxHp * d.at[b.phase - 1]);
   if (e.hp > mark) return;
@@ -58,6 +59,7 @@ export function legacyPhase(g: Game, e: Enemy) {
   g.s.projectiles = g.s.projectiles.filter(q => q.friendly);
   g.show('phase', e, { value: b.phase, text: d.names[b.phase - 1], id: e.def });
   g.events.push('phase');
+  if (def.orch) orchPhase(g, e);
 }
 
 /** Su cuerpo ocupa sitio: no te puedes meter dentro. */

@@ -1,4 +1,5 @@
 import type { Song, Soundtrack } from '../music';
+import { CLOUD } from './music2';
 
 /**
  * Piso 1, «Cableado»: seco y mecánico, con relés que chasquean. En la menor, con el motivo del tema
@@ -283,4 +284,4 @@ const LOSE: Song = {
   },
 };
 
-export const MUSIC: Soundtrack = { menu: MENU, classic: CLASSIC, floors: [WIRING, TAPES, COOLING, UNLISTED], boss: BOSS, win: WIN, lose: LOSE };
+export const MUSIC: Soundtrack = { menu: MENU, classic: CLASSIC, floors: [WIRING, TAPES, COOLING, UNLISTED], boss: BOSS, acts: { 2: CLOUD }, win: WIN, lose: LOSE };

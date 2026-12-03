@@ -1,11 +1,11 @@
 /**
  * Acto 2, «La nube». En construcción: solo se ve al compilar con `VITE_ACT2=1`.
- * Ya tiene sus enemigos, los carriles de tráfico y sus cuatro ambientes; el jefe (El Legacy, provisional) y la música propia llegan en la parte 3.
+ * Ya tiene sus enemigos, los carriles de tráfico, sus cuatro ambientes y su jefe, El Orquestador.
  */
 import type { ActDef } from '../../engine/types';
 
 export const ACT2: ActDef = {
-  id: 2, bossId: 'legacy', eventFoes: { script: 'zombie', usb: 'trojan' },
+  id: 2, bossId: 'orchestrator', eventFoes: { script: 'zombie', usb: 'trojan' },
   name: 'La nube', enter: '▶ Seguir la petición', locked: 'El acto 2 se abre al vencer a El Legacy.',
   startPatches: 2, bossShards: 15,
   winReport: r => `Cae el panel. Su último registro dice:\n\n  estado deseado: repetir 03:00 · réplicas: ∞ · aplicado por: ▒▒▒\n\n  clase:    ${r.className}\n  uptime:   ${r.seconds} s\n  bichos eliminados: ${r.kills}\n\nLos discos de abajo empiezan a cifrarse.`,

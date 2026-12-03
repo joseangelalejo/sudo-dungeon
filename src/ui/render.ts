@@ -8,6 +8,7 @@ import { alarm, doors, overFog, resetDoors } from './doors';
 import { drawCues } from './cues';
 import { theme } from '../themes/active';
 import { legacyAir, legacyBody, legacyGround, paper } from './legacy';
+import { orchAir, orchBody, orchGround } from './orchestrator';
 import type { Gear, Mark, Pos, Rarity } from '../engine/types';
 import { look } from '../themes/active';
 import { ART, disc, frames, line, makeCanvas, noise, ring, sprite } from './art';
@@ -318,6 +319,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   const where = (uid: number, at: Pos) => lerp(`e${uid}`, at, alpha);
   cloudGround(g, game, cx, cy, now, where);
   legacyGround(g, game, cx, cy, now, where);
+  orchGround(g, game, cx, cy, now, where);
   alarm(g, game, cx, cy, now, fx.reducedMotion());
   const wires = cables(g, game, cx, cy, now, (uid, at) => lerp(`e${uid}`, at, alpha));
   thrustBand(g, game, me, cx, cy);
@@ -396,6 +398,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     if (!canSee(s, e)) continue;
     const d = game.enemyDef(e), at = lerp(`e${e.uid}`, e, alpha), x = at.x * ART - cx, y = at.y * ART - cy;
     if (d.behaviour === 'ambush' && !e.awake) { bodies.push({ y, draw: () => { shadow(x, y + 6, 5); stand(sprite(d.disguise ?? d.sprite), x, y + 5 + Math.round(Math.sin(now / 300 + Math.floor(at.x) * 3) * 1.5)); } }); continue; }
+    if (e.orch || d.inert) { bodies.push({ y, draw: () => orchBody(g, game, e, x, y, now) }); continue; }
     if (e.boss) { bodies.push({ y, draw: () => legacyBody(g, game, e, x, y, now) }); continue; }
     if (e.down !== undefined) { bodies.push({ y: y - 2, draw: () => remains(g, game, e, x, y, now) }); continue; }
     bodies.push({ y, draw: () => {
@@ -503,6 +506,7 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
   warnings();
   wires();
   legacyAir(g, game, cx, cy, now, where);
+  orchAir(g, game, cx, cy, now, where);
   weaponArea(g, game, me, cx, cy);
 
   for (const b of s.projectiles) {

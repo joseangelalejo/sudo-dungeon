@@ -310,7 +310,7 @@ export function push(game: Game, list: Fx[]) {
         burst(x, y + 8, 18, ['#9ad94f', '#4e8f2e'], 90, 0.5, 80);
         break;
       case 'hang': label(x, y - 40, theme.ui.legacyHang, '#86c4ff', 1.2, 1.6); break;
-      case 'shutdown': shutdown(x, f.y * ART - 3); break;
+      case 'shutdown': if (f.id === 'orchestrator') orchShutdown(f, x, f.y * ART - 3); else shutdown(x, f.y * ART - 3); break;
       case 'incident': // la sala se cierra y salta la alarma
         slam(f.targets!, performance.now());
         for (const t of f.targets!) burst(t.x * ART, t.y * ART + 5, 12, ['#ff5a3c', '#fbd34a', '#fff3da'], 60, 0.5, 80);
@@ -375,6 +375,29 @@ export function push(game: Game, list: Fx[]) {
       case 'skill': skill(game, f, x, y); break;
     }
   }
+}
+
+/** El Orquestador cae: los cuatro nodos se ponen en rojo uno a uno y el panel acaba en 0/3 réplicas. */
+function orchShutdown(f: Fx, x: number, y: number) {
+  const LIFE = 4;
+  const nodes = (f.targets ?? []).map(n => ({ x: n.x * ART, y: n.y * ART - 3 }));
+  add(LIFE, (g, t) => {
+    const age = t * LIFE, sink = Math.round(Math.min(1, age / 2) * 3), img = sprite('orch', 0);
+    disc(g, x, y + 14, 12, 'rgba(10,18,26,.42)', 0.36);
+    g.globalAlpha = Math.max(0.35, 1 - age / 3);
+    g.drawImage(img, Math.round(x - img.width / 2), Math.round(y + 8 - img.height) + sink);
+    g.globalAlpha = 1;
+    nodes.forEach((n, i) => {
+      const lit = age > 0.5 + i * 0.5;
+      g.fillStyle = lit ? '#5a1d1f' : '#1b3342'; g.fillRect(Math.round(n.x) - 8, Math.round(n.y) - 8, 16, 16);
+      g.strokeStyle = lit ? '#ff5a3c' : CYANISH; g.lineWidth = 1; g.strokeRect(Math.round(n.x) - 7.5, Math.round(n.y) - 7.5, 15, 15);
+      if (lit) { const k = Math.min(1, (age - 0.5 - i * 0.5) / 0.3); ring(g, n.x, n.y, 4 + 10 * k, `rgba(255,90,60,${1 - k})`, 2); }
+    });
+    if (age < 3) for (let i = 0; i < 4; i++) { const s = (age * 0.8 + i / 4) % 1; disc(g, x - 9 + i * 6, y - 8 - s * 22, 2 + s * 4, `rgba(190,180,170,${0.3 * (1 - s)})`); }
+  });
+  label(x, y - 34, theme.ui.orchDown, '#ff5a3c', 1.1, 3);
+  for (const n of nodes) burst(n.x, n.y, 10, ['#ff5a3c', '#fff3da', '#fbd34a'], 90, 0.6, 100);
+  burst(x, y, 24, ['#86f3e6', '#fff3da', '#fbd34a'], 130, 0.8, 120);
 }
 
 /** El jefe se apaga por partes: ventiladores, luces y, al final, el monitor. Se queda ahí, apagado. */

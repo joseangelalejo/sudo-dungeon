@@ -11,6 +11,27 @@ const row = (r: string) => r.padEnd(16, '.');
 const full = (rows: string[]) => rows.map(row);
 const mirror = (half: string[]) => half.map(r => r + [...r].reverse().join(''));
 
+/** El núcleo del Orquestador, redondo, de 20×20. Las marcas del anillo giran un poco entre fotogramas. */
+function orchCore(frame: number): string[] {
+  const N = 20, c = (N - 1) / 2, rows: string[] = [];
+  for (let y = 0; y < N; y++) {
+    let r = '';
+    for (let x = 0; x < N; x++) {
+      const d = Math.hypot(x - c, y - c);
+      if (d > 9.6) { r += '.'; continue; }
+      if (d > 8.2) { r += x + y < 17 ? 'b' : 'B'; continue; }
+      if (d > 5.2) {
+        const a = (Math.atan2(y - c, x - c) + Math.PI * 2) % (Math.PI / 4), tick = d > 6.0 && d < 7.4 && (a < 0.2 || a > Math.PI / 4 - 0.2) && frame === 0;
+        r += tick ? 'c' : x + y > 22 ? 'A' : 'a';
+        continue;
+      }
+      r += d > 4.2 ? 'C' : 'k';
+    }
+    rows.push(r);
+  }
+  return rows;
+}
+
 /** Fotogramas de una persona: quieto y dos pasos. */
 function walker(top: string[], leg: string, boot: string): string[][] {
   const t = mirror(top);
@@ -161,6 +182,8 @@ export const sprites: Record<string, string[][]> = {
     mirror(['.......g', '......gg', '.....ggg', '......gg', '..wwwwww', '..wbbbbb', '..wbkkkk', '..wbkgkk', '..wbkkkk', '..wbbbbb', '..wwwwww', '..wbbBBB', '..BBBBBB', '..kk..kk']),
     mirror(['.......g', '......gg', '.....ggg', '......gg', '..wwwwww', '..wbbbbb', '..wbkkkk', '..wbkkgk', '..wbkkkk', '..wbbbbb', '..wwwwww', '..wbbBBB', '..BBBBBB', '..kk..kk']),
   ],
+  // El Orquestador: un núcleo redondo con el LED en el centro (la interfaz lo pinta: fijo en el auténtico, parpadeando en las copias).
+  orch: [0, 1].map(orchCore),
   // Pod: una cápsula naranja con su ojo.
   pod: [
     mirror(['........', '........', '..OOOOOO', '.OoooooO', '.Ookwkkk', '.OokkkkO', '.OoooooO', '.OyyyyyO', '..OOOOOO', '..k....k']),

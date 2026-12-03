@@ -9,6 +9,8 @@ export { BAG, INVENTORY, STACK } from './gear';
 import { PERKS, carryCopy, type Campaign } from './meta';
 import { echoTick, makeLanes, scalerTick, shieldTick, shielded, updateBotnets, updateLanes, TRACK_MAX } from './cloud';
 import { legacyArea, legacyDamage, legacyPhase, legacyPush, legacyResume, newLegacy, updateLegacy } from './legacy';
+import { orchNodes } from './hitbox';
+import { newOrch, orchDamage, orchGone, orchResume, updateOrch } from './orchestrator';
 
 export const MAP_W = 40, MAP_H = 26, HAZARD_DAMAGE = 2;
 /** Hasta dónde hay que acercarse a la tienda y a un cofre. */
@@ -78,6 +80,8 @@ export interface Cable { a: Enemy; b: Enemy; phase: WirePhase; k: number; connec
 
 const dist = (a: Pos, b: Pos) => Math.hypot(a.x - b.x, a.y - b.y);
 const unit = (x: number, y: number): Pos => { const l = Math.hypot(x, y); return l ? { x: x / l, y: y / l } : { x: 0, y: 0 }; };
+/** Ángulo desde `from` hacia `to`. */
+const unitAngle = (from: Pos, to: Pos) => Math.atan2(to.y - from.y, to.x - from.x);
 const mid = (p: Pos): Pos => ({ x: p.x + 0.5, y: p.y + 0.5 });
 
 /** Aviso visual para la interfaz. No forma parte del guardado ni afecta a las reglas. */
@@ -122,7 +126,7 @@ export class Game {
       if ((p.gear.armor?.base ?? null) !== p.armor) p.gear.armor = p.armor ? piece('armor', p.armor, 0) : null;
     }
     this.mirror();
-    for (const e of s.enemies) legacyResume(e);
+    for (const e of s.enemies) { legacyResume(e); orchResume(e); }
   }
 
   /** Copia el equipo a los campos que entienden las versiones anteriores. */
@@ -207,12 +211,12 @@ export class Game {
     return elite ? `${name} ${elite.name}` : e.copy && !e.heir ? this.theme.text.copyName(name) : name;
   }
   /** No se le puede empujar, aturdir ni cortar el ataque. */
-  private anchored(e: Enemy) { return e.elite === 'root' || this.enemyDef(e).behaviour === 'boss'; }
+  private anchored(e: Enemy) { return e.elite === 'root' || this.enemyDef(e).behaviour === 'boss' || !!this.enemyDef(e).inert; }
   /** Cuánto descansa respecto a lo normal. */
   private rest(e: Enemy) { return (e.elite === 'turbo' ? TURBO_REST : 1) * (e.solo ? SOLO_REST : 1); }
   /** Cuánto ha crecido su cuerpo respecto al de salida: 1 si no crece. */
   scale(e: Enemy) { return 1 + (this.enemyDef(e).grow?.size ?? 0) * (e.size ?? 0); }
-  radius(e: Enemy) { const d = this.enemyDef(e); return d.behaviour === 'boss' ? d.legacy?.body ?? BOSS_R : Math.min(GROWN_R, ENEMY_R * this.scale(e)); }
+  radius(e: Enemy) { const d = this.enemyDef(e); return d.behaviour === 'boss' ? d.legacy?.body ?? d.orch?.body ?? BOSS_R : d.size?.body ?? Math.min(GROWN_R, ENEMY_R * this.scale(e)); }
   /** Su golpe tal como es ahora: el círculo de quien crece, crece con él. */
   meleeOf(e: Enemy): EnemyAttack {
     const a = this.enemyDef(e).melee, k = this.scale(e);
@@ -674,7 +678,8 @@ export class Game {
     // Compensa los parches y el equipo: cuanto más hondo, más aguantan. El piso 1 no cambia.
     const hp = Math.round((boss ? d.hp : Math.round(d.hp * 1.5) + deeper * 3) * (1 + deeper * (boss ? BOSS_HP : FLOOR_HP)));
     const e: Enemy = { uid: this.s.nextUid++, def: id, x: p.x, y: p.y, hp, maxHp: hp, awake: false, cooldown: 1, special: 4, stun: 0, flash: 0, kx: 0, ky: 0 };
-    if (d.legacy) e.boss = newLegacy(legacyArea(p));
+    if (d.legacy || d.orch) e.boss = newLegacy(legacyArea(p));
+    if (d.orch) e.orch = newOrch();
     this.s.enemies.push(e);
     return e;
   }
@@ -739,7 +744,7 @@ export class Game {
     if (s.ticks % 6 === 0) reveal(s);
   }
 
-  hurtRadius(e: Enemy) { const d = this.enemyDef(e); return d.behaviour === 'boss' ? d.legacy?.hurt ?? BOSS_HURT_R : HURT_R * this.scale(e); }
+  hurtRadius(e: Enemy) { const d = this.enemyDef(e); return d.behaviour === 'boss' ? d.legacy?.hurt ?? d.orch?.hurt ?? BOSS_HURT_R : d.size?.hurt ?? HURT_R * this.scale(e); }
   /** El cuerpo más grande que puede haber a tiro: para no dejar fuera a un jefe enorme al apuntar. */
   private get widest() { return this.s.enemies.reduce((w, e) => (e.boss ? Math.max(w, this.hurtRadius(e)) : w), BOSS_HURT_R); }
 
@@ -1015,6 +1020,11 @@ export class Game {
     // A unos restos no les queda defensa.
     let dmg = Math.max(1, raw + int(this.s, -1, 1) - (pierce || e.down !== undefined ? 0 : Math.round(d.def * armor)));
     if (e.boss) dmg = legacyDamage(this, e, dmg);
+    if (e.orch) {
+      // Mientras queden copias no le entra nada: el golpe rebota y hay que ir a por ellas.
+      dmg = orchDamage(this, e, dmg);
+      if (!dmg) { this.events.push('guard'); this.show('ward', e, { angle: unitAngle(this.s.player, e) }); return; }
+    }
     // El escudo del WAF para los golpes directos que llegan por delante; el resto (llamas, estallidos, descargas) pasa.
     if (direct && shielded(this, e, push ? { x: -push.x, y: -push.y } : unit(this.s.player.x - e.x, this.s.player.y - e.y))) {
       this.events.push('guard'); this.show('ward', e, { angle: e.face });
@@ -1059,7 +1069,8 @@ export class Game {
       this.pulse(e, 'burst', EFFECTS.burst.radius[level], EFFECTS.burst.time, Math.round(this.attackPower * EFFECTS.burst.part), [e.uid]);
     }
     if (e.elite === 'replica') this.split(e);
-    if (d.legacy) { this.show('shutdown', e, { id: d.id }); this.events.push('shutdown'); }
+    if (d.legacy || d.orch) { this.show('shutdown', e, { id: d.id, ...(d.orch ? { targets: orchNodes(e.boss!.area) } : {}) }); this.events.push('shutdown'); }
+    if (d.orch) orchGone(this, e);
     if (d.behaviour === 'boss') { this.s.shards! += this.act?.bossShards ?? SHARDS_FOR_BOSS; this.s.status = 'won'; this.events.push('win'); }
   }
 
@@ -1591,6 +1602,8 @@ export class Game {
       if (e.growth >= d.grow.every && !e.act) this.swell(e);
     }
     if (d.legacy) { updateLegacy(this, e); return; }
+    if (d.orch) { updateOrch(this, e); return; }
+    if (d.inert) return;
     if (d.shield) shieldTick(this, e);
     if (d.echo && echoTick(this, e, true)) return;
     if (e.stun > 0) {

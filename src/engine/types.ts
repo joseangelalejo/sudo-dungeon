@@ -61,6 +61,12 @@ export interface EnemyDef {
   grow?: { every: number; stages: number; hp: number; atk: number; size: number };
   /** Jefe por fases: no se mueve hasta la última y no usa la ráfaga del jefe de siempre. */
   legacy?: LegacyDef;
+  /** El otro jefe por fases: un núcleo que salta entre nodos. Comparte con `legacy` la parte de fases (`BossBase`). */
+  orch?: OrchDef;
+  /** No actúa por su cuenta: lo gobierna otro (las copias del Orquestador). */
+  inert?: boolean;
+  /** Radios propios de choque y de golpe, si no son los de un enemigo normal. */
+  size?: { body: number; hurt: number };
   /** Va en pareja, unida por un cable que alterna reposo, aviso y descarga. Si cae uno, el otro se acelera `haste`. */
   link?: { rest: number; warn: number; live: number; width: number; haste: number };
   /** Sale en grupos de `pack`. Si `need` o más están a menos de `gather` unos de otros, tras `warn` s sueltan una descarga conjunta de radio `radius`; `rest` es lo que callan después (y antes de la primera). */
@@ -71,6 +77,54 @@ export interface EnemyDef {
   echo?: { trail: number; delay: number; speed: number; width: number; rest: number; range: number };
   /** No ataca: cada `every` s crea un `pod` (hasta `max` vivos) tras avisar `warn` s dónde saldrá. */
   scaler?: { every: number; warn: number; max: number; pod: string };
+}
+/** Lo que tienen en común los jefes por fases. */
+export interface BossBase {
+  /** Parte de la vida en la que empiezan la segunda y la tercera fase, y el nombre de las tres. */
+  at: [number, number]; names: [string, string, string];
+  /** Radio del cuerpo para chocar y para recibir golpes. */
+  body: number; hurt: number;
+  /** Al cambiar de fase es intocable este rato. */
+  shift: number;
+  /** Descanso entre ataques en cada fase. */
+  rest: [number, number, number];
+}
+/** Cifras de El Orquestador. Los tiempos van en segundos y las distancias en casillas. */
+export interface OrchDef extends BossBase {
+  /** Despliegue: caen `count` cápsulas de radio `radius` tras avisar `warn` s; cada una deja un pod (hasta `max` vivos). */
+  deploy: { warn: number; radius: number; count: number; max: number; pod: string };
+  /** Balanceador: un haz de `length` y ancho `width` gira media vuelta en `sweep` s, tras avisar `warn` s. */
+  beam: { warn: number; sweep: number; length: number; width: number };
+  /** Reubicación: salta a otro nodo y golpea un círculo de `radius` al caer, tras avisar `warn` s. */
+  jump: { warn: number; radius: number };
+  /** Autoescalado: cada `every` ataques se triplica (copias con la parte `hp` de su vida) tras avisar `warn` s. */
+  split: { every: number; warn: number; hp: number; copy: string };
+  /** Reconciliando: parado `time` s y recibe `bonus` más. */
+  sync: { time: number; bonus: number };
+  /** Nodo drenado: `rounds` tandas; cada cuarto marcado se riza `warn` s y hiere `live` s. Nunca `max` a la vez. */
+  quarters: { warn: number; live: number; rounds: number; max: number };
+  /** Reinicio en bucle: `waves` ondas (cuenta atrás `count` s, velocidad `speed`, grosor `width`, hueco `gap`, alcance `reach`) y se apaga `off[n]` s con el bonus de `sync`. */
+  loop: { waves: number; count: number; speed: number; width: number; gap: number; reach: number; off: number[] };
+}
+export type OrchKind = 'deploy' | 'beam' | 'jump' | 'split' | 'sync' | 'quarters' | 'loop' | 'off';
+/** Un haz en curso: quién lo emite (el núcleo o una copia), su ángulo inicial, el sentido del giro y si ya ha herido. */
+export interface OrchBeam { uid: number; a0: number; dir: 1 | -1; hit?: boolean }
+export interface OrchMove {
+  kind: OrchKind; age: number; hit?: boolean;
+  /** Despliegue: dónde caen las cápsulas. Reubicación: el nodo de destino. Autoescalado: los tres nodos. */
+  spots?: Pos[]; to?: number; nodes?: number[];
+  /** Balanceador: los haces. */
+  beams?: OrchBeam[];
+  /** Nodo drenado: la tanda por la que va y los cuartos de esa tanda. Reinicio: la onda por la que va y hacia dónde queda el hueco. */
+  round?: number; rooms?: number[]; angle?: number;
+  /** Apagado: cuánto dura. */
+  time?: number;
+}
+export interface OrchState {
+  /** En qué nodo está (-1: aún en el centro). */
+  node: number; rest: number; move: OrchMove | null;
+  /** Dónde va la rotación, cuántos ataques lleva desde que se triplicó, si hay copias y cuántos reinicios lleva. */
+  next: number; count: number; split: boolean; loops: number;
 }
 /** Cifras del jefe por fases. Los tiempos van en segundos y las distancias en casillas. */
 export interface LegacyDef {
@@ -226,7 +280,7 @@ export interface ThemeUi {
   tagline: string; helpNote: string; levelUpShout: string; evadeShout: string; interruptShout: string; shatterShout: string;
   deathReport: (r: RunReport) => string; winReport: (r: RunReport) => string;
   /** El final del acto, y lo que grita el jefe al soltar procesos y al colgarse. */
-  actWinReport: (r: RunReport) => string; legacySlots: string; legacyHang: string;
+  actWinReport: (r: RunReport) => string; legacySlots: string; legacyHang: string; orchSplit: string; orchSync: string; orchOff: string; orchDown: string;
   rarities: [string, string, string]; slots: Record<Slot, string>;
   coins: string; shards: string; shop: string; shopGreeting: string;
   patchTitle: string; patchHint: string;
@@ -272,6 +326,8 @@ export interface Enemy extends Pos {
   incident?: boolean;
   /** Estado del jefe por fases. `heir`: invocado por él; no da premio. */
   boss?: LegacyState; heir?: boolean;
+  /** Estado de El Orquestador (además de `boss`, que lleva fase y sala). */
+  orch?: OrchState;
   /** Descarga de grupo: segundos acumulados (negativo mientras descansa). */
   charge?: number;
   /** Escudo: hacia dónde mira (radianes), segundos que lo tiene bajado y si estaba atacando el tick anterior. */

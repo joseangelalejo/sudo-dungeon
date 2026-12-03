@@ -41,6 +41,8 @@ export interface Soundtrack {
   /** Un tema por piso del acto, en orden. */
   floors: Song[];
   boss: Song;
+  /** Los temas propios de cada acto (por su número), si no son los del acto 1. */
+  acts?: Record<number, { floors: Song[]; boss: Song }>;
   /** Remates de una vez al terminar el intento. */
   win: Song; lose: Song;
 }

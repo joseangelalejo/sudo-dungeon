@@ -82,7 +82,7 @@ describe('los cuatro pisos del acto', () => {
   });
   it('la partida clásica no ve nunca a los enemigos del acto y sigue con sus cinco pisos', () => {
     const only = new Set(sysadmin.enemies.filter(e => e.actOnly).map(e => e.id));
-    expect(only.size).toBe(10);
+    expect(only.size).toBe(12);
     for (const seed of SEEDS.slice(0, 20)) {
       const g = Game.create(sysadmin, cls.id, seed);
       expect(g.floors).toBe(sysadmin.floors);

@@ -69,6 +69,9 @@ SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.
       { id: 'nube-eco', save: cloud.echoSave, run: cloud.walkThen('eco', 10, 140) },
       { id: 'nube-escalador', save: cloud.scalerSave, run: cloud.showcase('escalador', 8, 260) },
       { id: 'nube-carriles', save: cloud.lanesSave(2), run: cloud.showcase('carriles', 3, 400) },
+      ...Object.entries(cloud.ORCH_MOVES).map(([name, save]) => ({ id: `nube-orq-${name}`, save, run: cloud.orchMove(name, name === 'haz' ? 10 : 8, name === 'haz' ? 280 : 300) })),
+      { id: 'nube-orq-fase', save: cloud.orchPhaseSave, run: cloud.orchMove('fase', 5, 260) },
+      { id: 'nube-orq-fin', save: cloud.orchEndSave, run: cloud.orchEnd },
       { id: 'nube-carriles-inversion', save: cloud.lanesSave(4), run: cloud.showcase('carriles-inv', 6, 1100) }]
     : [{ id: 'actos-ocultos', save: acts.beatenSave, run: acts.hidden }])]));
 

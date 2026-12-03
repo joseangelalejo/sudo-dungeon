@@ -58,10 +58,12 @@ function volumes() {
 const savedRuns = () => openRuns(store.data, theme, ACT_ENABLED);
 /** Piso y total del intento, con el nombre del acto si lo es. */
 const floorCount = () => floorsOf(theme, game!.s);
+/** Los temas del acto en curso: el 1 usa los de siempre; el resto, los suyos si los tiene. */
+const actSongs = () => music.acts?.[game!.s.act ?? 1] ?? { floors: music.floors, boss: music.boss };
 /** La música del piso: la clásica se acelera en el último; el acto tiene un tema por piso y otro para su jefe. */
 function floorSong() {
   if (game!.s.status !== 'playing') return;
-  if (game!.s.act !== undefined) audio.setSong(music.floors[(game!.s.floor - 1) % music.floors.length]);
+  if (game!.s.act !== undefined) { const { floors } = actSongs(); audio.setSong(floors[(game!.s.floor - 1) % floors.length]); }
   else audio.setSong(music.classic, game!.s.floor === floorCount() ? 1.2 : 1);
 }
 /** La capa de combate entra en cuanto un enemigo despierto está cerca y aguanta un poco después. */
@@ -73,7 +75,7 @@ function battle(now: number) {
   const boss = s.enemies.find(e => e.boss && e.awake && e.hp > 0);
   if (boss) {
     // El jefe manda: su tema, con más capas desde la segunda fase y más deprisa en la última.
-    audio.setSong(music.boss, boss.boss!.phase === 3 ? 1.14 : 1);
+    audio.setSong(actSongs().boss, boss.boss!.phase === 3 ? 1.14 : 1);
     audio.setCombat(boss.boss!.phase > 1);
     return;
   }
@@ -85,7 +87,7 @@ let bossBar: { root: HTMLElement; name: HTMLElement; fill: HTMLElement; key: str
 function paintBoss() {
   const e = game?.s.status === 'playing' ? game.s.enemies.find(o => o.boss && o.awake) : undefined;
   if (!e) { bossBar?.root.remove(); bossBar = null; return; }
-  const def = game!.enemyDef(e), d = def.legacy!, phase = e.boss!.phase;
+  const def = game!.enemyDef(e), d = def.legacy ?? def.orch!, phase = e.boss!.phase;
   if (!bossBar || !bossBar.root.isConnected) {
     const name = h('span', {}), fill = h('i', {});
     const marks = d.at.map(at => { const m = h('b', {}); m.style.left = `${at * 100}%`; return m; });

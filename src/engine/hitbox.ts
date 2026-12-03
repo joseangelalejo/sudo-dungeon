@@ -1,5 +1,5 @@
 /** Geometría de los ataques. La usan las reglas para herir y la interfaz para dibujar: así coinciden. */
-import type { EnemyAttack, LegacyDef, LegacyMove, Pos, Rect } from './types';
+import type { EnemyAttack, LegacyDef, LegacyMove, OrchBeam, OrchDef, OrchMove, Pos, Rect } from './types';
 
 const TAU = Math.PI * 2;
 /** Radio exterior de la media luna del golpe cuerpo a cuerpo, en casillas. */
@@ -93,3 +93,23 @@ export const touchRect = (q: Rect, body: Pos, r: number) => body.x > q.x0 - r &&
 export const ringRadius = (def: LegacyDef, move: LegacyMove) => (move.age < def.ring.charge ? 0 : def.body + (move.age - def.ring.charge) * def.ring.speed);
 /** ¿Cae ese ángulo dentro del hueco? */
 export const inGap = (angle: number, centre: number, width: number) => Math.abs(Math.atan2(Math.sin(angle - centre), Math.cos(angle - centre))) <= width / 2;
+
+/** Los cuatro nodos de El Orquestador: las esquinas de la sala final, algo metidas. Orden: arriba izq., arriba der., abajo der., abajo izq. */
+export function orchNodes(area: Rect): Pos[] {
+  const a = 2.5;
+  return [{ x: area.x0 + a, y: area.y0 + a }, { x: area.x1 - a, y: area.y0 + a }, { x: area.x1 - a, y: area.y1 - a }, { x: area.x0 + a, y: area.y1 - a }];
+}
+/** El cuarto de la sala que cuelga de cada nodo (mismo orden). */
+export function orchQuarter(area: Rect, i: number): Rect {
+  const mx = (area.x0 + area.x1) / 2, my = (area.y0 + area.y1) / 2;
+  return { x0: i === 1 || i === 2 ? mx : area.x0, x1: i === 1 || i === 2 ? area.x1 : mx, y0: i >= 2 ? my : area.y0, y1: i >= 2 ? area.y1 : my };
+}
+/** Ángulo de un haz: quieto mientras avisa y luego media vuelta en `sweep` s. */
+export function beamAngle(def: OrchDef, beam: OrchBeam, move: OrchMove) {
+  const k = Math.max(0, Math.min(1, (move.age - def.beam.warn) / def.beam.sweep));
+  return beam.a0 + beam.dir * Math.PI * k;
+}
+/** ¿Está el haz barriendo? */
+export const beamLive = (def: OrchDef, move: OrchMove) => move.age >= def.beam.warn && move.age < def.beam.warn + def.beam.sweep;
+/** Radio de la onda en curso del reinicio en bucle (`move.age` cuenta desde su cuenta atrás); 0 mientras cuenta. */
+export const loopRadius = (def: OrchDef, move: OrchMove, body: number) => (move.age < def.loop.count ? 0 : body + (move.age - def.loop.count) * def.loop.speed);

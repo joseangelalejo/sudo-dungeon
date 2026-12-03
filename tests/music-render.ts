@@ -1,7 +1,7 @@
 /**
  * Genera una muestra de una canción sin altavoces: la pinta Chrome en un OfflineAudioContext y sale un WAV.
  * npm run music -- salida.wav [segundos] [combate-desde] [combate-hasta] [tema]
- * Temas: menu, classic, floor1 a floor4, boss, win y lose.
+ * Temas: menu, classic, floor1 a floor4, boss, cloud1 a cloud4 (acto 2), cloudboss, win y lose.
  */
 import { writeFileSync } from 'node:fs';
 import { build } from 'esbuild';
@@ -18,8 +18,8 @@ await page.addScriptTag({ content: bundle.outputFiles[0].text });
 const result = await page.evaluate(`(async () => {
   const rate = 44100, ctx = new OfflineAudioContext(1, rate * ${Number(seconds)}, rate), master = ctx.createGain();
   master.gain.value = 0.6; master.connect(ctx.destination);
-  const name = '${name}', M = music.MUSIC, n = /^floor([1-4])$/.exec(name);
-  const song = n ? M.floors[n[1] - 1] : M[name];
+  const name = '${name}', M = music.MUSIC, n = /^floor([1-4])$/.exec(name), c = /^cloud([1-4])$/.exec(name);
+  const song = n ? M.floors[n[1] - 1] : c ? M.acts[2].floors[c[1] - 1] : name === 'cloudboss' ? M.acts[2].boss : M[name];
   const player = music.createPlayer(ctx, master, song, { loop: name !== 'win' && name !== 'lose' });
   if (${Number(to)} > 0) { player.setCombat(true, ${Number(from)}); player.setCombat(false, ${Number(to)}); }
   player.schedule(${Number(seconds)});

@@ -15,7 +15,9 @@ describe('música', () => {
     expect(() => midi('H2')).toThrow();
   });
   const { menu, classic, floors, boss, win, lose } = MUSIC;
-  const loops = Object.entries({ menu, classic, boss, ...Object.fromEntries(floors.map((f, n) => [`piso ${n + 1}`, f])) });
+  const cloud = MUSIC.acts![2];
+  const loops = Object.entries({ menu, classic, boss, ...Object.fromEntries(floors.map((f, n) => [`piso ${n + 1}`, f])),
+    'jefe del acto 2': cloud.boss, ...Object.fromEntries(cloud.floors.map((f, n) => [`acto 2, piso ${n + 1}`, f])) });
   it.each(loops)('el tema «%s» está bien escrito y tarda en repetirse', (_, song) => {
     expect(() => bars(song)).not.toThrow();
     expect(songSeconds(song)).toBeGreaterThanOrEqual(38);
@@ -25,9 +27,10 @@ describe('música', () => {
   });
   it('hay un tema por piso del acto y los remates son cortos', () => {
     expect(floors).toHaveLength(sysadmin.acts![0].floors.length);
+    expect(cloud.floors).toHaveLength(sysadmin.acts![1].floors.length);
     for (const song of [win, lose]) { expect(() => bars(song)).not.toThrow(); expect(songSeconds(song)).toBeLessThan(9); }
   });
   it('los pisos y la clásica tienen capa de combate', () => {
-    for (const song of [classic, boss, ...floors]) expect(bars(song).some(b => b.hits.warKick || b.hits.warHat)).toBe(true);
+    for (const song of [classic, boss, ...floors, cloud.boss, ...cloud.floors]) expect(bars(song).some(b => b.hits.warKick || b.hits.warHat)).toBe(true);
   });
 });

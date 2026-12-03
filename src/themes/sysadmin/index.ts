@@ -132,6 +132,7 @@ export const sysadmin: Theme = {
     patchTitle: 'Actualización disponible', patchHint: 'Elige un parche. Dura hasta que termine este intento y se combina con los demás.',
     actWinReport: r => `Lo apagas. Su último registro dice:\n\n  03:00 restore · pedido por: host desconocido\n\n  clase:    ${r.className}\n  uptime:   ${r.seconds} s\n  bichos eliminados: ${r.kills}\n\nDespiertas a las 3:00.`,
     legacySlots: '¡Servicios heredados!', legacyHang: 'No responde',
+    orchSplit: '¡Autoescalado!', orchSync: 'Reconciliando…', orchOff: 'Reiniciando…', orchDown: '0/3 réplicas',
     winReport: r => `[  OK  ] Ransomware eliminado\n[  OK  ] Discos descifrados\n[  OK  ] Sistema restaurado\n\n  clase:    ${r.className}\n  uptime:   ${r.seconds} s\n  bichos eliminados: ${r.kills}`,
   },
   classes: [
@@ -183,6 +184,23 @@ export const sysadmin: Theme = {
       melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.5, recover: 1 }, scaler: { every: 4.5, warn: 0.8, max: 3, pod: 'pod' } },
     { id: 'pod', name: 'Pod', sprite: 'pod', behaviour: 'chase', actOnly: true, hp: 4, atk: 6, def: 0, xp: 0, minFloor: 1, speed: 3,
       melee: { kind: 'bite', offset: 0.5, radius: 0.42, windup: 0.4, recover: 0.7 } },
+    // El jefe del acto 2: un núcleo que salta entre cuatro nodos. Sus ataques están en `orch`.
+    { id: 'orchestrator', name: 'El Orquestador', sprite: 'orch', behaviour: 'boss', actOnly: true, hp: 520, atk: 15, def: 3, xp: 90, minFloor: 1, speed: 0,
+      melee: { kind: 'slam', radius: 2.3, windup: 0.75, recover: 1 },
+      orch: {
+        at: [0.65, 0.3], names: ['Todo en verde', 'Autoescalado', 'CrashLoopBackOff'],
+        body: 0.7, hurt: 0.95, shift: 1.2, rest: [1.5, 1.3, 1.1],
+        deploy: { warn: 0.8, radius: 1.2, count: 3, max: 3, pod: 'pod' },
+        beam: { warn: 0.9, sweep: 1.5, length: 7, width: 0.5 },
+        jump: { warn: 0.8, radius: 1.6 },
+        split: { every: 3, warn: 0.9, hp: 0.06, copy: 'orchcopy' },
+        sync: { time: 2.5, bonus: 0.25 },
+        quarters: { warn: 1.1, live: 0.5, rounds: 3, max: 2 },
+        loop: { waves: 3, count: 1, speed: 4.5, width: 0.5, gap: 1.2, reach: 11, off: [1, 2, 3] },
+      } },
+    // Copia del Orquestador: no actúa sola, solo lanza el haz con él y revienta pronto.
+    { id: 'orchcopy', name: 'Copia del Orquestador', sprite: 'orch', behaviour: 'chase', actOnly: true, inert: true, hp: 10, atk: 0, def: 0, xp: 0, minFloor: 1, speed: 0,
+      size: { body: 0.55, hurt: 0.8 }, melee: { kind: 'bite', offset: 0.5, radius: 0.4, windup: 0.5, recover: 1 } },
     { id: 'legacy', name: 'El Legacy', sprite: 'legacy', behaviour: 'boss', actOnly: true, hp: 480, atk: 14, def: 3, xp: 80, minFloor: 1, speed: 0,
       // No pelea cuerpo a cuerpo: sus ataques están en `legacy`.
       melee: { kind: 'slam', radius: 2.3, windup: 0.75, recover: 1 },
