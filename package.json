@@ -1,5 +1,7 @@
 {
   "name": "sudo-dungeon",
+  "license": "AGPL-3.0-only",
+  "author": "José Ángel Alejo Sillero",
   "private": true,
   "version": "0.2.0",
   "type": "module",

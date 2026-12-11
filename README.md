@@ -103,3 +103,10 @@ Para otra ambientación se crea una carpeta en `src/themes/` con las mismas piez
 - No se pide email, así que no hay recuperación de contraseña.
 - La partida se calcula en el navegador y se puede manipular. Antes de añadir un ranking habría que validar las partidas en el servidor.
 - Dos dispositivos jugando a la vez con la misma cuenta se pisan el guardado: gana el último.
+
+## Licencia
+© 2026 José Ángel Alejo Sillero.
+
+El código, el pixel art y el audio (todo generado por código) se publican bajo la licencia **GNU AGPL-3.0** ([`LICENSE`](LICENSE)). Puedes estudiarlo, modificarlo y compartirlo, pero si publicas una versión modificada, aunque sea como web, tienes que liberar su código bajo la misma licencia y mantener la atribución.
+
+Las tipografías incluidas (Pixelify Sans, Courier Prime y Gochi Hand) tienen su propia licencia, SIL OFL 1.1.
