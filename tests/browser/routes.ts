@@ -256,7 +256,7 @@ const terminal = (id: EventKind, far = 1) => () => {
   return wrap(g);
 };
 export const terminalNearSave = terminal('script', 2);
-export const terminalSaves = Object.fromEntries(sysadmin.events.map(e => [e.id, terminal(e.id)])) as Record<EventKind, () => SaveData>;
+export const terminalSaves = Object.fromEntries(sysadmin.events.filter(e => e.act === undefined).map(e => [e.id, terminal(e.id)])) as Record<EventKind, () => SaveData>;
 
 export async function terminalNear(s: Session) {
   await resume(s);

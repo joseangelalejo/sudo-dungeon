@@ -24,6 +24,7 @@ export const GLYPHS: Record<MapMark['kind'] | 'you', Glyph> = {
   incident: { name: 'Incidente', color: '#ff5a3c', detail: '#fff3da', rows: ['...k...', '..k#k..', '..k+k..', '.k#+#k.', '.k###k.', 'k##+##k', 'kkkkkkk'] },
   coffee: { name: 'Café', color: '#d9a066', detail: '#fff3da', rows: ['.+.+..', 'kkkkk.', 'k###kk', 'k###k#', 'k###kk', 'kkkkk.'] },
   event: { name: 'Terminal', color: '#a8ec5a', detail: '#fff3da', rows: ['kkkkkkk', 'k#####k', 'k#+kk#k', 'k#k++#k', 'k#####k', 'kkkkkkk'] },
+  pipeline: { name: 'Pipeline', color: '#86c4ff', detail: '#fff3da', rows: ['kkkkkkk', 'k#####k', 'k#+#+#k', 'k#####k', 'k+#+#+k', 'kkkkkkk'] },
   shut: { name: 'Puerta cerrada', color: '#e4533f', detail: '#fff3da', rows: ['kkkkk', 'k+k+k', 'kk#kk', 'k+k+k', 'kkkkk'] },
   boss: { name: 'Jefe', color: '#f2599f', detail: '#fff3da', rows: ['k.....k', 'kk...kk', 'k#kkk#k', 'k#####k', 'k#+#+#k', '.k###k.', '..kkk..'] },
 };

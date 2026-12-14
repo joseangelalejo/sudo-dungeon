@@ -31,6 +31,12 @@ export const ELITE_FROM_FLOOR = 2, ELITE_HP = 1.8, ELITE_SHARDS = 2, ELITE_REWAR
  * aparece y cuántos acompañan a la élite (uno más a partir del tercer piso).
  */
 export const INCIDENT_WARN = 0.9, INCIDENT_GAP = 2.2, INCIDENT_ESCORT = 2;
+/** Pipeline: créditos de la primera oleada (fijos + por piso), enemigos por oleada y calidad mínima de cada premio. */
+export const PIPELINE_COINS = 20, PIPELINE_COINS_FLOOR = 10, PIPELINE_FOES = [3, 4, 4] as const, PIPELINE_RARITY = [0, 1, 2] as const;
+/** Clave en el repositorio: cuántos créditos, y con qué probabilidad sale además un WAF. */
+export const SECRET_COINS = 40, SECRET_COINS_FLOOR = 20, SECRET_RISK = 0.4;
+/** Migración a medias: suerte de la pieza nueva. */
+export const MIGRATION_LUCK = 6;
 /** Sala del café: la parte de la integridad que devuelve el café. */
 export const COFFEE_HEAL = 0.4;
 /** Terminal sin bloquear: probabilidades, premios y precios. */
@@ -259,27 +265,34 @@ export class Game {
   get coffeeHeal() { return Math.round(this.s.player.maxHp * COFFEE_HEAL); }
   /** La terminal de este piso y lo que tiene en pantalla, si su sala es una de las que puedes usar. */
   get terminal(): { x: number; y: number; door: Door; def: EventDef } | null {
+    // Puede haber una terminal y un pipeline en el mismo piso: vale la de la sala elegida y, si no, la más cercana.
+    let best: { x: number; y: number; door: Door; def: EventDef } | null = null, rank = Infinity;
     for (const fork of forksOf(this.s)) for (const [k, door] of fork.options.entries()) {
-      const def = door.kind === 'event' && this.theme.events.find(e => e.id === door.event);
-      if (def && (fork.chosen === undefined || fork.chosen === k)) return { ...mid(center(door.room)), door, def };
+      const def = (door.kind === 'event' || door.kind === 'pipeline') && this.theme.events.find(e => e.id === (door.kind === 'pipeline' ? 'pipeline' : door.event));
+      if (!def || !(fork.chosen === undefined || fork.chosen === k)) continue;
+      const at = mid(center(door.room)), r = (fork.chosen === k ? 0 : 1e6) + dist(this.s.player, at);
+      if (r < rank) { rank = r; best = { ...at, door, def }; }
     }
-    return null;
+    return best;
   }
-  get nearTerminal() { const t = this.terminal; return !!t && !t.door.done && dist(this.s.player, t) < SHOP_REACH; }
+  get nearTerminal() { const t = this.terminal; return !!t && !t.door.done && !t.door.running && dist(this.s.player, t) < SHOP_REACH; }
   eventTerms(id: EventKind): EventTerms {
-    const s = this.s, p = s.player;
+    const s = this.s, p = s.player, stage = Math.min(3, (this.terminal?.door.wave ?? 0) + 1);
+    const coins = id === 'secret' ? SECRET_COINS + s.floor * SECRET_COINS_FLOOR : id === 'pipeline' ? PIPELINE_COINS + s.floor * PIPELINE_COINS_FLOOR : SCRIPT_COINS + s.floor * SCRIPT_COINS_FLOOR;
+    const swap = id === 'migration' ? this.migrationTarget() : null, last = p.patches?.[p.patches.length - 1];
     return {
-      risk: id === 'script' ? SCRIPT_RISK : id === 'usb' ? USB_RISK : 0,
-      coins: SCRIPT_COINS + s.floor * SCRIPT_COINS_FLOOR,
-      heal: p.maxHp - p.hp, cost: Math.min(p.hp - 1, Math.round(p.hp * PORT_COST)),
-      lose: s.coins ?? 0, shards: DISK_SHARDS,
+      risk: id === 'script' ? SCRIPT_RISK : id === 'usb' ? USB_RISK : id === 'secret' ? SECRET_RISK : 0,
+      coins, heal: p.maxHp - p.hp, cost: Math.min(p.hp - 1, Math.round(p.hp * PORT_COST)),
+      lose: s.coins ?? 0, shards: DISK_SHARDS, stage,
+      piece: swap ? this.gearName(swap.gear) : '', patch: last ? this.patchDef(last).name : '',
     };
   }
   /** Por qué no se puede aceptar ahora lo que hay en la terminal, o `null` si se puede. */
   eventBlocked(id: EventKind): string | null {
     const text = this.theme.ui.terminal;
     if (id === 'backup' && this.s.player.hp >= this.s.player.maxHp) return text.full;
-    if (id === 'port') {
+    if (id === 'rmrf' && !(this.s.player.patches ?? []).length) return text.noPatches;
+    if (id === 'port' || id === 'rmrf') {
       const patches = this.s.player.patches ?? [];
       const left = this.theme.patches.some(d => patches.filter(x => x === d.id).length < d.max && (!d.requires || patches.includes(d.requires)));
       if (!left) return text.nothingNew;
@@ -412,7 +425,7 @@ export class Game {
   private drawEvent(): EventKind {
     const s = this.s, seen = s.events ?? [];
     // En el último piso no hay siguiente en el que cobrarse el disco.
-    const pool = this.theme.events.map(e => e.id).filter(id => id !== 'disk' || s.floor < this.floors);
+    const pool = this.theme.events.filter(e => e.id !== 'pipeline' && (e.act === undefined || e.act === s.act)).map(e => e.id).filter(id => id !== 'disk' || s.floor < this.floors);
     const fresh = pool.filter(id => !seen.includes(id));
     const id = pick(s, fresh.length ? fresh : pool);
     s.events = [...seen, id];
@@ -459,6 +472,7 @@ export class Game {
     const mine = fork.options[chosen];
     if (mine.kind === 'incident' && !mine.done) this.openIncident(fork, mine);
     else if (mine.kind === 'event' && !mine.done) this.log(this.theme.text.eventSeen);
+    else if (mine.kind === 'pipeline' && !mine.done) this.log(this.theme.text.pipelineSeen);
     else if (mine.kind === 'coffee') this.log(this.theme.text.coffeeSeen);
   }
 
@@ -518,6 +532,7 @@ export class Game {
     if (!terminal || !this.nearTerminal) return this.deny(this.theme.text.noTerminal);
     const { def, door } = terminal, why = this.eventBlocked(def.id);
     if (why) return this.deny(why);
+    if (def.id === 'pipeline') return this.startStage(door);
     const terms = this.eventTerms(def.id), bad = terms.risk > 0 && random(s) < terms.risk;
     const spawned: Pos[] = [];
     const arrive = (ids: string[]) => {
@@ -536,6 +551,9 @@ export class Game {
       case 'port': p.hp -= terms.cost; s.offer = offerPatches(this.theme, s); break;
       case 'disk': s.shards! += terms.shards; s.extraElites = (s.extraElites ?? 0) + 1; break;
       case 'usb': piece(); if (bad) arrive([this.act!.eventFoes.usb]); break;
+      case 'secret': s.coins = (s.coins ?? 0) + terms.coins; if (bad) arrive([this.act!.eventFoes.secret ?? 'waf']); break;
+      case 'migration': this.migrate(); break;
+      case 'rmrf': this.dropLastPatch(); s.offer = offerPatches(this.theme, s); break;
     }
     door.done = true;
     const outcome = bad ? def.lost ?? def.won(terms) : def.won(terms);
@@ -545,12 +563,74 @@ export class Game {
     return true;
   }
 
+  /** Migración a medias: la pieza equipada de más calidad (la primera si empatan). Es la que se cambia. */
+  private migrationTarget(): { gear: Gear; where: 'weapon' | 'armor' | number } | null {
+    const g = this.gear, all: { gear: Gear; where: 'weapon' | 'armor' | number }[] = [{ gear: g.weapon, where: 'weapon' }];
+    if (g.armor) all.push({ gear: g.armor, where: 'armor' });
+    g.modules.forEach((m, i) => { if (m) all.push({ gear: m, where: i }); });
+    return all.reduce((a, b) => (b.gear.rarity > a.gear.rarity ? b : a));
+  }
+  private migrate() {
+    const s = this.s, target = this.migrationTarget()!, old = target.gear, gear = this.gear;
+    let next = rollGear(this.theme, s, this.cls, MIGRATION_LUCK, old.slot);
+    for (let n = 0; n < 8 && next.base === old.base && next.effect === old.effect && next.rarity === old.rarity; n++) next = rollGear(this.theme, s, this.cls, MIGRATION_LUCK, old.slot);
+    if (target.where === 'weapon') gear.weapon = next; else if (target.where === 'armor') gear.armor = next; else gear.modules[target.where] = next;
+    this.log(this.theme.text.wears(this.gearName(next)));
+    this.events.push('equip');
+  }
+  /** rm -rf: se pierde el último parche (el que acabas de ver) y se deshace lo que daba. */
+  private dropLastPatch() {
+    const p = this.s.player, id = p.patches!.pop();
+    if (!id) return;
+    const kind = this.patchDef(id).kind;
+    if (kind === 'vigor') { p.maxHp = Math.max(1, p.maxHp - PATCHES.vigor); p.hp = Math.min(p.hp, p.maxHp); }
+    if (kind === 'energy') { p.maxCpu = Math.max(1, p.maxCpu - PATCHES.energy); p.cpu = Math.min(p.cpu, p.maxCpu); }
+  }
+
+  /** Pipeline: lanza la oleada que toca. La sala se cierra hasta acabar con todos. */
+  private startStage(door: Door): boolean {
+    const s = this.s, r = door.room, stage = door.wave ?? 0, fork = forksOf(s).find(f => f.options.includes(door))!;
+    fork.locked = true; door.running = true;
+    this.flow = null;
+    s.player.history = [this.moment()];
+    const pool = this.floorDef!.pool.filter(id => { const d = this.theme.enemies.find(x => x.id === id)!; return d.behaviour !== 'ambush' && !d.link && !d.botnet && !d.scaler; });
+    const spots = this.arrivals(r), count = PIPELINE_FOES[stage] + (s.floor >= 3 ? 1 : 0), born: Pos[] = [];
+    for (let n = 0; n < count && spots.length; n++) {
+      const at = spots.splice(int(s, 0, spots.length - 1), 1)[0];
+      const e = this.spawn(pick(s, pool), at);
+      Object.assign(e, { incident: true, awake: true, born: INCIDENT_WARN });
+      born.push(at);
+      // El deploy trae además una élite.
+      if (stage === 2 && n === 0) {
+        const d = this.enemyDef(e);
+        this.promote(e, pick(s, this.theme.elites.map(x => x.id).filter(k => (k !== 'persist' || d.behaviour !== 'spreader') && (k !== 'replica' || !(d.revive || d.link)))));
+        this.announce(e);
+      }
+    }
+    this.show('incident', mid(center(r)), { text: this.theme.ui.pipelineShout[stage], targets: door.gates.map(i => mid({ x: i % s.w, y: Math.floor(i / s.w) })) });
+    this.log(this.theme.ui.pipelineShout[stage]);
+    this.events.push('incident');
+    return true;
+  }
+  /** Pipeline: oleada superada. Premio al momento y las persianas se levantan; tras la tercera ya no hay más. */
+  private passStage(door: Door) {
+    const s = this.s, p = s.player, stage = door.wave ?? 0;
+    door.running = false; door.wave = stage + 1;
+    if (door.wave >= 3) door.done = true;
+    if (stage === 0) s.coins = (s.coins ?? 0) + this.eventTerms('pipeline').coins;
+    else s.loot!.push({ x: p.x, y: p.y, gear: rollGear(this.theme, s, this.cls, 0, undefined, PIPELINE_RARITY[stage]) });
+    this.show('resolved', p, { text: this.theme.ui.pipelineDone[stage], targets: door.gates.map(i => mid({ x: i % s.w, y: Math.floor(i / s.w) })) });
+    this.log(this.theme.ui.pipelineDone[stage]);
+    this.events.push('resolved');
+  }
+
   /** No queda nadie del incidente: las persianas se levantan. */
   private resolve(fork: Fork) {
     const s = this.s, door = fork.options[fork.chosen!];
     fork.locked = false;
-    door.done = true;
     this.flow = null;
+    if (door.kind === 'pipeline') return this.passStage(door);
+    door.done = true;
     this.show('resolved', s.player, { text: this.theme.ui.resolvedShout, targets: door.gates.map(i => mid({ x: i % s.w, y: Math.floor(i / s.w) })) });
     this.log(this.theme.text.incidentClosed);
     this.events.push('resolved');

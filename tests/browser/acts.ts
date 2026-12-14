@@ -1,4 +1,4 @@
-/** Elegir acto en la base. Con `VITE_ACT2=1` hay dos; sin él no debe verse nada del acto 2. */
+/** Elegir acto en la base. Hay dos actos; con `VITE_ACT2=0` no debe verse nada del acto 2. */
 import { emptySave, type SaveData } from '../../src/engine/save';
 import { SERVER } from './act';
 import { inside, noSideScroll, wait, type Session } from './lib';

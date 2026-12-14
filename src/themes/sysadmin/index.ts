@@ -35,6 +35,7 @@ export const sysadmin: Theme = {
     floorNamed: (n, name) => `Bajas al piso ${n}: ${name}.`,
     forkSeen: 'El camino se bifurca. Regla del cortafuegos: solo un puerto abierto.',
     sealed: name => `Puerto cerrado: ${name}.`,
+    pipelineSeen: 'Pipeline. Cada oleada superada da su premio al momento; entre una y otra decides si sigues.',
     incidentOpen: 'Incidente abierto: la sala no se abre hasta que no quede ningún proceso.',
     incidentClosed: 'Incidente cerrado. Las persianas se levantan.',
     coffeeSeen: 'Sala del café. Hay tiempo para una sola cosa.',
@@ -115,14 +116,16 @@ export const sysadmin: Theme = {
     slots: { weapon: 'Arma', armor: 'Armadura', module: 'Módulo' },
     coins: 'Créditos', shards: 'Commits', shop: 'Máquina expendedora',
     shopGreeting: 'Se paga en créditos. No se admiten tickets sin aprobar.',
-    rooms: { stash: 'Armario de repuestos', shop: 'Máquina expendedora', incident: 'Incidente abierto', coffee: 'Sala del café', event: 'Terminal sin bloquear' },
+    rooms: { stash: 'Armario de repuestos', shop: 'Máquina expendedora', incident: 'Incidente abierto', coffee: 'Sala del café', event: 'Terminal sin bloquear', pipeline: 'Pipeline' },
     terminal: {
       title: 'Terminal sin bloquear', hint: 'Lee antes de ejecutar nada.', gain: 'Puedes ganar', loss: 'Puedes perder',
       accept: 'Ejecutar', leave: 'No tocar nada', leaveHint: 'La terminal se queda como está. Puedes volver.',
-      full: 'Ya tienes la integridad al máximo.', nothingNew: 'No queda ningún parche que instalar.',
+      full: 'Ya tienes la integridad al máximo.', nothingNew: 'No queda ningún parche que instalar.', noPatches: 'Aún no tienes ningún parche que perder.',
+      launch: 'Lanzar la etapa', keep: 'Irme con lo ganado', stage: n => `Etapa ${n} de 3`,
       good: 'exit 0', bad: '¡exit 1!',
     },
     incidentShout: '¡Incidente abierto!', resolvedShout: 'Incidente cerrado',
+    pipelineShout: ['¡Build en marcha!', '¡Lanzando tests!', '¡Deploy a producción!'], pipelineDone: ['Build verde: créditos', 'Tests verdes: pieza rara', 'Deploy hecho: pieza épica'],
     coffee: {
       title: 'Sala del café', hint: 'Elige una de las dos. Solo hay descanso para una.',
       drink: 'Tomar un café', drinkHint: heal => `Recuperas hasta ${heal} de integridad.`,
@@ -216,7 +219,7 @@ export const sysadmin: Theme = {
         ring: { charge: 1.1, speed: 4.2, width: 0.45, gap: 1.1, reach: 11 },
       } },
   ],
-  // La campaña, por orden. El acto 2 está en su archivo y solo se activa al compilar con VITE_ACT2=1.
+  // La campaña, por orden. El acto 2 está en su archivo y se apaga compilando con VITE_ACT2=0.
   acts: [{
     id: 1, bossId: 'legacy', eventFoes: { script: 'zombie', usb: 'trojan' }, name: 'El sótano',
     floors: [
@@ -267,6 +270,20 @@ export const sysadmin: Theme = {
     { id: 'usb', name: 'USB en el suelo', line: 'Un USB con una pegatina que pone «nóminas».',
       gain: () => 'Seguro: una pieza de equipo.', loss: () => '1 de cada 3 veces: sale además un troyano.',
       won: () => 'Dentro había algo aprovechable.', lost: 'Había algo aprovechable… y un troyano.' },
+    // Solo del acto 2.
+    { id: 'pipeline', act: 2, name: 'Pipeline de CI/CD', line: 'Un panel con tres etapas: build, test y deploy. Todas en gris.',
+      gain: t => (t.stage === 1 ? `Al acabar la build: ${t.coins} créditos.` : t.stage === 2 ? 'Al acabar los tests: una pieza rara.' : 'Al acabar el deploy: una pieza épica.'),
+      loss: t => `La sala se cierra hasta acabar con la ${t.stage === 1 ? 'build' : t.stage === 2 ? 'oleada de tests' : 'oleada de deploy, con una élite'}. Entre etapas decides si sigues.`,
+      won: () => 'Etapa lanzada.' },
+    { id: 'migration', act: 2, name: 'Migración a medias', line: 'Un script cambia lo que llevas puesto por otra versión. Va por la mitad.',
+      gain: () => 'Seguro: la pieza se cambia por otra distinta, a veces mejor.', loss: t => `Seguro: pierdes «${t.piece}» y no sabes qué recibes.`,
+      won: () => 'La migración termina. Lo que llevas ya no es lo que tenías.' },
+    { id: 'secret', act: 2, name: 'Clave en el repositorio', line: 'Alguien subió una clave con permisos de administrador. Sigue en el historial.',
+      gain: t => `Seguro: ${t.coins} créditos.`, loss: t => `${Math.round(t.risk * 100)} %: aparece además un WAF.`,
+      won: t => `La clave aún valía: ${t.coins} créditos.`, lost: 'La clave aún valía… y alguien lo ha notado: llega un WAF.' },
+    { id: 'rmrf', act: 2, name: 'rm -rf en staging', line: 'Un terminal con el prompt de staging y la mano de alguien cansado sobre el Enter.',
+      gain: () => 'Seguro: eliges un parche nuevo entre 3.', loss: t => `Seguro: pierdes tu último parche, «${t.patch}».`,
+      won: () => 'Se borra lo último que instalaste. Llega otra actualización.' },
   ],
   elites: [
     { id: 'replica', name: 'Replicado', desc: 'al caer se divide en dos copias' },

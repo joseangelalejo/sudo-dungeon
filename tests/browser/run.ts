@@ -1,6 +1,6 @@
 /**
  * Pruebas en navegador en PC, tablet y móvil simulados: npm run e2e (como se publica, con el acto 1)
- * y npm run e2e:sin-acto (compilado sin él). Con VITE_ROUTES=0, compilado sin salas, y con VITE_ACT2=1, con el acto 2.
+ * y npm run e2e:sin-acto (compilado sin él). Con VITE_ROUTES=0, compilado sin salas, y con VITE_ACT2=0, sin el acto 2.
  * Para una parte: npm run e2e -- minimapa movil. Capturas en tests/browser/shots/.
  */
 import * as act from './act';
@@ -61,7 +61,7 @@ const WITH_ACT: typeof SCENARIOS = [
 ];
 // La compilación decide qué hay que comprobar: la misma variable activa el acto en el juego.
 SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.disabledSave, run: act.disabled }] : [...WITH_ACT,
-  ...(process.env.VITE_ACT2 === '1'
+  ...(process.env.VITE_ACT2 !== '0'
     ? [{ id: 'actos-cerrado', save: acts.shutSave, run: acts.shut }, { id: 'actos-elegir', save: acts.beatenSave, run: acts.choose },
       ...[1, 2, 3, 4].map(n => ({ id: `nube-piso${n}`, save: cloud.floorSave(n), run: cloud.floorRun(n) })),
       { id: 'nube-bots', save: cloud.botsSave, run: cloud.showcase('bots', 8, 330) },
@@ -70,6 +70,7 @@ SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.
       { id: 'nube-escalador', save: cloud.scalerSave, run: cloud.showcase('escalador', 8, 260) },
       { id: 'nube-carriles', save: cloud.lanesSave(2), run: cloud.showcase('carriles', 3, 400) },
       ...Object.entries(cloud.ORCH_MOVES).map(([name, save]) => ({ id: `nube-orq-${name}`, save, run: cloud.orchMove(name, name === 'haz' ? 10 : 8, name === 'haz' ? 280 : 300) })),
+      ...cloud.PIPELINE_SCENARIOS,
       { id: 'nube-orq-fase', save: cloud.orchPhaseSave, run: cloud.orchMove('fase', 5, 260) },
       { id: 'nube-orq-fin', save: cloud.orchEndSave, run: cloud.orchEnd },
       { id: 'nube-carriles-inversion', save: cloud.lanesSave(4), run: cloud.showcase('carriles-inv', 6, 1100) }]

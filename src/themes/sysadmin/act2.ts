@@ -1,11 +1,11 @@
 /**
- * Acto 2, «La nube». En construcción: solo se ve al compilar con `VITE_ACT2=1`.
+ * Acto 2, «La nube». Se desbloquea al vencer a El Legacy; `VITE_ACT2=0` lo apaga.
  * Ya tiene sus enemigos, los carriles de tráfico, sus cuatro ambientes y su jefe, El Orquestador.
  */
 import type { ActDef } from '../../engine/types';
 
 export const ACT2: ActDef = {
-  id: 2, bossId: 'orchestrator', eventFoes: { script: 'zombie', usb: 'trojan' },
+  id: 2, bossId: 'orchestrator', eventFoes: { script: 'zombie', usb: 'trojan', secret: 'waf' },
   name: 'La nube', enter: '▶ Seguir la petición', locked: 'El acto 2 se abre al vencer a El Legacy.',
   startPatches: 2, bossShards: 15,
   winReport: r => `Cae el panel. Su último registro dice:\n\n  estado deseado: repetir 03:00 · réplicas: ∞ · aplicado por: ▒▒▒\n\n  clase:    ${r.className}\n  uptime:   ${r.seconds} s\n  bichos eliminados: ${r.kills}\n\nLos discos de abajo empiezan a cifrarse.`,
@@ -19,16 +19,16 @@ export const ACT2: ActDef = {
       line: 'Hay cientos de contenedores en marcha y ninguno tiene dueño.',
       again: 'Siguen en marcha y siguen sin dueño.', note: 'En mi máquina funciona',
       forks: [
-        [['stash', 'coffee'], ['shop', 'incident']], [['event', 'incident'], ['shop', 'coffee']],
-        [['shop', 'event'], ['stash', 'incident']], [['stash', 'coffee'], ['shop', 'event']],
+        [['stash', 'coffee'], ['shop', 'pipeline']], [['event', 'incident'], ['shop', 'coffee']],
+        [['shop', 'event'], ['stash', 'pipeline']], [['stash', 'coffee'], ['shop', 'event']],
       ],
       signature: { id: 'waf', count: 2 }, pool: ['bug', 'spyware', 'bot', 'trojan', 'tape'], elites: [1, 1], shop: true, shards: 3, lanes: { count: 2, flip: 0 } },
     { id: 'replica', name: 'Región de respaldo',
       line: 'Todo es una copia de tu oficina, con la hora parada en las 3:00.',
       again: 'La copia de tu oficina sigue a las 3:00.', note: 'Réplica al día. No preguntes de qué día',
       forks: [
-        [['stash', 'incident'], ['shop', 'coffee']], [['event', 'coffee'], ['shop', 'incident']],
-        [['stash', 'event'], ['shop', 'coffee']], [['incident', 'event'], ['shop', 'stash']],
+        [['stash', 'incident'], ['shop', 'coffee']], [['event', 'coffee'], ['shop', 'pipeline']],
+        [['stash', 'event'], ['shop', 'coffee']], [['pipeline', 'event'], ['shop', 'stash']],
       ],
       signature: { id: 'echo', count: 2 }, pool: ['spyware', 'miner', 'zombie', 'waf', 'bot', 'leak'], elites: [1, 2], shop: true, shards: 4, lanes: { count: 3, flip: 0 } },
     { id: 'control', name: 'Plano de control',

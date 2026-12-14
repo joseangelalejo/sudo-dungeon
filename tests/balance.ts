@@ -4,7 +4,7 @@
  * Sirve para comparar cambios entre sí. No dice cómo de difícil es el juego para una persona.
  * Variables: RUNS (partidas por arma), REACT (segundos de reacción), KEEP (distancia cuerpo a cuerpo).
  * CAMPAIGN=1 juega la campaña con todas las mejoras y una armadura y un módulo épicos del almacén.
- * ACT=1 baja al acto 1 (se combina con CAMPAIGN=1; sin él, sin mejoras).
+ * ACT=1 baja al acto 1 (ACT=2, al acto 2) (se combina con CAMPAIGN=1; sin él, sin mejoras).
  * ROUTES=1 (con ACT=1) añade las bifurcaciones. El bot va a la máquina si le faltan backups y puede pagar uno;
  * si no, al armario. DOOR=stash (o cualquier otra sala) le obliga a elegirla siempre que esté.
  * En las terminales acepta según cómo va; EVENTS=all lo acepta todo y EVENTS=none nada.
@@ -194,7 +194,7 @@ function chooseDoor(g: Game): Pos | undefined {
   return { x: room.x + (room.w >> 1) + 0.5, y: room.y + (room.h >> 1) + 0.5 };
 }
 const N = Number(process.env.RUNS ?? 80);
-const ACT = process.env.ACT ? sysadmin.acts![0].id : undefined;
+const ACT = process.env.ACT ? sysadmin.acts![Math.max(0, Number(process.env.ACT) - 1)].id : undefined;
 const perks: Campaign | undefined = process.env.CAMPAIGN ? {
   levels: Object.fromEntries(UPGRADE_KINDS.map(k => [k, UPGRADE_COSTS[k].length])),
   carry: [{ uid: 1, slot: 'armor', base: 'zerotrust', rarity: 2, bonus: 0, effect: 'honeypot' }, { uid: 2, slot: 'module', base: 'gc', rarity: 2, bonus: 0, effect: 'gc' }],

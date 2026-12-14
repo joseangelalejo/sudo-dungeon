@@ -205,20 +205,20 @@ export function coffeePanel(game: Game, a: PanelActions): HTMLElement {
 /** La terminal: lo que se puede ganar y perder, a la vista, y la opción de no tocar nada. */
 export function terminalPanel(game: Game, a: PanelActions): HTMLElement {
   const found = game.terminal!, def = found.def, text = theme.ui.terminal;
-  const terms = game.eventTerms(def.id), why = game.eventBlocked(def.id);
+  const terms = game.eventTerms(def.id), why = game.eventBlocked(def.id), pipe = def.id === 'pipeline';
   const run = a.button('', () => {
     let done = false;
     a.act(x => { done = x.useTerminal(); });
     if (done) a.close();
   }, 'patch');
-  run.append(h('kbd', {}, '1'), h('strong', {}, text.accept),
+  run.append(h('kbd', {}, '1'), h('strong', {}, pipe ? text.launch : text.accept),
     h('span', { className: 'gain' }, h('b', {}, `${text.gain}. `), def.gain(terms)),
     h('span', { className: 'loss' }, h('b', {}, `${text.loss}. `), def.loss(terms)),
-    h('small', {}, why ?? 'Una sola vez'));
+    h('small', {}, why ?? (pipe ? text.stage(terms.stage) : 'Una sola vez')));
   run.disabled = !!why;
   const leave = a.button('', () => a.close(), 'patch');
-  leave.append(h('kbd', {}, '2'), h('strong', {}, text.leave), h('span', {}, text.leaveHint));
-  return h('div', { className: 'panel patchpanel terminalpanel' }, header(text.title, a),
+  leave.append(h('kbd', {}, '2'), h('strong', {}, pipe && terms.stage > 1 ? text.keep : text.leave), h('span', {}, text.leaveHint));
+  return h('div', { className: 'panel patchpanel terminalpanel' }, header(pipe ? def.name : text.title, a),
     h('p', { className: 'greeting' }, `${def.name}. ${def.line}`), h('p', { className: 'termhint' }, text.hint),
     h('div', { className: 'patches' }, run, leave));
 }

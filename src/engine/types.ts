@@ -191,7 +191,7 @@ export interface ActDef {
   bossShards?: number;
   winReport?: (data: RunReport) => string;
   /** Quién sale cuando una terminal sale mal. */
-  eventFoes: { script: string; usb: string };
+  eventFoes: { script: string; usb: string; secret?: string };
 }
 /** Modificador de un enemigo de élite. Las reglas dependen de `id`; nombre y texto son de la ambientación. */
 export type EliteKind = 'replica' | 'cipher' | 'turbo' | 'root' | 'persist';
@@ -217,13 +217,19 @@ export interface EffectDef { id: string; kind: EffectKind; slot: Slot; name: str
 /** Mejora de un solo intento. */
 export interface PatchDef { id: string; kind: PatchKind; name: string; desc: string; max: number; requires?: string }
 /** Salas entre las que se elige en una bifurcación: armario con dos cajas, máquina expendedora, incidente, café o terminal. */
-export type RoomKind = 'stash' | 'shop' | 'incident' | 'coffee' | 'event';
+export type RoomKind = 'stash' | 'shop' | 'incident' | 'coffee' | 'event' | 'pipeline';
 /** Lo que puede haber en una terminal sin bloquear. Las reglas dependen de `id`; los textos son de la ambientación. */
-export type EventKind = 'script' | 'backup' | 'port' | 'disk' | 'usb';
+export type EventKind = 'script' | 'backup' | 'port' | 'disk' | 'usb' | 'pipeline' | 'migration' | 'secret' | 'rmrf';
 /** Las cifras de un suceso, para anunciarlas antes de elegir. `risk` es la probabilidad de que salga mal. */
-export interface EventTerms { risk: number; coins: number; heal: number; cost: number; lose: number; shards: number }
+export interface EventTerms {
+  risk: number; coins: number; heal: number; cost: number; lose: number; shards: number;
+  /** Pipeline: la oleada que toca (1 a 3). Migración: la pieza que se cambiaría. Parche: el que se perdería. */
+  stage: number; piece: string; patch: string;
+}
 export interface EventDef {
   id: EventKind; name: string; line: string;
+  /** Solo sale en este acto. Sin él, en todos. */
+  act?: number;
   gain: (t: EventTerms) => string; loss: (t: EventTerms) => string;
   /** Lo que se cuenta después, según haya salido. */
   won: (t: EventTerms) => string; lost?: string;
@@ -231,7 +237,11 @@ export interface EventDef {
 /** Una de las salas de una bifurcación y las casillas de pasillo donde se cierra: la de entrada y la de salida. */
 /** `done`: el incidente ya está cerrado, en la sala del café ya has elegido o la terminal ya está usada. */
 /** `event`: lo que hay en la terminal de una sala de evento. */
-export interface Door { kind: RoomKind; room: { x: number; y: number; w: number; h: number }; gates: number[]; done?: boolean; event?: EventKind }
+export interface Door {
+  kind: RoomKind; room: { x: number; y: number; w: number; h: number }; gates: number[]; done?: boolean; event?: EventKind;
+  /** Pipeline: oleadas superadas y si hay una en marcha (la sala está cerrada). */
+  wave?: number; running?: boolean;
+}
 /** `chosen` es la sala en la que has entrado: las demás quedan cerradas. */
 /** `locked`: la sala en la que has entrado también está cerrada, hasta que acabes con lo que hay dentro. */
 export interface Fork { options: Door[]; chosen?: number; seen?: boolean; locked?: boolean }
@@ -257,6 +267,7 @@ export interface ThemeText {
   noSellCopy: string;
   floorNamed: (floor: number, name: string) => string;
   forkSeen: string; sealed: (name: string) => string;
+  pipelineSeen: string;
   incidentOpen: string; incidentClosed: string; coffeeSeen: string; noCoffee: string;
   coffeeDrunk: (healed: number) => string; docsRead: string;
   eventSeen: string; noTerminal: string;
@@ -288,8 +299,10 @@ export interface ThemeUi {
   rooms: Record<RoomKind, string>;
   /** Los gritos al abrirse y cerrarse un incidente, y las dos cosas que se pueden hacer en la sala del café. */
   incidentShout: string; resolvedShout: string;
+  /** Pipeline: el grito al lanzar cada oleada y al superarla (build, test, deploy). */
+  pipelineShout: [string, string, string]; pipelineDone: [string, string, string];
   /** La ventana de la terminal. `idle`: motivos por los que un suceso no se puede aceptar ahora. */
-  terminal: { title: string; hint: string; gain: string; loss: string; accept: string; leave: string; leaveHint: string; full: string; nothingNew: string; good: string; bad: string };
+  terminal: { title: string; hint: string; gain: string; loss: string; accept: string; leave: string; leaveHint: string; full: string; nothingNew: string; noPatches: string; launch: string; keep: string; stage: (n: number) => string; good: string; bad: string };
   coffee: { title: string; hint: string; drink: string; drinkHint: (heal: number) => string; read: string; readHint: string; full: string; nothingNew: string };
 }
 export interface Theme {

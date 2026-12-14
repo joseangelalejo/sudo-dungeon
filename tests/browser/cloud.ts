@@ -1,11 +1,14 @@
-/** El acto 2 (solo con `VITE_ACT2=1`): sus pisos, los avisos de sus enemigos y los carriles de tráfico. */
-import { Game } from '../../src/engine/game';
+/** El acto 2 (no se prueba con `VITE_ACT2=0`): sus pisos, los avisos de sus enemigos y los carriles de tráfico. */
+import { Game, IDLE } from '../../src/engine/game';
+import { reveal } from '../../src/engine/fov';
+import { forksOf } from '../../src/engine/routes';
 import { campaignOf } from '../../src/engine/meta';
 import { emptySave, type SaveData } from '../../src/engine/save';
-import type { Enemy } from '../../src/engine/types';
+import type { Enemy, EventKind } from '../../src/engine/types';
 import { sysadmin } from '../../src/themes/sysadmin';
 import { inside, noSideScroll, wait, type Session } from './lib';
 import { at, open } from './saves';
+import { written } from './stairs';
 
 const cls = sysadmin.classes[0];
 function cloudGame(floor = 1, seed = 21) {
@@ -114,3 +117,93 @@ export async function orchEnd(s: Session) {
   s.check(!(await s.page.locator('.bossbar').count()), 'la barra sigue tras ganar');
   await noSideScroll(s, 'victoria del acto 2'); await s.shot('nube-orq-informe');
 }
+
+/** Pipeline y sucesos nuevos del acto 2: junto a su consola, con la integridad a medias. */
+function roomGame(kind: 'pipeline' | 'event', event?: EventKind, floor = 2, far = 1) {
+  for (let seed = 5; seed < 500; seed++) {
+    const g = cloudGame(floor, seed), door = forksOf(g.s).flatMap(f => f.options).find(d => d.kind === kind);
+    if (!door) continue;
+    if (event) door.event = event;
+    g.s.enemies = [];
+    const r = door.room, c = { x: r.x + (r.w >> 1) + 0.5, y: r.y + (r.h >> 1) + 0.5 };
+    at(g, 1.5, 1.5); Object.assign(g.s.player, c); g.step(IDLE);
+    Object.assign(g.s.player, { x: c.x + far, y: c.y, hp: 20, invuln: 60, history: [] });
+    g.s.coins = 35; g.s.hazard = g.s.hazard.map(() => 0);
+    reveal(g.s);
+    return { g, door };
+  }
+  throw new Error(`ninguna semilla trae ${kind}`);
+}
+async function resume(s: Session) {
+  await s.press('.menu > button.primary');
+  await s.page.waitForSelector('.board');
+  await s.page.waitForSelector('.floorcard', { state: 'detached', timeout: 9000 });
+}
+const openTerminal = async (s: Session) => {
+  if (s.device.touch) await s.press('.termbtn'); else await s.page.keyboard.press('Enter');
+  await s.page.waitForSelector('.terminalpanel', { timeout: 4000 });
+  await wait(300);
+};
+const accept = async (s: Session) => { if (s.device.touch) await s.page.locator('.terminalpanel button.patch').first().click(); else await s.page.keyboard.press('1'); };
+
+const pipelineSave = () => wrap(roomGame('pipeline').g);
+async function pipelineRun(s: Session) {
+  await resume(s);
+  await s.shot('nube-pipeline-cerca');
+  await openTerminal(s);
+  const text = await s.page.locator('.terminalpanel').innerText();
+  s.check(/Etapa 1 de 3/.test(text) && /build/i.test(text), `el panel no anuncia la primera etapa: ${text}`);
+  await noSideScroll(s, 'pipeline'); await inside(s, ['.terminalpanel .patches', '.terminalpanel .close'], 'pipeline');
+  await s.shot('nube-pipeline-panel');
+  await accept(s);
+  for (const [i, ms] of [200, 500, 900].entries()) { await wait(ms); await s.shot(`nube-pipeline-oleada-${i}`); }
+  const run = (await s.saved()).actRun!, door = run.routes!.forks.flatMap(f => f.options).find(o => o.kind === 'pipeline')!;
+  s.check(!!door.running && run.routes!.forks.some(f => f.locked), 'la sala no se cierra durante la oleada');
+  s.check(run.enemies.filter(e => e.incident).length >= 3, 'la oleada no trae enemigos');
+}
+/** Oleada ya vencida: sin nadie vivo, al seguir se reparte el premio y se abre la sala. */
+const pipelineDoneSave = () => {
+  const { g, door } = roomGame('pipeline');
+  const fork = forksOf(g.s).find(f => f.options.includes(door))!;
+  fork.chosen = fork.options.indexOf(door); fork.locked = true; door.running = true; door.wave = 1;
+  return wrap(g);
+};
+async function pipelineDoneRun(s: Session) {
+  await resume(s);
+  await wait(900);
+  await s.shot('nube-pipeline-premio');
+  const run = (await s.saved()).actRun!, door = run.routes!.forks.flatMap(f => f.options).find(o => o.kind === 'pipeline')!;
+  s.check(door.wave === 2 && !door.running && !run.routes!.forks.some(f => f.locked), `la oleada no se cierra (${door.wave}, ${door.running})`);
+  s.check(!door.done, 'la tercera etapa aún no ha pasado');
+  await openTerminal(s);
+  const text = await s.page.locator('.terminalpanel').innerText();
+  s.check(/Etapa 3 de 3/.test(text), `el panel no anuncia la tercera etapa: ${text}`);
+  await s.shot('nube-pipeline-panel-3');
+}
+const eventSave = (id: EventKind) => () => {
+  const { g } = roomGame('event', id);
+  if (id === 'rmrf') { g.s.player.patches = ['p_vigor', 'p_energy']; g.s.player.maxHp += 10; g.s.player.maxCpu += 3; }
+  return wrap(g);
+};
+const eventRun = (id: EventKind) => async (s: Session) => {
+  await resume(s);
+  await openTerminal(s);
+  const text = await s.page.locator('.terminalpanel').innerText();
+  s.check(/Puedes ganar/.test(text) && /Puedes perder/.test(text), `no se ve lo que se puede ganar y perder: ${text}`);
+  if (id === 'rmrf') s.check(/Ampliar núcleos/.test(text), `no se ve qué parche se pierde: ${text}`);
+  if (id === 'secret') s.check(/40 %/.test(text), `no se ve el riesgo del WAF: ${text}`);
+  await noSideScroll(s, `suceso ${id}`); await inside(s, ['.terminalpanel .patches', '.terminalpanel .close'], `suceso ${id}`);
+  await s.shot(`nube-suceso-${id}`);
+  await accept(s);
+  await wait(500);
+  await s.shot(`nube-suceso-${id}-hecho`);
+  const run = (await s.saved()).actRun!;
+  s.check(run.routes!.forks.flatMap(f => f.options).some(o => o.kind === 'event' && o.done), 'el suceso no queda usado');
+  if (id === 'rmrf') s.check(run.player.patches!.length === 1 || (run.player.patches!.length === 2 && !!run.offer), `rm -rf no ha quitado el parche (${run.player.patches})`);
+  s.check(!(await written(s)).some(w => /acércate/.test(w)), 'sigue ofreciéndose');
+};
+export const PIPELINE_SCENARIOS = [
+  { id: 'nube-pipeline', save: pipelineSave, run: pipelineRun },
+  { id: 'nube-pipeline-premio', save: pipelineDoneSave, run: pipelineDoneRun },
+  ...(['migration', 'secret', 'rmrf'] as EventKind[]).map(id => ({ id: `nube-suceso-${id}`, save: eventSave(id), run: eventRun(id) })),
+];

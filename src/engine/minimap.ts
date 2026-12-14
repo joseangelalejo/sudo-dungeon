@@ -8,7 +8,7 @@ import { forksOf, gatesOf, inRoom, isShut } from './routes';
 import { WALL } from './map';
 import type { Door, GameState, Mark, Pos } from './types';
 
-export type MapMark = Pos & { kind: Mark['kind'] | 'boss' | 'shut' | 'incident' | 'coffee' | 'event' };
+export type MapMark = Pos & { kind: Mark['kind'] | 'boss' | 'shut' | 'incident' | 'coffee' | 'event' | 'pipeline' };
 /** 0 sin explorar, 1 pared, 2 suelo recordado, 3 suelo a la vista, 4 infección a la vista, 5 compuerta cerrada. */
 export type MapCell = 0 | 1 | 2 | 3 | 4 | 5;
 
@@ -23,7 +23,7 @@ export function mapCell(s: GameState, x: number, y: number): MapCell {
 }
 
 /** Con qué marca se apunta lo que anunciaba cada cartel. */
-const ROOM_MARK: Record<string, MapMark['kind'] | undefined> = { stash: 'chest', shop: 'shop', incident: 'incident', coffee: 'coffee', event: 'event' };
+const ROOM_MARK: Record<string, MapMark['kind'] | undefined> = { stash: 'chest', shop: 'shop', incident: 'incident', coffee: 'coffee', event: 'event', pipeline: 'pipeline' };
 /** La sala del café ya elegida: antes de elegir, la marca la pone su cartel. */
 const entered = (s: GameState, door: Door) => forksOf(s).some(f => f.chosen !== undefined && f.options.includes(door));
 

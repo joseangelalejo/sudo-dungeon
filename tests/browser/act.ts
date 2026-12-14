@@ -119,7 +119,7 @@ export const bothSave = () => {
   const old = saveWith(g => { g.s.mode = 'campaign'; });
   return { ...old, actRun: actGame(2).s };
 };
-export const unknownSave = (): SaveData => ({ ...emptySave(), updatedAt: 1, actRun: { ...actGame().s, act: 2 } });
+export const unknownSave = (): SaveData => ({ ...emptySave(), updatedAt: 1, actRun: { ...actGame().s, act: 9 } });
 export const disabledSave = () => wrap(actGame(3));
 
 async function resume(s: Session) {
@@ -195,7 +195,7 @@ export async function unknown(s: Session) {
   s.check(!(await page.locator('.basepanel .enter').count()), 'deja empezar otro encima');
   await noSideScroll(s, 'intento desconocido'); await s.shot('acto-desconocido');
   await s.press('.basepanel button:has-text("Descartar ese intento")');
-  s.check((await s.saved()).actRun?.act === 2, 'se ha borrado sin confirmar');
+  s.check((await s.saved()).actRun?.act === 9, 'se ha borrado sin confirmar');
   await s.press('.basepanel .yes');
   await page.waitForSelector('.basepanel .enter');
   s.check((await s.saved()).actRun === null, 'no se ha descartado');

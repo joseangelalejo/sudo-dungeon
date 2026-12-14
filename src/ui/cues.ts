@@ -53,9 +53,9 @@ export function cuesFor(game: Game, touch: boolean): Cue[] {
     cues.push({ kind: 'coffee', at: coffee, text: ready ? (touch ? 'Toca «Sala del café»' : 'Enter · Descanso') : 'Cafetera: acércate', color: ready ? GO : COFFEE, ready, lift: 20 });
   }
   const terminal = game.terminal;
-  if (terminal && !terminal.door.done && canSee(s, terminal) && away(terminal, p) < NEAR) {
+  if (terminal && !terminal.door.done && !terminal.door.running && canSee(s, terminal) && away(terminal, p) < NEAR) {
     const ready = game.nearTerminal;
-    cues.push({ kind: 'terminal', at: terminal, text: ready ? (touch ? 'Toca «Usar terminal»' : 'Enter · Usar') : 'Terminal: acércate', color: ready ? GO : TERMINAL, ready, lift: 20 });
+    cues.push({ kind: 'terminal', at: terminal, text: ready ? (touch ? 'Toca «Usar terminal»' : 'Enter · Usar') : game.terminal!.def.id === 'pipeline' ? 'Pipeline: acércate' : 'Terminal: acércate', color: ready ? GO : TERMINAL, ready, lift: 20 });
   }
   if (s.enemies.some(e => e.awake && away(e, p) < DANGER)) return cues;
   // De lo que hay en el suelo solo se explica lo más cercano, para no llenar la pantalla.
