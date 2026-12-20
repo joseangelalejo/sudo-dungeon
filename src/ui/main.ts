@@ -4,6 +4,7 @@ import '@fontsource/courier-prime/latin-400.css';
 import '@fontsource/courier-prime/latin-700.css';
 import '@fontsource/gochi-hand/latin-400.css';
 import './style.css';
+import { inject } from '@vercel/analytics';
 import { DT, Game, INVENTORY, SWING_DONE, floorsOf } from '../engine/game';
 import { bankRun, chosenAct, trackAct } from '../engine/save';
 import { blockedAct, clearRun, keepRun, openRuns } from '../engine/slots';
@@ -24,6 +25,9 @@ import * as fx from './fx';
 import * as store from './store';
 import { AROUND, covers, mapPanel, paintMap } from './minimap';
 import { coffeePanel, gearPanel, itemText, patchPanel, shopPanel, shopState, terminalPanel, type PanelActions } from './panels';
+
+// Initialize Vercel Analytics
+inject();
 
 const button = (label: string, onclick: () => void, className = '', title = '') =>
   h('button', { type: 'button', className, title, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); audio.unlock(); onclick(); } }, label);
