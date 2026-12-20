@@ -16,6 +16,7 @@ import type { ClassDef, GameState, WeaponDef } from '../engine/types';
 import { look, music, theme } from '../themes/active';
 import * as audio from './audio';
 import { chat, clearChat } from './chat';
+import { pollGamepad } from './gamepad';
 import { clearTrail, draw, snapshot, sprite, TILE, type View } from './render';
 import { fitView, setViewSize, viewSize, WIDE } from './view';
 import { hitStop } from './feel';
@@ -609,6 +610,7 @@ let view: View = { camX: 0, camY: 0 }, last = 0, accumulator = 0, freeze = 0;
 /** Simulación a paso fijo, independiente de los hercios de la pantalla. */
 function loop(now: number) {
   const elapsed = Math.min(0.1, (now - last) / 1000); last = now;
+  pollGamepad(now);
   if (screen === 'base') base?.frame(now, elapsed);
   if (screen === 'game' && game) {
     let input = controls.read(game, view);

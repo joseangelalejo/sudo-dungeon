@@ -5,6 +5,7 @@
  */
 import * as act from './act';
 import * as story from './story';
+import * as pad from './pad';
 import * as acts from './acts';
 import * as cloud from './cloud';
 import * as music from './music';
@@ -41,6 +42,9 @@ const WITH_ACT: typeof SCENARIOS = [
   { id: 'jefe-fase', save: act.phaseSave, run: act.bossPhase },
   { id: 'jefe-apagado', save: act.endSave, run: act.bossEnd },
   { id: 'acto-dos', save: act.bothSave, run: act.both },
+  { id: 'mando-menu', save: pad.menuSave, run: pad.menu },
+  { id: 'mando-juego', save: pad.playSave, run: pad.play },
+  { id: 'mando-volumen', save: pad.playSave, run: pad.sliders },
   ...(process.env.VITE_STORY === '0' ? [] : [
     { id: 'tickets-mesa', save: story.deskSave, run: story.desk },
     { id: 'charla-base', save: story.introSave, run: story.intro },

@@ -8,6 +8,7 @@ import { viewSize, type View } from './view';
 const buffer = new InputBuffer();
 let mouse: Pos | null = null;
 const GAME_KEYS = new Set([...Object.keys(ARROWS), ' ']);
+let keyHandler: ((key: string, ev: KeyboardEvent) => void) | null = null;
 
 export const reset = () => buffer.reset();
 export const consume = () => buffer.consume();
@@ -22,6 +23,7 @@ export function move(): Pos {
 const keyName = (ev: KeyboardEvent) => ({ KeyW: 'w', KeyA: 'a', KeyS: 's', KeyD: 'd' } as Record<string, string>)[ev.code] ?? ev.key.toLowerCase();
 
 export function onKey(handler: (key: string, ev: KeyboardEvent) => void) {
+  keyHandler = handler;
   window.addEventListener('keydown', ev => {
     if (ev.target instanceof HTMLInputElement || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const k = keyName(ev);
@@ -34,6 +36,16 @@ export function onKey(handler: (key: string, ev: KeyboardEvent) => void) {
   window.addEventListener('keyup', ev => buffer.release(keyName(ev)));
   for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, ev => buffer.pointerUp(ev.pointerId));
 }
+/** Mando: pulsación corta de una tecla, igual que si se hubiera tecleado (con su `code`, para los huecos de objeto). */
+export function tap(key: string, code = '') {
+  const ev = new KeyboardEvent('keydown', { key, code });
+  if (isDodgeKey(key)) buffer.pressDodge(); else buffer.press(key);
+  keyHandler?.(key, ev);
+  if (!isDodgeKey(key)) buffer.release(key);
+}
+/** Mando: tecla mantenida mientras se aprieta el gatillo. */
+export const hold = (key: string, down: boolean) => (down ? buffer.press(key) : buffer.release(key));
+export const setPad = (move: Pos | null, aim: Pos | null) => buffer.setPad(move, aim);
 export function bindMouse(canvas: HTMLCanvasElement) {
   const at = (ev: PointerEvent) => {
     const r = canvas.getBoundingClientRect(), view = viewSize();

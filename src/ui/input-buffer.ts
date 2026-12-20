@@ -17,8 +17,12 @@ export class InputBuffer {
   private pointer: number | null = null;
   private click = false;
   private dodge = false;
+  /** Mando: palanca izquierda (mover) y derecha (apuntar y atacar), ya con zona muerta. */
+  private padMove: Pos | null = null;
+  private padAim: Pos | null = null;
 
-  reset() { this.held.clear(); this.tapped.clear(); this.arrows = []; this.stick = null; this.pointer = null; this.click = false; this.dodge = false; }
+  reset() { this.held.clear(); this.tapped.clear(); this.arrows = []; this.stick = null; this.pointer = null; this.click = false; this.dodge = false; this.padMove = null; this.padAim = null; }
+  setPad(move: Pos | null, aim: Pos | null) { this.padMove = move; this.padAim = aim; }
   press(k: string) {
     this.held.add(k); this.tapped.add(k);
     if (ARROWS[k]) this.arrows = [...this.arrows.filter(a => a !== k), k];
@@ -33,12 +37,12 @@ export class InputBuffer {
 
   /** Dirección de ataque pedida: flechas o, si no, `board` (hacia donde está el puntero) mientras se pulsa. */
   aim(board: () => Pos | null): Pos | null {
-    return arrowAim(this.arrows) ?? arrowAim([...this.tapped].filter(k => ARROWS[k])) ?? (this.pointer !== null || this.click ? board() : null);
+    return arrowAim(this.arrows) ?? arrowAim([...this.tapped].filter(k => ARROWS[k])) ?? this.padAim ?? (this.pointer !== null || this.click ? board() : null);
   }
   read(board: () => Pos | null): Input {
     const down = (k: string) => (this.held.has(k) || this.tapped.has(k) ? 1 : 0);
     const keys = { x: down('d') - down('a'), y: down('s') - down('w') };
-    const move = keys.x || keys.y ? keys : this.stick ?? keys;
+    const move = keys.x || keys.y ? keys : this.stick ?? this.padMove ?? keys;
     return { mx: move.x, my: move.y, aim: this.aim(board), attack: !!down(' '), dodge: this.dodge };
   }
   /** Se llama después de cada tick: las pulsaciones cortas ya se han usado. */
