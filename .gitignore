@@ -5,3 +5,6 @@ dist/
 .vercel/
 *.zip
 tests/browser/shots/
+desktop/app/
+desktop/node_modules/
+desktop/release/

@@ -7,7 +7,7 @@ import './style.css';
 import { DT, Game, INVENTORY, SWING_DONE, floorsOf } from '../engine/game';
 import { bankRun, chosenAct, trackAct } from '../engine/save';
 import { blockedAct, clearRun, keepRun, openRuns } from '../engine/slots';
-import { ACT_ENABLED, ROUTES_ENABLED } from './flags';
+import { ACT_ENABLED, ROUTES_ENABLED, DESKTOP } from './flags';
 import { campaignOf, settleRun } from '../engine/meta';
 import { memberByName, memberOf, markSeen, nextLine } from '../engine/dialogue';
 import { evaluate } from '../engine/story';
@@ -290,6 +290,7 @@ function choosePatch(i: number) {
 }
 
 function accountPanel(): HTMLElement {
+  if (DESKTOP) return h('section', { className: 'card' }, h('h2', {}, 'Tu partida'), h('small', {}, 'Se guarda sola en este equipo y Steam la sincroniza con tu cuenta de Steam.'));
   if (store.session) {
     return h('section', { className: 'card' }, h('h2', {}, `Sesión: ${store.session.username}`),
       h('div', { className: 'row' },

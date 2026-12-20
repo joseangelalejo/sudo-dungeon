@@ -16,3 +16,9 @@ export const ROUTES_ENABLED = import.meta.env.VITE_ROUTES !== '0';
 
 /** Los tickets de la historia. `VITE_STORY=0` compila sin ellos; el progreso guardado se conserva sin tocarlo. */
 export const STORY_ENABLED = import.meta.env.VITE_STORY !== '0';
+
+/**
+ * Versión de escritorio (Electron, Steam). `VITE_DESKTOP=1` oculta las cuentas y guarda la partida como un
+ * archivo en la carpeta del usuario, que Steam Auto-Cloud puede sincronizar. La web no cambia.
+ */
+export const DESKTOP = import.meta.env.VITE_DESKTOP === '1';

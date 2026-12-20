@@ -1,0 +1,25 @@
+{
+  "name": "sudo-dungeon-desktop",
+  "private": true,
+  "version": "0.2.0",
+  "description": "sudo Dungeon: envoltorio de escritorio (Electron)",
+  "author": "José Ángel Alejo Sillero",
+  "license": "AGPL-3.0-only",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir"
+  },
+  "build": {
+    "appId": "dev.joseangelinfra.sudodungeon",
+    "productName": "sudo Dungeon",
+    "files": ["main.cjs", "preload.cjs", "package.json", "app/**"],
+    "directories": { "output": "release" },
+    "linux": { "target": "dir" },
+    "win": { "target": "dir" }
+  },
+  "devDependencies": {
+    "electron": "^43.0.0",
+    "electron-builder": "^26.0.0"
+  }
+}

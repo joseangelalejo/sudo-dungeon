@@ -1,12 +1,13 @@
 import { emptySave, loadSave, type Loaded, type SaveData } from '../engine/save';
 import { theme } from '../themes/active';
-import { ACT_ENABLED } from './flags';
+import { ACT_ENABLED, DESKTOP } from './flags';
+import { rawGet, rawSet } from './desktop-bridge';
 export interface Session { token: string; username: string }
 
 const API = (import.meta.env.VITE_API_BASE ?? '') + '/api';
-function read<T>(key: string): T | null { try { return JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { return null; } }
+function read<T>(key: string): T | null { try { return JSON.parse(rawGet(key) ?? 'null'); } catch { return null; } }
 function write(key: string, value: unknown) {
-  try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch { /* sin almacenamiento */ }
+  try { rawSet(key, value === null ? null : JSON.stringify(value)); } catch { /* sin almacenamiento */ }
 }
 export let session: Session | null = read<Session>('sd-session');
 export let data: SaveData = emptySave();
@@ -59,7 +60,7 @@ export function persist(now = false) {
   if (locked) return status(LOCKED_MESSAGE);
   data.updatedAt = Date.now();
   write(localKey(), data);
-  if (!session) return status('Guardado en este navegador');
+  if (!session) return status(DESKTOP ? 'Guardado en este equipo' : 'Guardado en este navegador');
   if (now) void flush();
   else timer ??= window.setTimeout(() => void flush(), 4000);
 }
