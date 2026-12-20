@@ -31,14 +31,18 @@ export interface TicketDef {
 }
 
 /** Estado en el perfil. `day` es el ticket del día: cambia en cada bajada y se resuelve una vez por bajada. */
-export interface StoryState { accepted: string[]; done: string[]; day?: { night: number; done: boolean } }
+export interface StoryState { accepted: string[]; done: string[]; day?: { night: number; done: boolean }; seen: string[]; wake?: number }
 
 export const storyOf = (p: Profile): StoryState => {
   const raw = (p as { story?: Partial<StoryState> }).story;
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-  return { accepted: list(raw?.accepted), done: list(raw?.done), day: raw?.day && Number.isFinite(raw.day.night) ? { night: raw.day.night, done: !!raw.day.done } : undefined };
+  return {
+    accepted: list(raw?.accepted), done: list(raw?.done), seen: list(raw?.seen),
+    day: raw?.day && Number.isFinite(raw.day.night) ? { night: raw.day.night, done: !!raw.day.done } : undefined,
+    wake: Number.isFinite(raw?.wake) ? raw!.wake : undefined,
+  };
 };
-const keep = (p: Profile, s: StoryState) => { (p as { story?: StoryState }).story = s; };
+export const keep = (p: Profile, s: StoryState) => { (p as { story?: StoryState }).story = s; };
 
 const tickets = (theme: Theme) => theme.story?.tickets ?? [];
 export const ticketOf = (theme: Theme, id: string) => tickets(theme).find(t => t.id === id);

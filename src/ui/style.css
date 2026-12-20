@@ -438,3 +438,15 @@ button.minimap.under { opacity: .18; }
 .ticket .progress { color: #a8ec5a; }
 .tickets .note { color: #2f5a10; font-weight: 700; margin: 0 0 8px; }
 .tickets .greeting { color: var(--ink); text-align: left; }
+/* Líneas de la historia */
+.bubble { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 8px 12px; color: #fff6e2; background: #170d0be8; border: 2px solid #ffb347; border-radius: 4px; box-shadow: 0 4px 0 #0006; text-align: left; }
+.bubble .face { width: 48px; height: auto; image-rendering: pixelated; align-self: center; }
+.bubble b { font: 700 14px/1.2 var(--print); color: #ffb347; }
+.bubble small { margin-left: 8px; font: 400 12px var(--print); color: #cdbf9d; }
+.bubble p { margin: 2px 0 0; font: 400 14px/1.35 var(--print); }
+.bubble.guardchat { position: absolute; left: 8px; bottom: 8px; z-index: 3; max-width: min(360px, 80%); cursor: pointer; animation: guardchat 3.5s ease both; }
+@keyframes guardchat { 0% { opacity: 0; transform: translateY(8px); } 8%, 88% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; } }
+.bubble.vignette { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 3; grid-template-columns: auto 1fr auto; align-items: center; }
+.bubble.vignette button { align-self: center; }
+@media (max-width: 700px) { .bubble .face { width: 36px; } .bubble p, .bubble b { font-size: 12px; } .bubble.guardchat { max-width: 86%; } .bubble.vignette { left: 4px; right: 4px; bottom: 4px; } }
+@media (prefers-reduced-motion: reduce) { .bubble.guardchat { animation-name: none; } }

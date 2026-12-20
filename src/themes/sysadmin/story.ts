@@ -1,7 +1,43 @@
+import type { LineDef, Member } from '../../engine/dialogue';
 import type { ThemeStory } from '../../engine/types';
 
-/** Tickets de la guardia. Los premios son commits; las piezas llegan con los personajes (4.2). */
+/** El reparto de la guardia. Los nombres son provisionales. */
+const cast: Record<string, Member> = {
+  marga: { id: 'marga', name: 'Marga', role: 'Sysadmin', portrait: 'face_marga' },
+  nacho: { id: 'nacho', name: 'Nacho', role: 'Desarrollo', portrait: 'face_nacho' },
+  pablo: { id: 'pablo', name: 'Pablo', role: 'Becario', portrait: 'face_pablo' },
+  aurelio: { id: 'aurelio', name: 'Don Aurelio', role: 'Archivo', portrait: 'face_aurelio' },
+  alerta: { id: 'alerta', name: 'La alerta', role: 'Monitorización', portrait: 'face_alerta' },
+};
+
+/** Líneas cortas y saltables. Humor seco y un poco de misterio: la guardia no acaba nunca y nadie sabe por qué. */
+const lines: LineDef[] = [
+  // Viñetas al entrar en la base, una vez cada una.
+  { id: 'a-marga-1', on: 'arrive', who: 'marga', text: 'Buenas. Soy Marga, sysadmin. Hay una alerta sonando desde antes de que yo llegara. Mira el tablero de tu mesa.' },
+  { id: 'a-nacho-1', on: 'arrive', who: 'nacho', after: 'INC-0001', text: 'Dicen que mi parche rompió algo. Yo digo que ya estaba roto. Es distinto.' },
+  { id: 'a-aurelio-1', on: 'arrive', who: 'aurelio', nights: 2, text: 'En el almacén hay cajas más viejas que tú. No las toques. Bueno, tócalas, pero con cuidado.' },
+  { id: 'a-marga-2', on: 'arrive', who: 'marga', after: 'INC-0002', text: 'El Legacy está apagado, dices. Pues el monitor sigue marcando que funciona. Algo no me cuadra.' },
+  { id: 'a-pablo-1', on: 'arrive', who: 'pablo', open: 2, text: 'Hola, soy Pablo, el becario. Me han dado acceso a todo. A TODO. Qué responsabilidad.' },
+  { id: 'a-alerta-1', on: 'arrive', who: 'alerta', nights: 4, text: 'ALERTA: la guardia no ha terminado. Esta alerta tampoco.' },
+  { id: 'a-aurelio-2', on: 'arrive', who: 'aurelio', after: 'INC-0030', text: 'Dos Legacy. Ya vi algo parecido una vez, con un fax. No acabó bien.' },
+  // Chat de guardia al entrar en un piso, una vez cada uno.
+  { id: 'f-marga-1-2', on: 'floor', who: 'marga', act: 1, floor: 2, text: 'Vas bien. Si ves algo con ventiladores grandes, no lo mires fijamente.' },
+  { id: 'f-aurelio-1-3', on: 'floor', who: 'aurelio', act: 1, floor: 3, text: 'Las cajas de ese piso llevan etiqueta. Léela antes de abrir.' },
+  { id: 'f-nacho-1-4', on: 'floor', who: 'nacho', act: 1, floor: 4, text: 'Por cierto, lo del parche... da igual. Tú sigue.' },
+  { id: 'f-marga-2-1', on: 'floor', who: 'marga', act: 2, floor: 1, text: 'Esto es la nube. Antes era un armario; ahora se llama «infraestructura».' },
+  { id: 'f-pablo-2-2', on: 'floor', who: 'pablo', act: 2, floor: 2, text: '¡Hola! Estoy en la terminal de CI. Creo. ¿Cómo se sale de vim?' },
+  { id: 'f-alerta-2-3', on: 'floor', who: 'alerta', act: 2, floor: 3, text: 'ALERTA: autoescalado activo. Se han creado 4 instancias de ti.' },
+  // Las 3:00, tras un KERNEL PANIC. Rotan.
+  { id: 'w-alerta', on: 'wake', who: 'alerta', text: '03:00. KERNEL PANIC. Reiniciando guardia.' },
+  { id: 'w-marga', on: 'wake', who: 'marga', text: 'Son las 3:00. Otra vez las 3:00. ¿Has dormido algo?' },
+  { id: 'w-nacho', on: 'wake', who: 'nacho', text: 'Yo no he tocado nada. Esta vez de verdad.' },
+  { id: 'w-aurelio', on: 'wake', who: 'aurelio', text: 'Café. El café arregla casi todo. Casi.' },
+  { id: 'w-pablo', on: 'wake', who: 'pablo', open: 2, text: '¿Eso era normal? Creo que me he quedado dormido encima del teclado.' },
+];
+
+/** Tickets de la guardia. Los premios son commits; las piezas raras quedan para más adelante. */
 export const story: ThemeStory = {
+  cast, lines,
   tickets: [
     { id: 'INC-0001', title: 'Alguien debe mirar esa alerta', kind: 'story', from: 'Marga',
       text: 'Lleva horas sonando y nadie la ha silenciado. No toques nada, solo baja y llega al piso 2.',

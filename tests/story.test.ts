@@ -82,7 +82,7 @@ describe('tickets', () => {
 
   it('el estado es opcional: un perfil sin él o con basura no rompe nada y se conserva al cargar', () => {
     const p = profile();
-    expect(storyOf(p)).toEqual({ accepted: [], done: [], day: undefined });
+    expect(storyOf(p)).toEqual({ accepted: [], done: [], seen: [], day: undefined, wake: undefined });
     (p as any).story = { accepted: [3, 'INC-0001', null], done: 'x' };
     expect(storyOf(p).accepted).toEqual(['INC-0001']);
     const save = emptySave(); accept(theme, save.profile, 'INC-0001');

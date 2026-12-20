@@ -90,7 +90,20 @@ function legacy(screen: 'run' | 'hang' | 'off', power: { fans: boolean; leds: bo
   return px.map(r => r.join(''));
 }
 
+/** Retratos del reparto: 12 de ancho centrados en las 16 columnas. Se escriben por la mitad izquierda y se espejan. */
+const face = (rows: string[]) => [mirror(rows).map(r => `..${r}..`)];
+
 export const sprites: Record<string, string[][]> = {
+  // Pelo castaño corto, auriculares y sudadera azul.
+  face_marga: face(['..NNNN', '.NNNNN', 'NNNNNN', 'NNssss', 'BsskkS', 'Bssssw', 'BsssSS', '.sssmm', '..ssss', '.bbbbb', 'bbbbbb', 'bbbbBB']),
+  // Pelo naranja revuelto y capucha morada.
+  face_nacho: face(['.oOoOO', 'OOoOOO', 'oOOOOO', 'oOssss', 'pssbbb', 'pssbbk', 'pssssS', '.ssSmm', '..ssss', '.pppPP', 'pppppp', 'ppPPPP']),
+  // Pelo negro, ojos grandes y la acreditación colgando.
+  face_pablo: face(['..kkkk', '.kkkkk', 'kkkkkk', 'kkssss', 'ksswwk', 'ksswkk', 'ksssss', '.sssmm', '..ssss', '.ooooo', 'oooooo', 'ooyyww']),
+  // Pelo blanco, gafas y chaqueta marrón.
+  face_aurelio: face(['..aaaa', '.aaaaa', 'aaaaaa', 'aassss', 'asyyyy', 'asywky', 'assssS', '.sssaa', '..ssss', '.nnnnn', 'nnnnnn', 'nnnNNN']),
+  // Una luz de sirena: cúpula roja con el foco amarillo.
+  face_alerta: face(['..kkkk', '.kkrrr', 'kkrrrr', 'krrrry', 'krryyy', 'krryyw', 'krrryy', 'krrrrr', 'kkRRRR', 'AAAAAA', 'AaaaAA', '.AAAAA']),
   legacy: [0, 1].map(t => legacy('run', { fans: true, leds: true }, t)),
   legacy_hang: [0, 1].map(t => legacy('hang', { fans: true, leds: true }, t)),
   // Se apaga por partes: primero los ventiladores, luego las luces y al final el monitor.

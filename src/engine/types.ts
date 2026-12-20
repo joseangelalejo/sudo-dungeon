@@ -255,7 +255,7 @@ export interface Loot extends Pos { gear: Gear }
 /** Estallido que crece desde un punto y hiere al llegar a cada cuerpo. */
 export interface Pulse extends Pos { age: number; time: number; radius: number; damage: number; kind: 'burst' | 'thorns'; hits: number[] }
 /** Historia de la campaña: sus tickets. */
-export interface ThemeStory { tickets: import('./story').TicketDef[] }
+export interface ThemeStory { tickets: import('./story').TicketDef[]; cast: Record<string, import('./dialogue').Member>; lines: import('./dialogue').LineDef[] }
 export interface ThemeText {
   start: string; stairsFound: string; noStairs: string; lastFloor: string; floorDown: (floor: number) => string;
   killed: (name: string) => string; levelUp: (level: number) => string; summons: (name: string) => string;

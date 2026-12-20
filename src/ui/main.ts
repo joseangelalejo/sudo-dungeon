@@ -9,11 +9,13 @@ import { bankRun, chosenAct, trackAct } from '../engine/save';
 import { blockedAct, clearRun, keepRun, openRuns } from '../engine/slots';
 import { ACT_ENABLED, ROUTES_ENABLED } from './flags';
 import { campaignOf, settleRun } from '../engine/meta';
+import { memberByName, memberOf, markSeen, nextLine } from '../engine/dialogue';
 import { evaluate } from '../engine/story';
 import { baseScreen, classOf, type BaseScreen } from './base-screen';
 import type { ClassDef, GameState, WeaponDef } from '../engine/types';
 import { look, music, theme } from '../themes/active';
 import * as audio from './audio';
+import { chat, clearChat } from './chat';
 import { clearTrail, draw, snapshot, sprite, TILE, type View } from './render';
 import { fitView, setViewSize, viewSize, WIDE } from './view';
 import { hitStop } from './feel';
@@ -120,7 +122,18 @@ function floorCard() {
   canvas.parentElement!.append(el); card = el;
   cardTimer = window.setTimeout(() => el.remove(), time);
 }
+/** Chat de guardia al entrar en un piso: una línea corta por piso, una sola vez. */
+function floorChat() {
+  const s = game?.s;
+  if (!s || !theme.story || s.mode !== 'campaign' || s.act === undefined || s.status !== 'playing') return;
+  const p = store.data.profile, line = nextLine(theme, p, 'floor', { act: s.act, floor: s.floor }), who = line && memberOf(theme, line.who);
+  if (!line || !who) return;
+  markSeen(p, line.id);
+  // El cartel del piso sale primero (4,2 s, o 7 s la primera vez); el chat llega cuando se ha ido.
+  window.setTimeout(() => { if (game?.s === s && game.s.status === 'playing' && game.s.floor === line.floor) chat(canvas.parentElement!, who, line); }, seenFloor ? 4500 : 7300);
+}
 function enter(next: Game) {
+  clearChat();
   bossBar?.root.remove(); bossBar = null;
   game = next; screen = 'game'; paused = false; panel = null; shopState.confirm = null; accumulator = 0; freeze = 0; lastSave = 0; lastKills = next.s.kills; lastFloor = next.s.floor;
   dangerAt = -Infinity;
@@ -219,13 +232,15 @@ function drain() {
   if (game.s.mode === 'campaign' && theme.story && (['kill', 'chest', 'resolved', 'stairs', 'win', 'death', 'hack'] as const).some(e => events.has(e))) {
     const solved = evaluate(theme, store.data.profile, game.s);
     for (const t of solved) game.log(`Ticket ${t.id} resuelto: +${t.reward} commits. ${t.done}`);
+    const last = solved[solved.length - 1], who = last && memberByName(theme, last.from);
+    if (who) chat(canvas.parentElement!, who, { text: `${last.id} resuelto: +${last.reward} commits. ${last.done}` }, 4500);
     if (solved.length) { events.add('patch'); audio.sfx('patch'); }
   }
   const now = (['stairs', 'buy', 'sell', 'patch', 'seal', 'incident', 'resolved', 'rest', 'hack', 'hackbad'] as const).some(e => events.has(e));
   const soon = (['use', 'pickup', 'equip', 'chest'] as const).some(e => events.has(e));
   if (over || now) saveProgress(true);
   else if (soon || game.s.ticks - lastSave >= 300) saveProgress(false);
-  if (game.s.floor !== lastFloor) { lastFloor = game.s.floor; seenFloor = reached(game.s); trackAct(store.data.profile, game.s); dangerAt = -Infinity; floorSong(); floorCard(); }
+  if (game.s.floor !== lastFloor) { lastFloor = game.s.floor; seenFloor = reached(game.s); trackAct(store.data.profile, game.s); dangerAt = -Infinity; floorSong(); floorCard(); floorChat(); }
 }
 const playing = () => screen === 'game' && !paused && !panel && game?.s.status === 'playing' && !game.choosing;
 function command(fn: (g: Game) => void) {

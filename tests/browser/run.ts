@@ -41,7 +41,12 @@ const WITH_ACT: typeof SCENARIOS = [
   { id: 'jefe-fase', save: act.phaseSave, run: act.bossPhase },
   { id: 'jefe-apagado', save: act.endSave, run: act.bossEnd },
   { id: 'acto-dos', save: act.bothSave, run: act.both },
-  ...(process.env.VITE_STORY === '0' ? [] : [{ id: 'tickets-mesa', save: story.deskSave, run: story.desk }]),
+  ...(process.env.VITE_STORY === '0' ? [] : [
+    { id: 'tickets-mesa', save: story.deskSave, run: story.desk },
+    { id: 'charla-base', save: story.introSave, run: story.intro },
+    { id: 'charla-despertar', save: story.wakeSave, run: story.wake },
+    { id: 'charla-piso', save: routes.stairsSave, run: story.floorChat },
+  ]),
   { id: 'acto-desconocido', save: act.unknownSave, run: act.unknown },
   { id: 'rutas-carteles', save: routes.signsSave, run: routes.signs },
   { id: 'rutas-cerrando', save: routes.closingSave, run: routes.closing },

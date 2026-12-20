@@ -3,10 +3,12 @@ import { BASE_H, BASE_START, BASE_W, ARRIVED, STATIONS, clampToFloor, nearStatio
 import { stashOf, upgradeCost, UPGRADE_KINDS } from '../engine/meta';
 import type { SaveData } from '../engine/save';
 import type { ClassDef, GameState, Pos } from '../engine/types';
+import { markSeen, markWoke, memberOf, nextLine, wakeLine } from '../engine/dialogue';
 import { look, theme } from '../themes/active';
 import { ART, makeCanvas, sprite } from './art';
 import { basePanel, rescueDraft, type BasePanel } from './base-panels';
 import * as controls from './controls';
+import { vignette } from './chat';
 import { h } from './dom';
 import { TILE } from './render';
 
@@ -54,7 +56,19 @@ export function baseScreen(host: BaseHost): BaseScreen {
   const top = h('header', { className: 'basehead' }), greeting = h('p', { className: 'greeting' }), prompt = h('div', { className: 'baseprompt' });
   const nav = h('nav', { className: 'basenav' }, ...STATIONS.map(s => host.button(texts.stations[s.id].name, () => go(s.id), 'station', texts.stations[s.id].hint)));
   nav.setAttribute('aria-label', 'Puestos');
-  const root = h('main', { className: 'base' }, top, greeting, h('div', { className: 'stage' }, canvas), prompt, nav, overlay);
+  const stage = h('div', { className: 'stage' }, canvas);
+  const root = h('main', { className: 'base' }, top, greeting, stage, prompt, nav, overlay);
+
+  /** Al llegar: la línea de las 3:00 si vienes de un KERNEL PANIC; si no, la siguiente viñeta sin ver. Se salta con «Vale». */
+  function intro() {
+    if (!theme.story) return;
+    const p = host.data().profile, woke = wakeLine(theme, p), line = woke ?? nextLine(theme, p, 'arrive'), who = line && memberOf(theme, line.who);
+    if (!line || !who) return;
+    const close = () => { if (woke) markWoke(p); else markSeen(p, line.id); host.persist(); el.remove(); };
+    const el = vignette(who, line, close, (label, onclick, cls) => host.button(label, onclick, cls));
+    stage.append(el);
+  }
+  intro();
 
   function arriveText() {
     const p = host.data().profile, climbing = host.runs().some(r => r.mode === 'campaign');

@@ -1,6 +1,7 @@
 import { emptySave, type SaveData } from '../../src/engine/save';
 import { sysadmin } from '../../src/themes/sysadmin';
-import { noSideScroll, type Session } from './lib';
+import { noSideScroll, wait, type Session } from './lib';
+import * as routes from './routes';
 
 const DESK = `.basenav button:has-text("${sysadmin.ui.base.stations.desk.name}")`;
 
@@ -42,4 +43,62 @@ export async function desk(s: Session) {
   if (await drop.count()) { const before = (await s.saved()).profile as any; await drop.click(); await page.waitForTimeout(150);
     const after = ((await s.saved()).profile as any).story;
     s.check((after?.accepted?.length ?? 0) <= (before.story?.accepted?.length ?? 0), 'dejar un ticket no lo quita'); }
+}
+
+// --- Líneas de la historia ---
+const seenOf = async (s: Session) => ((await s.saved()).profile as any).story?.seen ?? [];
+
+/** Perfil nuevo: la primera viñeta es Marga y «Vale» la cierra y la da por vista. */
+export const introSave = (): SaveData => ({ ...emptySave(), updatedAt: 1 });
+export async function intro(s: Session) {
+  const { page } = s;
+  await s.press('.enterbase');
+  await page.waitForSelector('.base .vignette');
+  await noSideScroll(s, 'viñeta de la base'); await s.shot('charla-base');
+  const text = await page.locator('.base .vignette').innerText();
+  s.check(text.includes('Marga') && text.includes('alerta'), `la primera viñeta no es la de Marga: ${text}`);
+  const box = await page.locator('.base .vignette').boundingBox(), view = page.viewportSize()!;
+  s.check(!!box && box.x >= 0 && box.x + box.width <= view.width, 'la viñeta se sale de la pantalla');
+  await s.press('.base .vignette button');
+  s.check((await page.locator('.base .vignette').count()) === 0, 'la viñeta no se cierra');
+  await wait(200);
+  s.check((await seenOf(s)).includes('a-marga-1'), 'no se guarda la viñeta como vista');
+}
+
+/** Tras un KERNEL PANIC la base abre con la línea de las 3:00, una sola vez por muerte. */
+export const wakeSave = (): SaveData => {
+  const s = emptySave();
+  s.profile.last = 'dead'; s.profile.nights = 1;
+  (s.profile as any).story = { accepted: [], done: [], seen: ['a-marga-1'] };
+  s.updatedAt = 1; return s;
+};
+export async function wake(s: Session) {
+  const { page } = s;
+  await s.press('.enterbase');
+  await page.waitForSelector('.base .vignette');
+  await s.shot('charla-despertar');
+  await s.press('.base .vignette button');
+  await wait(200);
+  const story = ((await s.saved()).profile as any).story;
+  s.check(story?.wake === 1, `no se anota el despertar: ${JSON.stringify(story)}`);
+  await s.press('.base .basehead button:has-text("Menú")');
+  await page.waitForSelector('.enterbase');
+  await s.press('.enterbase');
+  await page.waitForSelector('.base');
+  s.check((await page.locator('.base .vignette').count()) === 0, 'la línea de las 3:00 sale dos veces en la misma muerte');
+}
+
+/** Al bajar al piso 2 del acto 1, Marga avisa en un chat corto que se quita solo y no tapa el juego. */
+export async function floorChat(s: Session) {
+  const { page } = s;
+  await routes.descend(s);
+  await page.waitForSelector('.guardchat', { timeout: 12000 });
+  s.check(!(await page.locator('.floorcard').count()), 'el chat sale encima del cartel del piso');
+  await wait(500); await s.shot('charla-piso');
+  const text = await page.locator('.guardchat').innerText();
+  s.check(text.includes('Marga') && text.includes('ventiladores'), `el chat del piso 2 no es el de Marga: ${text}`);
+  const box = await page.locator('.guardchat').boundingBox(), view = page.viewportSize()!;
+  s.check(!!box && box.x >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height, 'el chat se sale de la pantalla');
+  s.check((await seenOf(s)).includes('f-marga-1-2'), 'no se anota el chat como visto');
+  await page.waitForFunction(() => !document.querySelector('.guardchat'), undefined, { timeout: 6000 });
 }
