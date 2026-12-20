@@ -102,3 +102,30 @@ export async function floorChat(s: Session) {
   s.check((await seenOf(s)).includes('f-marga-1-2'), 'no se anota el chat como visto');
   await page.waitForFunction(() => !document.querySelector('.guardchat'), undefined, { timeout: 6000 });
 }
+
+/** Con el Orquestador vencido, la base cuenta la revelación y la mesa deja cerrar el INC-0000. */
+export const endSave = (): SaveData => {
+  const s = emptySave();
+  s.profile.acts = { 1: { deepest: 4, wins: 1 }, 2: { deepest: 4, wins: 1 } } as never;
+  s.profile.nights = 9;
+  const lines = ['a-marga-1', 'a-nacho-1', 'a-aurelio-1', 'a-marga-2', 'a-pablo-1', 'a-alerta-1', 'a-aurelio-3', 'a-aurelio-2', 'a-marga-3'];
+  (s.profile as any).story = { accepted: [], done: ['INC-0001', 'INC-0002', 'INC-0003', 'INC-0030', 'INC-0032', 'INC-0031'], seen: lines };
+  s.updatedAt = 1; return s;
+};
+export async function end(s: Session) {
+  const { page } = s;
+  await s.press('.enterbase');
+  await page.waitForSelector('.base .vignette');
+  await noSideScroll(s, 'revelación'); await s.shot('charla-revelacion');
+  const text = await page.locator('.base .vignette').innerText();
+  s.check(text.includes('INC-0000') && text.includes('La alerta'), `la primera línea de la revelación no es la de La alerta: ${text}`);
+  await s.press('.base .vignette button');
+  await s.press(DESK);
+  await page.waitForSelector('.basepanel .tickets');
+  const closeBtn = page.locator('.basepanel .tickets .ticket:has-text("INC-0000") button:has-text("Aceptar")');
+  s.check((await closeBtn.count()) === 1, 'el INC-0000 no aparece en la mesa');
+  await closeBtn.click(); await page.waitForTimeout(250);
+  await page.locator('.basepanel .tickets').scrollIntoViewIfNeeded();
+  const story = ((await s.saved()).profile as any).story;
+  s.check(story.accepted.includes('INC-0000') || story.done.includes('INC-0000'), 'no se acepta el INC-0000');
+}

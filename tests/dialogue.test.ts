@@ -70,3 +70,31 @@ describe('diálogos', () => {
     expect(nextLine(theme, { ...p, nights: 9 }, 'arrive')?.who).not.toBe('pablo');
   });
 });
+
+describe('cadena de la historia', () => {
+  const finish = (p: ReturnType<typeof profile>, ...ids: string[]) => { for (const id of ids) { accept(theme, p, id); evaluate(theme, p); } };
+  it('el INC-0000 solo aparece al cerrar el acto 2 y se cierra al aceptarlo', () => {
+    const p = profile();
+    p.acts = { 1: { deepest: 4, wins: 1 }, 2: { deepest: 4, wins: 1 } } as never;
+    finish(p, 'INC-0001', 'INC-0002', 'INC-0030');
+    expect(storyOf(p).done).not.toContain('INC-0000');
+    finish(p, 'INC-0031');
+    const before = p.shards ?? 0;
+    finish(p, 'INC-0000');
+    expect(storyOf(p).done).toContain('INC-0000');
+    expect(p.shards).toBe(before + 20);
+  });
+  it('la revelación llega entera y en orden, una línea por entrada, solo tras el Orquestador', () => {
+    const p = profile();
+    p.acts = { 1: { deepest: 4, wins: 1 }, 2: { deepest: 4, wins: 1 } } as never;
+    p.nights = 9;
+    for (const l of theme.story!.lines.filter(l => !l.id.startsWith('r-') && !l.id.startsWith('z-'))) markSeen(p, l.id);
+    expect(nextLine(theme, p, 'arrive')).toBeNull();
+    finish(p, 'INC-0001', 'INC-0002', 'INC-0003', 'INC-0030', 'INC-0032', 'INC-0031');
+    const order: string[] = [];
+    for (let l = nextLine(theme, p, 'arrive'); l; l = nextLine(theme, p, 'arrive')) { order.push(l.id); markSeen(p, l.id); }
+    expect(order).toEqual(['r-alerta-1', 'r-marga-1', 'r-nacho-1', 'r-pablo-1', 'r-marga-2']);
+    finish(p, 'INC-0000');
+    expect(nextLine(theme, p, 'arrive')?.id).toBe('z-alerta-1');
+  });
+});

@@ -450,3 +450,4 @@ button.minimap.under { opacity: .18; }
 .bubble.vignette button { align-self: center; }
 @media (max-width: 700px) { .bubble .face { width: 36px; } .bubble p, .bubble b { font-size: 12px; } .bubble.guardchat { max-width: 86%; } .bubble.vignette { left: 4px; right: 4px; bottom: 4px; } }
 @media (prefers-reduced-motion: reduce) { .bubble.guardchat { animation-name: none; } }
+.bubble b { white-space: nowrap; }
