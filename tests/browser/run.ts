@@ -4,6 +4,7 @@
  * Para una parte: npm run e2e -- minimapa movil. Capturas en tests/browser/shots/.
  */
 import * as act from './act';
+import * as story from './story';
 import * as acts from './acts';
 import * as cloud from './cloud';
 import * as music from './music';
@@ -40,6 +41,7 @@ const WITH_ACT: typeof SCENARIOS = [
   { id: 'jefe-fase', save: act.phaseSave, run: act.bossPhase },
   { id: 'jefe-apagado', save: act.endSave, run: act.bossEnd },
   { id: 'acto-dos', save: act.bothSave, run: act.both },
+  ...(process.env.VITE_STORY === '0' ? [] : [{ id: 'tickets-mesa', save: story.deskSave, run: story.desk }]),
   { id: 'acto-desconocido', save: act.unknownSave, run: act.unknown },
   { id: 'rutas-carteles', save: routes.signsSave, run: routes.signs },
   { id: 'rutas-cerrando', save: routes.closingSave, run: routes.closing },

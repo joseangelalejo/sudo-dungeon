@@ -616,6 +616,7 @@ export class Game {
   private passStage(door: Door) {
     const s = this.s, p = s.player, stage = door.wave ?? 0;
     door.running = false; door.wave = stage + 1;
+    if (s.mode === 'campaign') (s.tally ??= { chests: 0, stages: 0 }).stages++;
     if (door.wave >= 3) door.done = true;
     if (stage === 0) s.coins = (s.coins ?? 0) + this.eventTerms('pipeline').coins;
     else s.loot!.push({ x: p.x, y: p.y, gear: rollGear(this.theme, s, this.cls, 0, undefined, PIPELINE_RARITY[stage]) });
@@ -1269,6 +1270,7 @@ export class Game {
     for (const c of s.chests!) {
       if (c.open || dist(s.player, c) > CHEST_REACH) continue;
       c.open = true;
+      if (s.mode === 'campaign') (s.tally ??= { chests: 0, stages: 0 }).chests++;
       const coins = int(s, 6, 10) + s.floor * 2;
       s.coins! += coins;
       s.loot!.push({ x: c.x, y: c.y, gear: rollGear(this.theme, s, this.cls, 12, undefined, c.rare ? 1 : 0) });

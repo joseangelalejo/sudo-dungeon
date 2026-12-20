@@ -9,6 +9,7 @@ import { bankRun, chosenAct, trackAct } from '../engine/save';
 import { blockedAct, clearRun, keepRun, openRuns } from '../engine/slots';
 import { ACT_ENABLED, ROUTES_ENABLED } from './flags';
 import { campaignOf, settleRun } from '../engine/meta';
+import { evaluate } from '../engine/story';
 import { baseScreen, classOf, type BaseScreen } from './base-screen';
 import type { ClassDef, GameState, WeaponDef } from '../engine/types';
 import { look, music, theme } from '../themes/active';
@@ -214,6 +215,11 @@ function drain() {
   if (over) {
     bankRun(store.data, game.s);
     if (game.s.mode === 'campaign') { settleRun(store.data.profile, game.s); store.data.profile.last = events.has('win') ? 'won' : 'dead'; }
+  }
+  if (game.s.mode === 'campaign' && theme.story && (['kill', 'chest', 'resolved', 'stairs', 'win', 'death', 'hack'] as const).some(e => events.has(e))) {
+    const solved = evaluate(theme, store.data.profile, game.s);
+    for (const t of solved) game.log(`Ticket ${t.id} resuelto: +${t.reward} commits. ${t.done}`);
+    if (solved.length) { events.add('patch'); audio.sfx('patch'); }
   }
   const now = (['stairs', 'buy', 'sell', 'patch', 'seal', 'incident', 'resolved', 'rest', 'hack', 'hackbad'] as const).some(e => events.has(e));
   const soon = (['use', 'pickup', 'equip', 'chest'] as const).some(e => events.has(e));

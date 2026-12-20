@@ -254,6 +254,8 @@ export interface Chest extends Pos { open: boolean; rare?: boolean }
 export interface Loot extends Pos { gear: Gear }
 /** Estallido que crece desde un punto y hiere al llegar a cada cuerpo. */
 export interface Pulse extends Pos { age: number; time: number; radius: number; damage: number; kind: 'burst' | 'thorns'; hits: number[] }
+/** Historia de la campaña: sus tickets. */
+export interface ThemeStory { tickets: import('./story').TicketDef[] }
 export interface ThemeText {
   start: string; stairsFound: string; noStairs: string; lastFloor: string; floorDown: (floor: number) => string;
   killed: (name: string) => string; levelUp: (level: number) => string; summons: (name: string) => string;
@@ -310,6 +312,8 @@ export interface Theme {
   title: string; floors: number; bossId: string; minionId: string;
   /** Pisos del acto de la campaña. `floors` sigue siendo la partida clásica. */
   acts?: ActDef[];
+  /** Tickets de la campaña; sin ellos no hay misiones. */
+  story?: ThemeStory;
   classes: ClassDef[]; enemies: EnemyDef[]; items: ItemDef[]; elites: EliteDef[];
   effects: EffectDef[]; patches: PatchDef[];
   events: EventDef[];
@@ -420,6 +424,8 @@ export interface GameState {
   routes?: Routes;
   /** Monedas del intento y moneda permanente ganada en él (`banked`: la parte ya sumada al perfil). */
   coins?: number; shards?: number; banked?: number;
+  /** Cuentas del intento para los tickets de la historia: cajas abiertas y etapas de Pipeline superadas. */
+  tally?: { chests: number; stages: number };
   chests?: Chest[]; loot?: Loot[]; shop?: Shop | null; pulses?: Pulse[];
   /** Intento de campaña (sin esto, es una partida clásica) y piezas de más que podrás rescatar al acabar. */
   mode?: 'campaign'; rescueBonus?: number;

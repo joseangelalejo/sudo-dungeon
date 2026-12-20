@@ -13,3 +13,6 @@ export const ACT2_ENABLED = import.meta.env.VITE_ACT2 !== '0';
  * compila sin ellas. Las puertas de un intento guardado que ya las tenga funcionan siempre.
  */
 export const ROUTES_ENABLED = import.meta.env.VITE_ROUTES !== '0';
+
+/** Los tickets de la historia. `VITE_STORY=0` compila sin ellos; el progreso guardado se conserva sin tocarlo. */
+export const STORY_ENABLED = import.meta.env.VITE_STORY !== '0';

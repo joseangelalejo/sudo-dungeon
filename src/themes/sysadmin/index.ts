@@ -1,6 +1,7 @@
 import { MELEE_REACH, SWING_TIME, shotRadius } from '../../engine/hitbox';
 import type { Theme, WeaponDef } from '../../engine/types';
 import { ACT2 } from './act2';
+import { story } from './story';
 
 /** La media luna de siempre: la comparten las armas de serie de las dos clases cuerpo a cuerpo. */
 const sweep = { kind: 'sweep', reach: MELEE_REACH, time: SWING_TIME, power: 1, cooldown: 0.45, knock: 5, stun: 0.08 } as const;
@@ -219,6 +220,7 @@ export const sysadmin: Theme = {
         ring: { charge: 1.1, speed: 4.2, width: 0.45, gap: 1.1, reach: 11 },
       } },
   ],
+  story,
   // La campaña, por orden. El acto 2 está en su archivo y se apaga compilando con VITE_ACT2=0.
   acts: [{
     id: 1, bossId: 'legacy', eventFoes: { script: 'zombie', usb: 'trojan' }, name: 'El sótano',

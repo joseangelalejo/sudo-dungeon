@@ -5,6 +5,7 @@ import {
   CARRY_ARMOR, CARRY_BONUS, RECYCLE_VALUE, RESCUE_LOSS, RESCUE_WIN, UPGRADE_COSTS, UPGRADE_KINDS, buyUpgrade, carried, carryCopy, carryLimit,
   recycle, rescue, stashOf, stashSize, toggleCarry, upgradeCost, upgradeLevel, usable,
 } from '../engine/meta';
+import { MAX_ACCEPTED, accept, acceptedOf, available, dailyOf, drop, evaluate, progress, storyOf, type TicketDef } from '../engine/story';
 import { actOpen, chosenAct, type Profile, type SaveData } from '../engine/save';
 import type { ClassDef, GameState, Gear } from '../engine/types';
 import { theme } from '../themes/active';
@@ -103,6 +104,35 @@ function confirmed(a: BasePanelHost, key: string, label: string, question: strin
 const recycleButton = (a: BasePanelHost, g: Gear) => confirmed(a, `recycle:${g.uid}`, `Reciclar: +${shards(RECYCLE_VALUE[g.rarity])}`,
   `¿Reciclar ${titleOf(g)}? La pieza se pierde para siempre.`, 'Sí, reciclar', () => { rescueDraft.chosen.clear(); recycle(a.data().profile, g.uid); a.changed(); });
 
+let solvedNote = '';
+const ticketLine = (t: TicketDef, p: Profile) => {
+  const x = progress(t, p);
+  return t.goal.type === 'run' ? 'En un solo intento' : `${x.have}/${x.need}`;
+};
+function tickets(a: BasePanelHost) {
+  const p = a.data().profile;
+  if (!theme.story) return null;
+  const solved = evaluate(theme, p);
+  if (solved.length) { solvedNote = solved.map(t => `${t.id} resuelto: +${t.reward} commits. ${t.done}`).join(' '); a.changed(); }
+  const accepted = acceptedOf(theme, p), open = available(theme, p), day = dailyOf(theme, p), s = storyOf(p);
+  const card = (t: TicketDef, state: 'open' | 'on' | 'day') => h('li', { className: `ticket ${state}` },
+    h('div', {}, h('b', {}, `${t.id} · ${t.title}`), h('small', {}, `Pide ${t.from} · ${t.reward} commits`)),
+    h('p', {}, t.text),
+    state === 'on' ? h('small', { className: 'progress' }, ticketLine(t, p)) : null,
+    state === 'open' ? (() => { const b = a.button('Aceptar', () => { if (accept(theme, p, t.id)) a.changed(); }, 'primary'); b.disabled = accepted.length >= MAX_ACCEPTED; return b; })()
+      : state === 'on' ? a.button('Dejar', () => { if (drop(p, t.id)) a.changed(); }, 'no') : null);
+  return h('section', { className: 'col tickets' }, h('h3', {}, 'Tickets'),
+    day ? h('ul', { className: 'ticketlist' }, h('li', { className: 'ticket day' },
+      h('div', {}, h('b', {}, `${day.title} · del día`), h('small', {}, `Pide ${day.from} · ${day.reward} commits`)), h('p', {}, day.text),
+      h('small', { className: 'progress' }, s.day?.night === (p.nights ?? 0) && s.day.done ? 'Resuelto en esta bajada' : 'En un solo intento'))) : null,
+    solvedNote ? h('p', { className: 'note' }, solvedNote) : null,
+    h('p', { className: 'greeting' }, `Aceptados: ${accepted.length}/${MAX_ACCEPTED}`),
+    accepted.length ? h('ul', { className: 'ticketlist' }, ...accepted.map(t => card(t, 'on'))) : h('p', {}, 'Ninguno aceptado.'),
+    open.length ? h('h3', {}, 'Sin asignar') : null,
+    open.length ? h('ul', { className: 'ticketlist' }, ...open.map(t => card(t, 'open'))) : null,
+    s.done.length ? h('p', { className: 'greeting' }, `Resueltos: ${s.done.length}`) : null);
+}
+
 function desk(a: BasePanelHost) {
   const { meta, profile } = a.data();
   const stat = (label: string, value: number) => h('li', {}, h('b', {}, String(value)), ` ${label}`);
@@ -113,7 +143,8 @@ function desk(a: BasePanelHost) {
       h('h3', {}, 'Si caes'),
       h('p', {}, theme.ui.base.keeps), h('p', {}, theme.ui.base.loses),
       h('p', {}, `Rescatas ${count(RESCUE_LOSS + upgradeLevel(profile, 'rescue'), 'pieza', 'piezas')} al caer y ${RESCUE_WIN + upgradeLevel(profile, 'rescue')} si ganas.`),
-      h('h3', {}, 'En el servidor'), h('p', {}, theme.ui.helpNote)));
+      h('h3', {}, 'En el servidor'), h('p', {}, theme.ui.helpNote)),
+    tickets(a));
 }
 
 function upgrades(a: BasePanelHost) {

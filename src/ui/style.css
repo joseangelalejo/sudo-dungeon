@@ -427,3 +427,14 @@ button.minimap.under { opacity: .18; }
 @media (prefers-reduced-motion: reduce) { .floorcard { animation: none; } }
 /* En táctil, los mensajes bajan mientras arriba están la barra del jefe o el cartel del piso. */
 .field:has(.bossbar) .toast, .field:has(.floorcard) .toast { top: auto; bottom: 62px; }
+
+/* Tickets de la mesa */
+.tickets .ticketlist { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
+.ticket { border: 2px solid #5a4a36; background: #1d1810; color: var(--paper); padding: 8px 10px; display: grid; gap: 4px; }
+.ticket.day { border-color: #86c4ff; }
+.ticket.on { border-color: #a8ec5a; }
+.ticket p { margin: 0; }
+.ticket small { color: #cdbf9d; display: block; }
+.ticket .progress { color: #a8ec5a; }
+.tickets .note { color: #2f5a10; font-weight: 700; margin: 0 0 8px; }
+.tickets .greeting { color: var(--ink); text-align: left; }
