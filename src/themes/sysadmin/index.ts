@@ -2,6 +2,7 @@ import { MELEE_REACH, SWING_TIME, shotRadius } from '../../engine/hitbox';
 import type { Theme, WeaponDef } from '../../engine/types';
 import { ACT2 } from './act2';
 import { ACT3 } from './act3';
+import { ACT4 } from './act4';
 import { story } from './story';
 import { achievements } from './achievements';
 
@@ -236,6 +237,20 @@ export const sysadmin: Theme = {
         hang: { every: 3, time: 2.2, bonus: 0.25 },
         ring: { charge: 1.0, speed: 4.4, width: 0.45, gap: 1.05, reach: 11 },
       } },
+    // Los del acto 4, «El borde».
+    { id: 'camara', name: 'Cámara IP', sprite: 'camara', behaviour: 'shooter', actOnly: true, hp: 14, atk: 9, def: 1, xp: 10, minFloor: 1, speed: 0.8,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.4, recover: 0.8 },
+      shot: { windup: 0.85, recover: 1.3, range: 8, speed: 6.5 } },
+    { id: 'impresora', name: 'Impresora en red', sprite: 'impresora', behaviour: 'lobber', actOnly: true, hp: 18, atk: 10, def: 0, xp: 11, minFloor: 1, speed: 1.7,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.4, recover: 0.8 },
+      lob: { windup: 0.5, recover: 1.6, range: 6.5, flight: 0.75, radius: 1 } },
+    { id: 'termostato', name: 'Termostato listo', sprite: 'termostato', behaviour: 'chase', actOnly: true, hp: 20, atk: 9, def: 1, xp: 11, minFloor: 1, speed: 2.3,
+      melee: { kind: 'slam', radius: 1.3, windup: 0.6, recover: 0.9 } },
+    { id: 'router', name: 'Router sin parchear', sprite: 'router', behaviour: 'chase', actOnly: true, hp: 12, atk: 7, def: 0, xp: 8, minFloor: 1, speed: 3,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.3, recover: 0.7 } },
+    // El jefe del acto 4. De momento pelea como un jefe corriente.
+    { id: 'firmware', name: 'El Firmware', sprite: 'ransomware', behaviour: 'boss', actOnly: true, hp: 620, atk: 17, def: 3, xp: 110, minFloor: 1, speed: 1.6,
+      melee: { kind: 'slam', radius: 1.9, windup: 0.6, recover: 0.9 } },
     { id: 'legacy', name: 'El Legacy', sprite: 'legacy', behaviour: 'boss', actOnly: true, hp: 480, atk: 14, def: 3, xp: 80, minFloor: 1, speed: 0,
       // No pelea cuerpo a cuerpo: sus ataques están en `legacy`.
       melee: { kind: 'slam', radius: 2.3, windup: 0.75, recover: 1 },
@@ -292,7 +307,7 @@ export const sysadmin: Theme = {
         forks: [[['shop', 'coffee']], [['shop', 'event']], [['shop', 'incident']], [['shop', 'stash']]],
         signature: { id: 'dependency', count: 4 }, pool: ['miner', 'tape', 'leak'], elites: [1, 2], shop: true, shards: 4, finalRoom: { w: 12, h: 9 } },
     ],
-  }, ACT2, ACT3],
+  }, ACT2, ACT3, ACT4],
   // Terminal sin bloquear. Siempre se enseña qué se puede ganar y perder antes de ejecutar nada.
   events: [
     { id: 'script', name: 'Script sin comentarios', line: 'Un script llamado arregla_todo.sh. Nadie firma.',

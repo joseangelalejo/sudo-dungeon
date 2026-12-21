@@ -1,4 +1,4 @@
-/** Los ambientes de los actos: cuatro de cada uno de los actos 1, 2 y 3. La partida clásica sigue con el sótano de scenery.ts. */
+/** Los ambientes de los actos: cuatro de cada uno de los actos 1, 2, 3 y 4. La partida clásica sigue con el sótano de scenery.ts. */
 import { WALL } from '../../engine/map';
 import type { GameState } from '../../engine/types';
 import { ART, disc, line, makeCanvas, noise } from '../../ui/pixel';
@@ -374,7 +374,94 @@ const guerra: Style = {
   mood: { near: 'rgba(255,90,70,.12)', mid: 'rgba(120,30,30,.12)', far: 'rgba(8,0,2,.72)' },
 };
 
-const STYLES: Record<string, Style> = { wiring, tapes, cooling, unlisted, dmz, containers, replica, control, monitores, bandeja, forense, guerra };
+// ---------- Acto 4, «El borde» ----------
+const cctv: Style = {
+  floors: ['#2a3131', '#272d2d', '#2d3434', '#242a2a'], grain: ['#1b2121', '#3f4a4a'], shadow: '2,8,8',
+  top: '#0b0f0f', speck: '#121818', edge: ['#6a8a80', '#2d4040'], lip: '#9fc4b6', front: '#151c1c',
+  floor({ rect, x, y, px, py, seed, open }) {
+    rect(px, py, ART, 1, '#1b2121'); rect(px, py, 1, ART, '#1b2121');
+    const r = noise(x, y, seed + 41);
+    if (!open(0, -1) && r < 0.4) { rect(px + 2, py + 5, ART - 4, 1, '#3f4a4a'); rect(px + 2, py + 8, ART - 4, 1, '#3f4a4a'); } // canaleta de cable
+    else if (r < 0.05) { rect(px + 6, py + 6, 4, 4, '#0b0f0f'); rect(px + 7, py + 7, 2, 2, '#e4533f'); } // piloto de grabación
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.75) { // dos monitores con imagen granulada
+      for (let u = 0; u < 2; u++) {
+        rect(px + 1 + u * 7, py + 4, 7, 9, '#2d4040'); rect(px + 2 + u * 7, py + 5, 5, 7, '#06100d');
+        for (let v = 0; v < 3; v++) rect(px + 2 + u * 7 + Math.floor(noise(x * 4 + u, y + v, 10) * 4), py + 6 + v * 2, 1, 1, '#7dff9a');
+      }
+    } else { // cámara colgada con su piloto
+      rect(px + 3, py + 4, 10, 6, '#9fc4b6'); rect(px + 5, py + 5, 6, 4, '#06100d'); rect(px + 7, py + 6, 2, 2, '#59e0e8'); rect(px + 7, py + 10, 2, 4, '#2d4040');
+    }
+  },
+  lights: blinker('#7dff9a', 3),
+  mood: { near: 'rgba(130,255,170,.08)', mid: 'rgba(40,110,90,.12)', far: 'rgba(0,8,6,.70)' },
+};
+
+const impresoras: Style = {
+  floors: ['#b8ad96', '#b2a78f', '#beb39c', '#aca189'], grain: ['#8f8570', '#d4c9b1'], shadow: '24,18,8',
+  top: '#2e2a22', speck: '#3b362c', edge: ['#c9b98f', '#6b5f3f'], lip: '#efe3c2', front: '#3d382e',
+  floor({ rect, x, y, px, py, seed }) {
+    rect(px, py, ART, 1, '#8f8570'); rect(px, py, 1, ART, '#8f8570');
+    const r = noise(x, y, seed + 42);
+    if (r < 0.1) { rect(px + 3, py + 4, 9, 7, '#fffaf0'); rect(px + 4, py + 6, 7, 1, '#cfc6b3'); rect(px + 4, py + 8, 5, 1, '#cfc6b3'); } // hoja suelta
+    else if (r < 0.13) { rect(px + 5, py + 5, 6, 6, '#3d382e'); rect(px + 6, py + 6, 4, 4, '#4ac1ff'); } // cartucho de tóner
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.7) { // impresora grande con una hoja saliendo
+      rect(px + 1, py + 6, 14, 9, '#a8a08c'); rect(px + 1, py + 6, 14, 1, '#efe3c2'); rect(px + 4, py + 2, 8, 5, '#fffaf0'); rect(px + 5, py + 3, 6, 1, '#cfc6b3');
+      rect(px + 11, py + 9, 2, 2, noise(x, y, 11) > 0.5 ? '#e4533f' : '#9ad94f');
+    } else { // pila de resmas
+      for (let v = 0; v < 3; v++) { rect(px + 2, py + 4 + v * 4, 12, 3, '#fffaf0'); rect(px + 2, py + 6 + v * 4, 12, 1, '#cfc6b3'); }
+    }
+  },
+  lights: blinker('#4ac1ff', 3),
+  mood: { near: 'rgba(255,240,200,.10)', mid: 'rgba(150,130,90,.09)', far: 'rgba(14,10,4,.60)' },
+};
+
+const domotica: Style = {
+  floors: ['#3b2f3f', '#382c3c', '#3e3242', '#352a39'], grain: ['#271e2b', '#54445a'], shadow: '10,4,14',
+  top: '#170f1a', speck: '#221829', edge: ['#c488d8', '#5e3a70'], lip: '#e8c4f2', front: '#2a1d30',
+  floor({ rect, x, y, px, py, seed }) {
+    rect(px, py, ART, 1, '#271e2b'); rect(px, py, 1, ART, '#271e2b');
+    const r = noise(x, y, seed + 43);
+    if (r < 0.07) { rect(px + 5, py + 5, 6, 6, '#ffb347'); rect(px + 6, py + 6, 4, 4, '#fff3c4'); } // bombilla en el suelo
+    else if (r < 0.1) { rect(px + 6, py + 4, 4, 8, '#54445a'); rect(px + 7, py + 5, 2, 2, '#59e0e8'); } // enchufe inteligente
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.7) { // termostato en la pared
+      rect(px + 3, py + 3, 10, 11, '#e8c4f2'); rect(px + 4, py + 4, 8, 6, '#0f0a12'); rect(px + 6, py + 6, 4, 2, noise(x, y, 12) > 0.5 ? '#ff7a59' : '#59a8ff'); rect(px + 6, py + 11, 4, 2, '#54445a');
+    } else { // regleta de bombillas
+      for (let u = 0; u < 3; u++) { rect(px + 2 + u * 5, py + 4, 4, 5, noise(x * 3 + u, y, 13) > 0.4 ? '#ffb347' : '#54445a'); rect(px + 3 + u * 5, py + 9, 2, 3, '#e8c4f2'); }
+    }
+  },
+  lights: blinker('#ffb347', 4),
+  mood: { near: 'rgba(255,190,120,.10)', mid: 'rgba(130,60,160,.12)', far: 'rgba(10,2,14,.68)' },
+};
+
+const antenas: Style = {
+  floors: ['#1d2a3a', '#1b2837', '#202e3f', '#192533'], grain: ['#111b27', '#34485f'], shadow: '2,6,16',
+  top: '#090e16', speck: '#101826', edge: ['#7fa3d0', '#2e4666'], lip: '#b8d2f2', front: '#0f1722',
+  floor({ rect, x, y, px, py, seed }) {
+    rect(px, py, ART, 1, '#111b27'); rect(px, py, 1, ART, '#111b27');
+    const r = noise(x, y, seed + 44);
+    if (r < 0.08) { rect(px + 2, py + 7, 12, 1, '#34485f'); rect(px + 7, py + 2, 1, 12, '#34485f'); } // junta de la azotea
+    else if (r < 0.11) { rect(px + 6, py + 6, 4, 4, '#e4533f'); } // baliza de aviso en el suelo
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.7) { // torre de antena de celosía
+      rect(px + 7, py + 2, 2, 14, '#7fa3d0');
+      for (let v = 0; v < 4; v++) { rect(px + 4, py + 4 + v * 3, 8, 1, '#2e4666'); }
+      rect(px + 6, py + 2, 4, 1, '#e4533f');
+    } else { // parabólica
+      rect(px + 3, py + 4, 10, 7, '#b8d2f2'); rect(px + 4, py + 5, 8, 5, '#2e4666'); rect(px + 7, py + 7, 2, 2, '#e4533f'); rect(px + 7, py + 11, 2, 4, '#7fa3d0');
+    }
+  },
+  lights: blinker('#ff5a43', 2),
+  mood: { near: 'rgba(160,200,255,.08)', mid: 'rgba(40,70,130,.12)', far: 'rgba(0,2,10,.74)' },
+};
+
+const STYLES: Record<string, Style> = { wiring, tapes, cooling, unlisted, dmz, containers, replica, control, monitores, bandeja, forense, guerra, cctv, impresoras, domotica, antenas };
 const floorId = (s: GameState) => actOf(sysadmin, s.act)?.floors[s.floor - 1]?.id ?? 'wiring';
 const styleOf = (s: GameState) => STYLES[floorId(s)] ?? wiring;
 const seedOf = (s: GameState) => s.floor * 97 + (s.seed & 1023);

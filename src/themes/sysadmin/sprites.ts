@@ -208,6 +208,26 @@ export const sprites: Record<string, string[][]> = {
   ],
   // El Orquestador: un núcleo redondo con el LED en el centro (la interfaz lo pinta: fijo en el auténtico, parpadeando en las copias).
   orch: [0, 1].map(orchCore),
+  // Cámara IP: una cúpula con la lente cian y un piloto rojo.
+  camara: [
+    mirror(['........', '.....AAA', '...AAaaa', '..Aaaaaa', '.AaakkkA', '.Aakcccc', '.Aakccck', '.Aaakkkk', '..Aaaaaa', '...AAaaa', '.......r', '.....AAA', '......AA', '.....AAA']),
+    mirror(['........', '.....AAA', '...AAaaa', '..Aaaaaa', '.AaakkkA', '.Aakcccc', '.Aakccck', '.Aaakkkk', '..Aaaaaa', '...AAaaa', '.......R', '.....AAA', '......AA', '.....AAA']),
+  ],
+  // Impresora en red: bandeja, hoja saliendo y un botón.
+  impresora: [
+    mirror(['........', '....wwww', '....wkkw', '....wwww', '..AAAAAA', '.Aaaaaaa', '.Aaaaayy', '.Aaaaaaa', '.AAAAAAA', '.Awwwwww', '..AAAAAA', '..A.....']),
+    mirror(['........', '....wwww', '....wwww', '....wkkw', '..AAAAAA', '.Aaaaaaa', '.AaaaaRR', '.Aaaaaaa', '.AAAAAAA', '.Awwwwww', '..AAAAAA', '..A.....']),
+  ],
+  // Termostato listo: un disco azul con su pantalla de temperatura.
+  termostato: [
+    mirror(['........', '....BBBB', '..BBbbbb', '.Bbbbbbb', '.Bbwwwww', 'Bbbwkkkk', 'Bbbwkorr', 'Bbbwkkkk', '.Bbwwwww', '.Bbbbbbb', '..BBbbbb', '....BBBB', '....A..A']),
+    mirror(['........', '....BBBB', '..BBbbbb', '.Bbbbbbb', '.Bbwwwww', 'Bbbwkkkk', 'Bbbwkroo', 'Bbbwkkkk', '.Bbwwwww', '.Bbbbbbb', '..BBbbbb', '....BBBB', '....A..A']),
+  ],
+  // Router sin parchear: una caja con dos antenas y luces que se turnan.
+  router: [
+    mirror(['........', '.y......', '.A......', '.A......', '.A..AAAA', '..AAaaaa', '.Aaaaaaa', '.Aagrgrg', '.Aaaaaaa', '.AAAAAAA', '..A....A']),
+    mirror(['........', '.y......', '.A......', '.A......', '.A..AAAA', '..AAaaaa', '.Aaaaaaa', '.Aargrgr', '.Aaaaaaa', '.AAAAAAA', '..A....A']),
+  ],
   // Phishing: un sobre con la solapa roja y un anzuelo colgando.
   phishing: [
     mirror(['........', '........', '.aaaaaaa', '.aRwwwww', '.awRwwww', '.awwRwww', '.awwwRww', '.awwwwRR', '.awwwwww', '.aaaaaaa', '.......y', '.......y', '......yy', '.......y']),

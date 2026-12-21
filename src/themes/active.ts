@@ -1,7 +1,7 @@
 /** Única puerta de la interfaz a la ambientación: para otra versión del juego se cambia aquí. */
-import { ACT2_ENABLED, ACT3_ENABLED, STORY_ENABLED } from '../ui/flags';
+import { ACT2_ENABLED, ACT3_ENABLED, ACT4_ENABLED, STORY_ENABLED } from '../ui/flags';
 import { sysadmin } from './sysadmin';
-const acts = sysadmin.acts?.filter(a => a.id === 1 || (a.id === 2 && ACT2_ENABLED) || (a.id === 3 && ACT3_ENABLED));
+const acts = sysadmin.acts?.filter(a => a.id === 1 || (a.id === 2 && ACT2_ENABLED) || (a.id === 3 && ACT3_ENABLED) || (a.id === 4 && ACT4_ENABLED));
 const story = !STORY_ENABLED || !sysadmin.story ? undefined
   : { ...sysadmin.story, tickets: sysadmin.story.tickets.filter(t => (ACT2_ENABLED || t.act !== 2) && (ACT3_ENABLED || t.act !== 3)),
       lines: sysadmin.story.lines.filter(l => (ACT2_ENABLED || (l.act !== 2 && l.open !== 2)) && (ACT3_ENABLED || (l.act !== 3 && l.open !== 3))) };

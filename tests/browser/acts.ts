@@ -26,9 +26,10 @@ export async function hidden(s: Session) {
 
 export async function shut(s: Session) {
   await server(s);
-  s.check((await s.page.locator('.actpick button').count()) === 3, 'no salen los tres actos');
+  s.check((await s.page.locator('.actpick button').count()) === 4, 'no salen los cuatro actos');
   s.check(await s.page.locator('.actpick button').nth(1).isDisabled(), 'el acto 2 no está cerrado');
   s.check(await s.page.locator('.actpick button').nth(2).isDisabled(), 'el acto 3 no está cerrado');
+  s.check(await s.page.locator('.actpick button').nth(3).isDisabled(), 'el acto 4 no está cerrado');
   s.check((await s.page.locator('.basepanel').innerText()).includes('El acto 2 se abre al vencer a El Legacy'), 'no dice cómo se abre');
   await noSideScroll(s, 'servidor con el acto 2 cerrado'); await s.shot('actos-cerrado');
 }
