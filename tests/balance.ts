@@ -9,6 +9,7 @@
  * si no, al armario. DOOR=stash (o cualquier otra sala) le obliga a elegirla siempre que esté.
  * En las terminales acepta según cómo va; EVENTS=all lo acepta todo y EVENTS=none nada.
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { BAG, Game, IDLE } from '../src/engine/game';
 import { armorPower, hasRoom } from '../src/engine/gear';
 import { FLOOR } from '../src/engine/map';
@@ -202,6 +203,19 @@ function chooseDoor(g: Game): Pos | undefined {
   return { x: room.x + (room.w >> 1) + 0.5, y: room.y + (room.h >> 1) + 0.5 };
 }
 const N = Number(process.env.RUNS ?? 80);
+/** DUMP=carpeta guarda estados de partida interesantes (mucha acción, jefe) para las capturas de la tienda. */
+const dumped = new Set<string>();
+function snap(g: Game, tag: string) {
+  const dir = process.env.DUMP;
+  if (!dir || g.s.status !== 'playing') return;
+  const s = g.s, awake = s.enemies.filter(e => e.hp > 0).length, boss = s.enemies.some(e => g.enemyDef(e).behaviour === 'boss' && e.hp > 0);
+  const kind = boss ? 'jefe' : awake >= 5 && s.player.hp > s.player.maxHp * 0.5 ? 'accion' : '';
+  const key = `${tag}-${s.arena ? Math.floor(s.arena.n / 3) : s.floor}-${kind}`;
+  if (!kind || dumped.has(key)) return;
+  dumped.add(key);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(`${dir}/${key}.json`, JSON.stringify(s));
+}
 const ACT = process.env.ACT ? sysadmin.acts![Math.max(0, Number(process.env.ACT) - 1)].id : undefined;
 const perks: Campaign | undefined = process.env.CAMPAIGN ? {
   levels: Object.fromEntries(UPGRADE_KINDS.map(k => [k, UPGRADE_COSTS[k].length])),
@@ -217,7 +231,7 @@ if (process.env.WAVES) {
       const cleared: number[] = []; let secs = 0, alive = 0;
       for (let seed = 1; seed <= N; seed++) {
         const g = Game.create(sysadmin, c.id, seed, w.id, undefined, true);
-        for (let t = 0; t < LIMIT && g.s.status === 'playing'; t++) { g.step(think(g, careful)); g.events = []; g.fx = []; }
+        for (let t = 0; t < LIMIT && g.s.status === 'playing'; t++) { g.step(think(g, careful)); g.events = []; g.fx = []; if (seed === 1 && t % 15 === 0) snap(g, `oleadas-${c.id}`); }
         if (g.s.status === 'playing') alive++;
         cleared.push(g.s.arena!.cleared); secs += g.seconds;
       }
@@ -233,7 +247,7 @@ for (const careful of [false, true]) {
     let wins = 0, floors = 0, secs = 0, stuck = 0;
     for (let seed = 1; seed <= N; seed++) {
       const g = Game.create(sysadmin, c.id, seed, w.id, campaign);
-      for (let t = 0; t < 60 * 420 && g.s.status === 'playing'; t++) { g.step(think(g, careful)); g.events = []; g.fx = []; }
+      for (let t = 0; t < 60 * 420 && g.s.status === 'playing'; t++) { g.step(think(g, careful)); g.events = []; g.fx = []; if (seed === 1 && t % 15 === 0) snap(g, `${ACT ?? 'clasico'}-${c.id}`); }
       if (g.s.status === 'won') wins++; if (g.s.status === 'playing') stuck++;
       floors += g.s.floor; secs += g.seconds;
     }

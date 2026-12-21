@@ -134,6 +134,8 @@ aside .row { justify-content: flex-start; } aside .row button { font-size: 12px;
 @keyframes arrive { from { opacity: 0; visibility: hidden; } to { opacity: 1; visibility: visible; } }
 
 @media (max-width: 860px) { .game { grid-template-columns: minmax(0, 720px); align-content: start; } }
+/* Pantallas grandes (1080p y más, pantalla completa de Steam): el escenario crece hasta llenar el alto. */
+@media (min-width: 1500px) and (min-height: 860px) { .game { grid-template-columns: minmax(0, min(1360px, calc((100vh - 70px) * 1.34))) minmax(300px, 340px); gap: 22px; } }
 @media (prefers-reduced-motion: reduce) { button.badge { transition: none; } .overlay.panic, .overlay.won { animation-duration: .01s; } }
 /* La tipografía de píxel confunde el 5 con la S: las cifras van en la de impresora. */
 .dymo, .meter b, .sticky span, .bay span { font-family: var(--print); font-weight: 700; }
