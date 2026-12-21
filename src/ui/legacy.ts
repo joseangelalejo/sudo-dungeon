@@ -132,7 +132,12 @@ export function legacyAir(g: G, game: Game, cx: number, cy: number, now: number,
 export function legacyBody(g: G, game: Game, e: Enemy, x: number, y: number, now: number) {
   const d = game.enemyDef(e).legacy!, b = e.boss!, m = b.move, hung = m?.kind === 'hang';
   const beat = !e.awake ? 0 : Math.floor(now / (b.phase === 3 ? 90 : hung ? 380 : 220)) % 2;
-  const img = sprite(hung ? 'legacy_hang' : 'legacy', beat, e.flash > 0);
+  const img = sprite(hung ? `${e.def}_hang` : e.def, beat, e.flash > 0);
+  // Las balizas C2 sin cortar: un hilo rojo hasta cada una.
+  if (game.enemyDef(e).beacons) for (const o of game.s.enemies) if (game.enemyDef(o).beacon) {
+    const bx = x + (o.x - e.x) * ART, by = y + (o.y - e.y) * ART, pulse = Math.floor(now / 260) % 2;
+    line(g, x, y, bx, by, '#160d10', 3); line(g, x, y, bx, by, pulse ? '#ff5a43' : '#8f2a24', 1);
+  }
   disc(g, x, y + 14, d.body * ART + 4, 'rgba(18,9,6,.42)', 0.36);
   const shaking = (b.shift > 0 || (m?.kind === 'whip') || b.phase === 3) && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dx = shaking ? Math.round(Math.sin(now / 23) * (b.phase === 3 && !m ? 0.7 : 1.4)) : 0;

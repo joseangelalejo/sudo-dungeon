@@ -93,6 +93,10 @@ function legacy(screen: 'run' | 'hang' | 'off', power: { fans: boolean; leds: bo
 /** Retratos del reparto: 12 de ancho centrados en las 16 columnas. Se escriben por la mitad izquierda y se espejan. */
 const face = (rows: string[]) => [mirror(rows).map(r => `..${r}..`)];
 
+/** Cambia colores de un sprite ya hecho: el APT es el mismo armario del Legacy, oscurecido y con la pantalla en rojo. */
+const recolor = (rows: string[], map: Record<string, string>) => rows.map(r => [...r].map(ch => map[ch] ?? ch).join(''));
+const APT_COLORS = { a: 'P', w: 'p', A: 'k', g: 'r', G: 'R', y: 'o', b: 'c' };
+
 export const sprites: Record<string, string[][]> = {
   // Pelo castaño corto, auriculares y sudadera azul.
   face_marga: face(['..NNNN', '.NNNNN', 'NNNNNN', 'NNssss', 'BsskkS', 'Bssssw', 'BsssSS', '.sssmm', '..ssss', '.bbbbb', 'bbbbbb', 'bbbbBB']),
@@ -106,6 +110,13 @@ export const sprites: Record<string, string[][]> = {
   face_alerta: face(['..kkkk', '.kkrrr', 'kkrrrr', 'krrrry', 'krryyy', 'krryyw', 'krrryy', 'krrrrr', 'kkRRRR', 'AAAAAA', 'AaaaAA', '.AAAAA']),
   legacy: [0, 1].map(t => legacy('run', { fans: true, leds: true }, t)),
   legacy_hang: [0, 1].map(t => legacy('hang', { fans: true, leds: true }, t)),
+  apt: [0, 1].map(t => recolor(legacy('run', { fans: true, leds: true }, t), APT_COLORS)),
+  apt_hang: [0, 1].map(t => recolor(legacy('hang', { fans: true, leds: true }, t), APT_COLORS)),
+  // Baliza C2: una antena sobre una caja, con el piloto rojo parpadeando.
+  baliza: [
+    mirror(['........', '.......r', '.......k', '......kk', '.......k', '.......k', '...kkkkk', '..kPPPPP', '..kPcccP', '..kPPPPP', '..kAAAAA']),
+    mirror(['........', '......rr', '.......k', '......kk', '.......k', '.......k', '...kkkkk', '..kPPPPP', '..kPcccP', '..kPPPPP', '..kAAAAA']),
+  ],
   // Se apaga por partes: primero los ventiladores, luego las luces y al final el monitor.
   legacy_off: [legacy('run', { fans: false, leds: true }, 0), legacy('run', { fans: false, leds: false }, 0), legacy('off', { fans: false, leds: false }, 0)],
   // Barba, gafas, cascos y sudadera.

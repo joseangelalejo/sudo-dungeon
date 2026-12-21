@@ -63,6 +63,10 @@ export interface EnemyDef {
   thief?: { steal: number; flee?: number };
   /** Jefe por fases: no se mueve hasta la última y no usa la ráfaga del jefe de siempre. */
   legacy?: LegacyDef;
+  /** Jefe con balizas C2: mientras queden `count` o menos sin cortar se cura `heal` (parte de su vida) por segundo y baliza, y si cae con alguna viva se levanta una vez con `revive` de su vida. */
+  beacons?: { count: number; heal: number; revive: number };
+  /** Es una baliza de un jefe: no ataca, y cortarla le quita curación y resurrección. */
+  beacon?: boolean;
   /** El otro jefe por fases: un núcleo que salta entre nodos. Comparte con `legacy` la parte de fases (`BossBase`). */
   orch?: OrchDef;
   /** No actúa por su cuenta: lo gobierna otro (las copias del Orquestador). */
@@ -350,6 +354,8 @@ export interface Enemy extends Pos {
   down?: number; risen?: boolean;
   /** Ladrón: créditos que lleva robados y segundos que le quedan de huida. */
   loot?: number; flee?: number;
+  /** Jefe con balizas: ya ha avisado de que las cortaste todas. */
+  cut?: boolean;
   /** Cuánto ha crecido y cuánto lleva acumulado para el siguiente tamaño. */
   size?: number; growth?: number;
   /** Pareja: uid del otro. `wire` es el reloj del cable (lo lleva el de uid menor) y `zapped` evita repetir la descarga. */

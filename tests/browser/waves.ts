@@ -102,3 +102,59 @@ export async function boss(s: Session) {
   const body = await page.locator('body').innerText();
   s.check(/oleada\s*5/i.test(body), `la oleada del jefe no ha empezado (${body.match(/oleada\s*\d+/i)?.[0] ?? 'nada'})`);
 }
+
+/** Una oleada concreta, en el nivel que le toca: cada tipo de bicho y cada jefe tiene que poder dibujarse. */
+export const tierSave = (n: number) => (): SaveData => {
+  const g = Game.create(sysadmin, sysadmin.classes[0].id, 11, undefined, undefined, true);
+  g.s.offer = null; delete g.s.picks;
+  Object.assign(g.s.arena!, { n, phase: 'rest', t: 0.5, todo: 0, cleared: n });
+  Object.assign(g.s.player, { hp: 9999, maxHp: 9999 });
+  g.s.enemies = [];
+  const s = emptySave(); s.updatedAt = 1; s.waveRun = g.s;
+  return s;
+};
+export const tier = (n: number) => async (s: Session) => {
+  const { page } = s;
+  await page.waitForSelector('.waves');
+  await page.locator('button.primary', { hasText: 'Continuar la Guardia' }).click();
+  await page.waitForSelector('canvas');
+  await wait(9000);
+  await s.shot(`oleadas-n${n + 1}`);
+  const body = await page.locator('body').innerText();
+  s.check(new RegExp(`oleada\\s*${n + 1}\\b`, 'i').test(body), `la oleada ${n + 1} no ha empezado (${body.match(/oleada\s*\d+/i)?.[0] ?? 'nada'})`);
+};
+
+/** Jugar de verdad varias oleadas seguidas (con un personaje que aguanta y pega fuerte): el reparto de parches y los reposos no pueden detenerse. */
+export const playSave = (): SaveData => {
+  const g = Game.create(sysadmin, sysadmin.classes[0].id, 13, undefined, undefined, true);
+  g.s.offer = null; delete g.s.picks;
+  Object.assign(g.s.arena!, { n: 0, phase: 'rest', t: 1 });
+  Object.assign(g.s.player, { hp: 99999, maxHp: 99999, atk: 400 });
+  const s = emptySave(); s.updatedAt = 1; s.waveRun = g.s;
+  return s;
+};
+export async function play(s: Session) {
+  const { page } = s;
+  await page.waitForSelector('.waves');
+  await page.locator('button.primary', { hasText: 'Continuar la Guardia' }).click();
+  await page.waitForSelector('canvas');
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  let top = 0, last = Date.now(), lastWave = 0, still = 0;
+  await page.mouse.move(cx + 60, cy); await page.mouse.down();
+  for (let t = 0; t < 400; t++) {
+    if (await page.locator('button.patch').count()) { await wait(700); await page.locator('button.patch').first().click().catch(() => {}); await page.mouse.move(cx + 60, cy); await page.mouse.down(); }
+    const a = t / 3; await page.mouse.move(cx + Math.cos(a) * 120, cy + Math.sin(a) * 90);
+    const m = (await page.locator('body').innerText()).match(/oleada\s*(\d+)/i);
+    const n = m ? Number(m[1]) : 0;
+    if (n > top) { top = n; last = Date.now(); }
+    if (n === 0 && !(await page.locator('canvas').first().count())) break;
+    if (Date.now() - last > 70000) { still = 1; break; }
+    await wait(250);
+  }
+  await page.mouse.up();
+  await s.shot('oleadas-juego');
+  const body = await page.locator('body').innerText();
+  s.check(!still, `la guardia se ha quedado parada en la oleada ${top} (HUD: ${body.match(/oleada[^\n]*/i)?.[0] ?? '?'}; ${body.match(/quedan \d+/i)?.[0] ?? ''})`);
+  s.check(top >= 3, `solo ha llegado a la oleada ${top}`);
+}

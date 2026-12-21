@@ -3,7 +3,7 @@ import { center, FLOOR, generate, WALL } from './map';
 import { int, pick, random } from './rng';
 import { forksOf, generateRoutes, inRoom, isShut, type RouteLayout } from './routes';
 import { FIREWALL_R, NOVA_REACH, NOVA_TIME, enemyZone, radiusOf, shotTravel, slamRadius, swingArc, thrustLength, touchCircle, touchSector, touchSegment, waveRadius } from './hitbox';
-import type { ActDef, ActFloor, ClassId, Door, EventDef, EventKind, EventTerms, EliteKind, Enemy, EnemyAct, EnemyAttack, Fork, GameEvent, GameState, Gear, Input, Lob, Mark, Pos, Projectile, Pulse, RoomKind, Theme, WeaponDef } from './types';
+import type { ActDef, ActFloor, ClassId, Door, EventDef, EventKind, EventTerms, EliteKind, Enemy, EnemyAct, EnemyDef, EnemyAttack, Fork, GameEvent, GameState, Gear, Input, Lob, Mark, Pos, Projectile, Pulse, RoomKind, Theme, WeaponDef } from './types';
 import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, gearTitle, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
 import { PERKS, carryCopy, type Campaign } from './meta';
@@ -395,6 +395,8 @@ export class Game {
     if (last) {
       const boss = this.spawn(floor ? this.act!.bossId : this.theme.bossId, mid(end)), room = rooms[rooms.length - 1];
       if (boss.boss) boss.boss.area = { x0: room.x, y0: room.y, x1: room.x + room.w, y1: room.y + room.h };
+      const beacons = this.enemyDef(boss).beacons;
+      if (beacons) this.placeBeacons(boss, room, beacons.count);
     }
     const total = 5 + s.floor * 2;
     if (floor) {
@@ -1160,6 +1162,14 @@ export class Game {
     this.show(burnt ? 'burn' : 'impact', e, { id: d.id, angle });
     if (e.boss) legacyPhase(this, e);
     if (e.hp > 0) return;
+    if (d.beacons && !e.risen && this.beaconsLeft()) {
+      // Persistencia: con una baliza viva, vuelve una vez. Cortarlas antes es la única forma de acabar con él.
+      e.risen = true; e.hp = Math.max(1, Math.round(e.maxHp * d.beacons.revive));
+      if (e.boss) { e.boss.shift = 1.4; e.boss.move = null; e.boss.rest = 1.5; }
+      this.s.projectiles = this.s.projectiles.filter(q => q.friendly);
+      this.show('text', e, { text: 'PERSISTENCIA' }); this.log('El APT se levanta: alguna baliza sigue viva.'); this.events.push('phase');
+      return;
+    }
     if (d.revive && !e.risen && !e.copy && e.down === undefined) return this.collapse(e);
     this.unlink(e);
     this.show('die', e, { id: d.id });
@@ -1167,6 +1177,7 @@ export class Game {
     this.s.kills++;
     this.events.push('kill');
     this.log(this.theme.text.killed(this.enemyName(e)));
+    if (d.beacon) this.show('text', e, { text: `Baliza cortada (${this.beaconsLeft()} más)` });
     // Las copias no dan experiencia ni botín: así no se pueden cultivar.
     const xp = e.copy ? 0 : d.xp * (e.elite ? ELITE_REWARD : 1);
     this.gainXp(xp);
@@ -1713,6 +1724,7 @@ export class Game {
       e.growth = (e.growth ?? 0) + DT;
       if (e.growth >= d.grow.every && !e.act) this.swell(e);
     }
+    if (d.beacons) this.beaconTick(e, d.beacons);
     if (d.legacy) { updateLegacy(this, e); return; }
     if (d.orch) { updateOrch(this, e); return; }
     if (d.inert) return;
@@ -1858,6 +1870,31 @@ export class Game {
       if (act.age < a.time && dist(before, e) > v * 0.3) return;
     }
     e.act = null; e.cooldown = a.recover * this.rest(e);
+  }
+
+  /** Las balizas C2 del APT: repartidas por la sala final, lejos de él y entre sí. */
+  private placeBeacons(boss: Enemy, room: { x: number; y: number; w: number; h: number }, count: number) {
+    const s = this.s, spots: Pos[] = [];
+    for (let y = room.y + 1; y < room.y + room.h - 1; y++) for (let x = room.x + 1; x < room.x + room.w - 1; x++) {
+      const at = { x: x + 0.5, y: y + 0.5 }, d = dist(at, boss);
+      if (d >= 3.5 && d <= 6.5 && this.fits(at.x, at.y, ENEMY_R)) spots.push(at);
+    }
+    const chosen: Pos[] = [];
+    while (chosen.length < count && spots.length) {
+      const at = spots.splice(int(s, 0, spots.length - 1), 1)[0];
+      if (chosen.every(o => dist(o, at) >= 3)) chosen.push(at);
+    }
+    for (const at of chosen) Object.assign(this.spawn('baliza', at), { awake: true });
+  }
+
+  /** Las balizas sin cortar del jefe. */
+  beaconsLeft() { return this.s.enemies.filter(o => this.enemyDef(o).beacon).length; }
+
+  /** Mientras haya balizas, el APT se cura. Al cortar la última, avisa. */
+  private beaconTick(e: Enemy, def: NonNullable<EnemyDef['beacons']>) {
+    const left = this.beaconsLeft();
+    if (left && e.awake && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * def.heal * left * DT);
+    if (!left && !e.cut) { e.cut = true; this.show('text', e, { text: 'Balizas cortadas' }); this.log('Las balizas C2 están cortadas: ya no se cura ni vuelve.'); }
   }
 
   /** Acto 3: algo de ruido sube la alerta. */

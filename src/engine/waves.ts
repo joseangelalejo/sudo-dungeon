@@ -17,6 +17,8 @@ const SPAWN_EVERY = 0.45, BORN = 0.9, SPAWN_GAP = 6.5;
 const BOSS_GROWTH = 0.4;
 /** Curación al terminar una oleada (parte de la integridad máxima). */
 const HEAL_PART = 0.25;
+/** Si la oleada no acaba porque quedan enemigos que no llegan hasta ti, a los LULL s se les trae junto a ti. */
+export const LULL = 20;
 
 export interface Arena {
   /** Oleada en curso (o la siguiente, en el descanso: empieza en 0). */
@@ -29,6 +31,8 @@ export interface Arena {
   boss: boolean;
   /** Oleadas superadas. */
   cleared: number;
+  /** Segundos que llevan sin entrar enemigos nuevos y sin acabarse la oleada. */
+  lull?: number;
 }
 
 export const waveSize = (n: number) => 4 + 2 * n;
@@ -130,6 +134,26 @@ export function step(g: Game) {
     a.t = SPAWN_EVERY;
   }
   if (a.todo === 0 && !s.enemies.length) finish(g);
+  else if (a.todo === 0) {
+    a.lull = (a.lull ?? 0) + 1 / 60;
+    if (a.lull >= LULL) { a.lull = 0; gather(g); }
+  } else a.lull = 0;
+}
+
+/** Los que quedan y no vienen (atascados, tras un pilar, fuera de alcance) reaparecen cerca, con su aviso: la oleada siempre puede acabar. */
+function gather(g: Game) {
+  const s = g.s, p = s.player;
+  const spots: Pos[] = [];
+  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
+    const at = { x: x + 0.5, y: y + 0.5 }, d = Math.hypot(at.x - p.x, at.y - p.y);
+    if (d >= 4.5 && d <= 8 && g.fits(at.x, at.y, 0.4)) spots.push(at);
+  }
+  for (const e of s.enemies) {
+    if (e.boss || !spots.length || Math.hypot(e.x - p.x, e.y - p.y) <= 8) continue;
+    const at = spots.splice(int(s, 0, spots.length - 1), 1)[0];
+    Object.assign(e, { x: at.x, y: at.y, awake: true, born: BORN, act: null, kx: 0, ky: 0, stun: 0 });
+    g.show('text', at, { text: 'refuerzo' });
+  }
 }
 
 export const newArena = (): Arena => ({ n: 0, phase: 'rest', t: FIRST_REST, todo: 0, elites: 0, boss: false, cleared: 0 });

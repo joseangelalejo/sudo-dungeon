@@ -97,3 +97,47 @@ describe('Playbook', () => {
     expect(PLAYBOOK_DROP).toBe(50);
   });
 });
+
+describe('El APT y las balizas C2', () => {
+  const boss = (seed = 5) => {
+    const g = soc(4, seed);
+    const apt = g.s.enemies.find(e => e.def === 'apt')!;
+    return { g, apt };
+  };
+  it('en la sala final hay 3 balizas lejos de él', () => {
+    const { g, apt } = boss();
+    const beacons = g.s.enemies.filter(e => e.def === 'baliza');
+    expect(beacons.length).toBe(3);
+    for (const b of beacons) expect(Math.hypot(b.x - apt.x, b.y - apt.y)).toBeGreaterThanOrEqual(3.4);
+  });
+  it('mientras haya balizas se cura; sin ellas no', () => {
+    const { g, apt } = boss();
+    Object.assign(apt, { awake: true, born: 0 }); apt.boss!.shift = 0;
+    apt.hp = apt.maxHp * 0.8; const before = apt.hp;
+    run(g, 3);
+    expect(apt.hp).toBeGreaterThan(before);
+    g.s.enemies = g.s.enemies.filter(e => e.def !== 'baliza');
+    const mid = apt.hp;
+    run(g, 3);
+    expect(apt.hp).toBeLessThanOrEqual(mid);
+  });
+  it('con alguna baliza viva se levanta una vez al 30 %; con todas cortadas cae', () => {
+    const { g, apt } = boss();
+    Object.assign(apt, { awake: true, born: 0 }); apt.boss!.shift = 0; apt.boss!.phase = 3;
+    apt.hp = 1; (g as any).strike(apt, 99999, true);
+    expect(g.s.status).toBe('playing');
+    expect(apt.risen).toBe(true);
+    expect(apt.hp).toBeCloseTo(apt.maxHp * 0.3, -1);
+    // Cortadas las balizas, el siguiente golpe lo remata y se gana el acto.
+    g.s.enemies = g.s.enemies.filter(e => e.def !== 'baliza');
+    apt.boss!.shift = 0; apt.hp = 1; (g as any).strike(apt, 99999, true);
+    expect(g.s.status).toBe('won');
+  });
+  it('cortar todas las balizas antes lo deja caer a la primera', () => {
+    const { g, apt } = boss(8);
+    g.s.enemies = g.s.enemies.filter(e => e.def !== 'baliza');
+    Object.assign(apt, { awake: true, born: 0 }); apt.boss!.shift = 0; apt.boss!.phase = 3;
+    apt.hp = 1; (g as any).strike(apt, 99999, true);
+    expect(g.s.status).toBe('won');
+  });
+});

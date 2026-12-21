@@ -233,7 +233,7 @@ function saveProgress(now: boolean) {
 /** Sonido, estadísticas y guardado a partir de lo ocurrido en el motor. */
 function drain() {
   if (!game) return;
-  fx.push(game, game.fx.splice(0));
+  try { fx.push(game, game.fx.splice(0)); } catch (error) { console.error(error); }
   const events = new Set(game.events); game.events = [];
   events.forEach(e => audio.sfx(e));
   const over = events.has('death') || events.has('win');
@@ -634,6 +634,11 @@ store.onSync(() => { const el = document.querySelector('.sync'); if (el) el.text
 let view: View = { camX: 0, camY: 0 }, last = 0, accumulator = 0, freeze = 0;
 /** Simulación a paso fijo, independiente de los hercios de la pantalla. */
 function loop(now: number) {
+  // Un fallo al dibujar un efecto no puede dejar el juego parado: se anota y el siguiente fotograma sigue.
+  try { frame(now); } catch (error) { console.error(error); }
+  requestAnimationFrame(loop);
+}
+function frame(now: number) {
   const elapsed = Math.min(0.1, (now - last) / 1000); last = now;
   pollGamepad(now);
   if (screen === 'base') base?.frame(now, elapsed);
@@ -663,7 +668,6 @@ function loop(now: number) {
     paintBoss();
     battle(now);
   }
-  requestAnimationFrame(loop);
 }
 app.textContent = 'Cargando…';
 store.onAchievement(announce);

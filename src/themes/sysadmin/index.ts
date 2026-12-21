@@ -218,9 +218,24 @@ export const sysadmin: Theme = {
       melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.3, recover: 0.7 } },
     { id: 'falso', name: 'Falso positivo', sprite: 'falso', behaviour: 'ambush', disguise: 'backup', actOnly: true, hp: 16, atk: 11, def: 1, xp: 10, minFloor: 1, speed: 3.8,
       melee: { kind: 'lunge', reach: 2.6, speed: 8.5, time: 0.34, windup: 0.42, recover: 0.8 } },
-    // El jefe del acto 3. De momento pelea como un jefe corriente.
-    { id: 'apt', name: 'El APT', sprite: 'ransomware', behaviour: 'boss', actOnly: true, hp: 560, atk: 16, def: 3, xp: 100, minFloor: 1, speed: 1.6,
-      melee: { kind: 'slam', radius: 1.9, windup: 0.6, recover: 0.9 } },
+    // La baliza C2 del APT: no ataca. Hay que cortarla (matarla) antes de rematarlo.
+    { id: 'baliza', name: 'Baliza C2', sprite: 'baliza', behaviour: 'chase', actOnly: true, inert: true, beacon: true, hp: 40, atk: 0, def: 0, xp: 0, minFloor: 1, speed: 0,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.4, windup: 1, recover: 1 } },
+    // El jefe del acto 3. Pelea con la mecánica de El Legacy (los mismos avisos y la misma geometría) y añade las balizas.
+    { id: 'apt', name: 'El APT', sprite: 'apt', behaviour: 'boss', actOnly: true, hp: 560, atk: 15, def: 3, xp: 100, minFloor: 1, speed: 0,
+      melee: { kind: 'slam', radius: 2.3, windup: 0.75, recover: 1 },
+      beacons: { count: 3, heal: 0.0035, revive: 0.3 },
+      legacy: {
+        at: [0.65, 0.3], names: ['Reconocimiento', 'Movimiento lateral', 'Persistencia'],
+        body: 1.05, hurt: 1.3, shift: 1.2, rest: [1.4, 1.25, 1.0], crawl: 0.6,
+        tray: { aim: 0.75, lock: 0.3, out: 0.26, hold: 0.8, back: 0.35, length: 6.5, width: 0.8 },
+        print: { warn: 0.55, bursts: 3, count: 6, spread: 1.9, speed: 5.8, range: 10.5 },
+        whip: { windup: 0.7, radius: 2.4, near: 2 },
+        strips: { warn: 0.85, live: 0.45, width: 1.2, period: 2.6 },
+        summon: { open: 0.8, max: 2, id: 'phishing' },
+        hang: { every: 3, time: 2.2, bonus: 0.25 },
+        ring: { charge: 1.0, speed: 4.4, width: 0.45, gap: 1.05, reach: 11 },
+      } },
     { id: 'legacy', name: 'El Legacy', sprite: 'legacy', behaviour: 'boss', actOnly: true, hp: 480, atk: 14, def: 3, xp: 80, minFloor: 1, speed: 0,
       // No pelea cuerpo a cuerpo: sus ataques están en `legacy`.
       melee: { kind: 'slam', radius: 2.3, windup: 0.75, recover: 1 },

@@ -148,3 +148,20 @@ describe('oleada de jefe', () => {
     expect(alarm!.targets?.length).toBeGreaterThan(0);
   });
 });
+
+describe('oleada atascada', () => {
+  it('si quedan enemigos que no llegan hasta ti, a los 20 s aparecen cerca y la oleada puede acabar', () => {
+    const g = Game.create(sysadmin, sysadmin.classes[0].id, 3, undefined, undefined, true);
+    g.s.offer = null; delete g.s.picks;
+    Object.assign(g.s.arena!, { n: 1, phase: 'fight', todo: 0, t: 0 });
+    g.s.enemies = [];
+    const p = g.s.player;
+    const far = g.spawn('bug', { x: p.x + 11, y: p.y });
+    Object.assign(far, { awake: true, born: 0, stun: 99999 });
+    const start = Math.hypot(far.x - p.x, far.y - p.y);
+    for (let i = 0; i < 60 * 19; i++) { g.step({ ...IDLE }); g.fx.length = 0; g.events = []; }
+    expect(Math.hypot(far.x - p.x, far.y - p.y)).toBeGreaterThanOrEqual(start - 0.5);
+    for (let i = 0; i < 60 * 3; i++) { g.step({ ...IDLE }); g.fx.length = 0; g.events = []; }
+    expect(Math.hypot(far.x - p.x, far.y - p.y)).toBeLessThan(8.5);
+  });
+});

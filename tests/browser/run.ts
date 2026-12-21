@@ -50,6 +50,8 @@ const WITH_ACT: typeof SCENARIOS = [
   { id: 'oleadas-caida', save: waves.menuSave, run: waves.death },
   { id: 'oleadas-cambio', save: waves.changeSave, run: waves.change },
   { id: 'oleadas-jefe', save: waves.bossSave, run: waves.boss },
+  { id: 'oleadas-juego', save: waves.playSave, run: waves.play },
+  ...[2, 5, 7, 9, 14, 24].map(n => ({ id: `oleadas-n${n + 1}`, save: waves.tierSave(n), run: waves.tier(n) })),
   { id: 'mando-menu', save: pad.menuSave, run: pad.menu },
   { id: 'mando-juego', save: pad.playSave, run: pad.play },
   { id: 'mando-volumen', save: pad.playSave, run: pad.sliders },
