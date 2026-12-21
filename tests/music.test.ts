@@ -17,7 +17,8 @@ describe('música', () => {
   const { menu, classic, floors, boss, win, lose } = MUSIC;
   const cloud = MUSIC.acts![2];
   const loops = Object.entries({ menu, classic, boss, ...Object.fromEntries(floors.map((f, n) => [`piso ${n + 1}`, f])),
-    'jefe del acto 2': cloud.boss, ...Object.fromEntries(cloud.floors.map((f, n) => [`acto 2, piso ${n + 1}`, f])) });
+    'jefe del acto 2': cloud.boss, ...Object.fromEntries(cloud.floors.map((f, n) => [`acto 2, piso ${n + 1}`, f])),
+    'jefe del acto 3': MUSIC.acts![3].boss, ...Object.fromEntries(MUSIC.acts![3].floors.map((f, n) => [`acto 3, piso ${n + 1}`, f])) });
   it.each(loops)('el tema «%s» está bien escrito y tarda en repetirse', (_, song) => {
     expect(() => bars(song)).not.toThrow();
     expect(songSeconds(song)).toBeGreaterThanOrEqual(38);

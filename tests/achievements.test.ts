@@ -29,11 +29,11 @@ describe('logros', () => {
   });
   it('actos, mejoras y tickets cuentan', () => {
     const s = fresh();
-    s.profile.acts = { 1: { deepest: 5, wins: 1 }, 2: { deepest: 3, wins: 1 } };
+    s.profile.acts = { 1: { deepest: 5, wins: 1 }, 2: { deepest: 3, wins: 1 }, 3: { deepest: 4, wins: 1 } };
     s.profile.upgrades = { hp: 3, cpu: 2 } as never;
     const story = storyOf(s.profile); story.done = ['a', 'b', 'c', 'd', 'e', 'INC-0000']; keep(s.profile, story);
     const ids = award(defs, s.meta, s.profile).map(d => d.id);
-    expect(ids).toEqual(expect.arrayContaining(['nube', 'nube_victoria', 'mejoras_5', 'tickets_5', 'inc_0000']));
+    expect(ids).toEqual(expect.arrayContaining(['nube', 'nube_victoria', 'soc', 'soc_victoria', 'mejoras_5', 'tickets_5', 'inc_0000']));
     expect(ids).not.toContain('tickets_10');
   });
   it('el secreto está marcado como tal', () => {

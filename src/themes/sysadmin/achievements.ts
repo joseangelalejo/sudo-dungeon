@@ -18,6 +18,8 @@ export const achievements: AchievementDef[] = [
   { id: 'mejoras_5', name: 'Presupuesto aprobado', desc: 'Compra 5 mejoras de la base.', done: c => upgrades(c) >= 5 },
   { id: 'nube', name: 'Subida a la nube', desc: 'Entra en el acto 2.', act2: true, done: c => c.profile.acts?.[2] !== undefined },
   { id: 'nube_victoria', name: 'Orquestación completada', desc: 'Termina el acto 2.', act2: true, done: c => wins(c, 2) >= 1 },
+  { id: 'soc', name: 'Turno en el SOC', desc: 'Entra en el acto 3.', act3: true, done: c => c.profile.acts?.[3] !== undefined },
+  { id: 'soc_victoria', name: 'Amenaza persistente, ya no', desc: 'Termina el acto 3 venciendo al APT.', act3: true, done: c => wins(c, 3) >= 1 },
   { id: 'oleada_10', name: 'Guardia de fin de semana', desc: 'Supera 10 oleadas en la Guardia 24/7.', done: c => (c.profile.waves?.best ?? 0) >= 10 },
   { id: 'oleada_25', name: 'Uptime del 99,99 %', desc: 'Supera 25 oleadas en la Guardia 24/7.', done: c => (c.profile.waves?.best ?? 0) >= 25 },
   { id: 'tickets_5', name: 'Bandeja casi a cero', desc: 'Resuelve 5 tickets.', story: true, done: c => tickets(c) >= 5 },

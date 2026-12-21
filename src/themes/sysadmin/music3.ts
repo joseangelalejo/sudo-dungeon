@@ -32,7 +32,7 @@ const MONITORES: Song = {
 /** Piso 2, «Bandeja de incidentes»: tickets que se apilan. En mi menor, con un bajo que no para. */
 const BANDEJA: Song = {
   bpm: 112,
-  order: ['cola', 'urgente', 'cola', 'urgente'],
+  order: ['cola', 'urgente', 'cola', 'urgente', 'cola', 'urgente'],
   tone: { leadVol: 0.07, leadCut: 2400, bass: 'square', bassVol: 0.45, pad: 0.9, echo: 0.8 },
   parts: {
     cola: {
@@ -68,7 +68,7 @@ const FORENSE: Song = {
     cadena: {
       chords: ['D3 F3 A3', 'D3 F3 A3', 'Bb2 D3 F3', 'A2 C#3 E3'],
       bass: ['D2 . . D2 . . D2 . D2 . . A1 . . D2 .', 'D2 . . D2 . . D2 . D2 . . A1 . . D2 .', 'Bb1 . . Bb1 . . Bb1 . Bb1 . . F1 . . Bb1 .', 'A1 . . A1 . . A1 . A1 . . E2 . . A1 .'],
-      lead: ['A4 . . D5 . . F5 . . . . . A5 . . .', 'A4 . . D5 . . F5 . . . . . D6 . . .', 'F4 . . Bb4 . . D5 . . . . . . F5 . . .', 'E4 . . A4 . . C#5 . . . . . E5 . . .'],
+      lead: ['A4 . . D5 . . F5 . . . . . A5 . . .', 'A4 . . D5 . . F5 . . . . . D6 . . .', 'F4 . . Bb4 . . D5 . . . . . F5 . . .', 'E4 . . A4 . . C#5 . . . . . E5 . . .'],
       click: ['x...x...x...x...'], hat: ['..o...o...o...o.'],
       warKick: ['x.......x.......'], warSnare: ['....x.......x...'], warHat: ['x.o.x.o.x.o.x.o.'], arp: [0, 1, 2, 1],
     },
@@ -78,7 +78,7 @@ const FORENSE: Song = {
 /** Piso 4, «Sala de guerra»: todos a la vez. En do menor y más deprisa. */
 const GUERRA: Song = {
   bpm: 124,
-  order: ['mapa', 'contraataque', 'mapa', 'contraataque'],
+  order: ['mapa', 'contraataque', 'mapa', 'contraataque', 'mapa', 'contraataque'],
   tone: { leadVol: 0.07, leadCut: 2500, bass: 'square', bassVol: 0.5, pad: 0.9, echo: 0.9 },
   parts: {
     mapa: {
@@ -101,7 +101,7 @@ const GUERRA: Song = {
 /** El APT: paciente, sigiloso y de pronto en todas partes. En fa sostenido menor. */
 const APT: Song = {
   bpm: 138,
-  order: ['intrusion', 'persistencia', 'intrusion', 'baliza'],
+  order: ['intrusion', 'persistencia', 'intrusion', 'baliza', 'persistencia', 'baliza'],
   tone: { leadVol: 0.08, leadCut: 2600, bass: 'square', bassVol: 0.55, pad: 1, echo: 1.1 },
   parts: {
     intrusion: {

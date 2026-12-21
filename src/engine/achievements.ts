@@ -15,6 +15,7 @@ export interface AchievementDef {
   secret?: boolean;
   /** Solo existe si el acto 2 / la historia están compilados. */
   act2?: boolean;
+  act3?: boolean;
   story?: boolean;
   done(c: AchievementCtx): boolean;
 }
