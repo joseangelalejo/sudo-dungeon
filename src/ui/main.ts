@@ -481,7 +481,7 @@ function update(force = false) {
   if (!game || screen !== 'game') return;
   const s = game.s, p = s.player;
   if (touch) { touch.update(game); updateOverlay(); return; }
-  const key = JSON.stringify([p.hp, p.maxHp, p.cpu, p.maxCpu, p.xp, p.level, p.gear, p.bag?.length, p.patches?.length, p.inventory, s.coins, game.attackPower, game.defense, s.floor, s.status, s.arena?.n, s.arena?.phase, s.arena ? s.arena.todo + s.enemies.length : 0, s.log.slice(-6), game.onStairs, game.nearShop, game.nearCoffee, game.nearTerminal, paused]);
+  const key = JSON.stringify([p.hp, p.maxHp, p.cpu, p.maxCpu, p.xp, p.level, p.gear, p.bag?.length, p.patches?.length, p.inventory, s.coins, game.attackPower, game.defense, s.floor, s.status, s.arena?.n, s.arena?.phase, s.act === 3 ? Math.floor(s.alert ?? 0) : -1, s.arena ? s.arena.todo + s.enemies.length : 0, s.log.slice(-6), game.onStairs, game.nearShop, game.nearCoffee, game.nearTerminal, paused]);
   if (!force && key === hudKey) { updateOverlay(); return; }
   hudKey = key;
   const stacks = game.stacks;
@@ -489,7 +489,7 @@ function update(force = false) {
   gearButton.append(h('span', {}, `🎒 Equipo${game.bag.length ? ` (${game.bag.length} en mochila)` : ''}`), h('kbd', {}, 'I'));
   hud.replaceChildren(
     h('h2', { className: 'dymo' }, s.arena ? `${game.cls.name}, nivel ${p.level}, ${theme.waves!.bar(Math.max(1, s.arena.n), s.arena.todo + s.enemies.length)}` : `${game.cls.name}, nivel ${p.level}, piso ${s.floor}/${floorCount()}`),
-    h('div', { className: 'meters' }, meter(theme.words.hp, p.hp, p.maxHp, 'hp'), meter(theme.words.energy, p.cpu, p.maxCpu, 'cpu'), meter('Experiencia', p.xp, game.xpNeeded, 'xp')),
+    h('div', { className: 'meters' }, meter(theme.words.hp, p.hp, p.maxHp, 'hp'), meter(theme.words.energy, p.cpu, p.maxCpu, 'cpu'), meter('Experiencia', p.xp, game.xpNeeded, 'xp'), ...(s.act === 3 && !s.arena ? [meter('Alerta', Math.floor(s.alert ?? 0), 100, `alert${(s.alert ?? 0) >= 75 ? ' hot' : ''}`)] : [])),
     h('p', { className: 'gear' }, summary()),
     explain(gearButton, loadoutText()),
     h('div', { className: 'skills' }, ...game.cls.skills.map((k, i) => {

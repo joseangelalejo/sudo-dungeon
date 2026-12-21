@@ -231,7 +231,13 @@ if (process.env.WAVES) {
       const cleared: number[] = []; let secs = 0, alive = 0;
       for (let seed = 1; seed <= N; seed++) {
         const g = Game.create(sysadmin, c.id, seed, w.id, undefined, true);
-        for (let t = 0; t < LIMIT && g.s.status === 'playing'; t++) { g.step(think(g, careful)); g.events = []; g.fx = []; if (seed === 1 && t % 15 === 0) snap(g, `oleadas-${c.id}`); }
+        let last = '', since = 0;
+        for (let t = 0; t < LIMIT && g.s.status === 'playing'; t++) {
+          g.step(think(g, careful)); g.events = []; g.fx = []; if (seed === 1 && t % 15 === 0) snap(g, `oleadas-${c.id}`);
+          // Detector de atascos: la misma oleada y fase más de 3 minutos, o un descanso que no termina.
+          const a = g.s.arena!, key = `${a.n}:${a.phase}`;
+          if (key !== last) { last = key; since = t; } else if (t - since === 60 * (a.phase === 'rest' ? 20 : 180)) console.log(`  ATASCO ${c.id}/${w.id} semilla ${seed}: oleada ${a.n} ${a.phase}, todo ${a.todo}, elige ${g.s.offer?.length ?? 0}, quedan ${g.s.enemies.map(e => `${e.def}${e.born ? '(nace)' : ''}${e.awake ? '' : '(dormido)'}@${e.x.toFixed(0)},${e.y.toFixed(0)}`).join(' ')}`);
+        }
         if (g.s.status === 'playing') alive++;
         cleared.push(g.s.arena!.cleared); secs += g.seconds;
       }

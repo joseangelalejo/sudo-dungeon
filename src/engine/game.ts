@@ -44,6 +44,10 @@ export const COFFEE_HEAL = 0.4;
 export const SCRIPT_RISK = 0.3, SCRIPT_COINS = 12, SCRIPT_COINS_FLOOR = 6, SCRIPT_ZOMBIES = 2;
 export const USB_RISK = 1 / 3, USB_LUCK = 8;
 export const PORT_COST = 0.3, DISK_SHARDS = 3;
+/** Acto 3: la barra de Alerta. Sube sola con enemigos despiertos y con ruido; a ALERT_MAX se produce el Escalado y vuelve a ALERT_RESET. */
+export const ALERT_MAX = 100, ALERT_RESET = 40, ALERT_COMBAT = 1.1, ALERT_CHEST = 8, ALERT_TERMINAL = 10, ALERT_SKILL = 5;
+/** Playbook: lo que baja la alerta, lo que cuesta en integridad y la alerta mínima para que sirva. */
+export const PLAYBOOK_DROP = 50, PLAYBOOK_COST = 0.15, PLAYBOOK_MIN = 30;
 /** Cifrado: tamaño del escudo respecto a su vida. */
 export const CIPHER_GUARD = 0.4;
 /** Turbo: cuánto más corre y cuánto menos descansa. El aviso antes de golpear no cambia. */
@@ -283,7 +287,7 @@ export class Game {
     const swap = id === 'migration' ? this.migrationTarget() : null, last = p.patches?.[p.patches.length - 1];
     return {
       risk: id === 'script' ? SCRIPT_RISK : id === 'usb' ? USB_RISK : id === 'secret' ? SECRET_RISK : 0,
-      coins, heal: p.maxHp - p.hp, cost: Math.min(p.hp - 1, Math.round(p.hp * PORT_COST)),
+      coins, heal: p.maxHp - p.hp, cost: Math.min(p.hp - 1, Math.round(p.hp * (id === 'playbook' ? PLAYBOOK_COST : PORT_COST))),
       lose: s.coins ?? 0, shards: DISK_SHARDS, stage,
       piece: swap ? this.gearName(swap.gear) : '', patch: last ? this.patchDef(last).name : '',
     };
@@ -292,6 +296,7 @@ export class Game {
   eventBlocked(id: EventKind): string | null {
     const text = this.theme.ui.terminal;
     if (id === 'backup' && this.s.player.hp >= this.s.player.maxHp) return text.full;
+    if (id === 'playbook' && (this.s.alert ?? 0) < PLAYBOOK_MIN) return 'La alerta está tan baja que no hay nada que automatizar.';
     if (id === 'rmrf' && !(this.s.player.patches ?? []).length) return text.noPatches;
     if (id === 'port' || id === 'rmrf') {
       const patches = this.s.player.patches ?? [];
@@ -445,7 +450,8 @@ export class Game {
     // En el último piso no hay siguiente en el que cobrarse el disco.
     const pool = this.theme.events.filter(e => e.id !== 'pipeline' && (e.act === undefined || e.act === s.act)).map(e => e.id).filter(id => id !== 'disk' || s.floor < this.floors);
     const fresh = pool.filter(id => !seen.includes(id));
-    const id = pick(s, fresh.length ? fresh : pool);
+    // En el acto 3 la mitad de las terminales ofrecen un Playbook: es lo que baja la alerta.
+    const id: EventKind = s.act === 3 && pool.includes('playbook') && random(s) < 0.5 ? 'playbook' : pick(s, fresh.length ? fresh : pool);
     s.events = [...seen, id];
     return id;
   }
@@ -572,7 +578,9 @@ export class Game {
       case 'secret': s.coins = (s.coins ?? 0) + terms.coins; if (bad) arrive([this.act!.eventFoes.secret ?? 'waf']); break;
       case 'migration': this.migrate(); break;
       case 'rmrf': this.dropLastPatch(); s.offer = offerPatches(this.theme, s); break;
+      case 'playbook': p.hp -= terms.cost; s.alert = Math.max(0, (s.alert ?? 0) - PLAYBOOK_DROP); break;
     }
+    if (def.id !== 'playbook') this.noise(ALERT_TERMINAL);
     door.done = true;
     const outcome = bad ? def.lost ?? def.won(terms) : def.won(terms);
     this.log(outcome);
@@ -833,6 +841,7 @@ export class Game {
     for (const e of [...s.enemies]) this.updateEnemy(e);
     legacyPush(this);
     this.updateLobs();
+    this.updateAlert();
     this.updateCables();
     updateBotnets(this);
     updateLanes(this);
@@ -1269,8 +1278,8 @@ export class Game {
   /** Lo que ganas al eliminar a un enemigo. */
   private reward(e: Enemy, xp: number) {
     const s = this.s, p = s.player, coins = e.copy ? 0 : Math.max(1, Math.round(xp / 3));
-    s.coins! += coins;
-    if (coins) this.show('coins', e, { value: coins });
+    s.coins! += coins + (e.loot ?? 0);
+    if (coins + (e.loot ?? 0)) this.show('coins', e, { value: coins + (e.loot ?? 0) });
     const leech = this.effect('leech'), siphon = this.effect('siphon');
     const heal = (leech < 0 ? 0 : EFFECTS.leech.heal[leech]) + PATCHES.vampire * this.patch('vampire');
     if (heal && p.hp > 0) p.hp = Math.min(p.maxHp, p.hp + heal);
@@ -1296,6 +1305,7 @@ export class Game {
       this.log(this.theme.text.chest(coins));
       this.show('chest', c, { value: coins });
       this.events.push('chest');
+      this.noise(ALERT_CHEST);
     }
   }
 
@@ -1563,6 +1573,7 @@ export class Game {
     this.log(this.theme.text.cast(k.name));
     this.show('skill', p, { id: k.kind, text: k.name, targets: struck, angle, value: healed });
     this.events.push('skill');
+    this.noise(ALERT_SKILL);
     if (k.kind === 'rewind') this.events.push('rewind');
     return true;
   }
@@ -1720,6 +1731,7 @@ export class Game {
     const range = dist(e, p), sight = lineOfSight(s, e, p);
     const toPlayer = unit(p.x - e.x, p.y - e.y);
 
+    if (e.flee !== undefined) { this.fleeStep(e, r, toPlayer); return; }
     if (d.behaviour === 'boss') {
       const before = e.special;
       e.special -= DT;
@@ -1848,10 +1860,67 @@ export class Game {
     e.act = null; e.cooldown = a.recover * this.rest(e);
   }
 
+  /** Acto 3: algo de ruido sube la alerta. */
+  noise(n: number) { if (this.s.act === 3 && this.s.mode !== 'waves') this.s.alert = Math.min(ALERT_MAX, (this.s.alert ?? 0) + n); }
+
+  /** Acto 3: la alerta sube mientras haya enemigos despiertos y, al llegar al máximo, entra un pelotón. */
+  private updateAlert() {
+    const s = this.s;
+    if (s.act !== 3 || s.mode === 'waves' || s.status !== 'playing' || this.floorDef?.finalRoom) return;
+    if (s.enemies.some(e => e.awake && !e.born && e.down === undefined && !this.enemyDef(e).inert && this.enemyDef(e).behaviour !== 'boss')) s.alert = Math.min(ALERT_MAX, (s.alert ?? 0) + ALERT_COMBAT * DT);
+    if ((s.alert ?? 0) >= ALERT_MAX) this.escalate();
+  }
+
+  /** El Escalado: en el piso 1 llegan dos enemigos normales; después, uno de élite con su escolta. Avisan antes de poder golpear. */
+  private escalate() {
+    const s = this.s, p = s.player, soft = s.floor <= 1, count = soft ? 2 : 3, born: Pos[] = [];
+    s.alert = ALERT_RESET;
+    const pool = this.floorDef!.pool.filter(id => { const d = this.theme.enemies.find(x => x.id === id)!; return d.behaviour !== 'ambush' && !d.link && !d.botnet && !d.scaler; });
+    const spots: Pos[] = [];
+    for (let y = 1; y < s.h - 1; y++) for (let x = 1; x < s.w - 1; x++) {
+      const at = { x: x + 0.5, y: y + 0.5 }, d = dist(at, p);
+      if (d >= 5 && d <= 12 && this.fits(at.x, at.y, ENEMY_R)) spots.push(at);
+    }
+    for (let n = 0; n < count && spots.length;) {
+      const at = spots.splice(int(s, 0, spots.length - 1), 1)[0];
+      const e = this.spawn(pick(s, pool), at);
+      Object.assign(e, { awake: true, born: INCIDENT_WARN });
+      born.push(at);
+      if (!n && !soft) {
+        const def = this.enemyDef(e);
+        this.promote(e, pick(s, this.theme.elites.map(x => x.id).filter(k => (k !== 'persist' || def.behaviour !== 'spreader') && (k !== 'replica' || !(def.revive || def.link)))));
+        this.announce(e);
+      }
+      n++;
+    }
+    this.show('incident', p, { text: this.theme.ui.escalateShout ?? '¡ESCALADO!', targets: born });
+    this.log(this.theme.ui.escalateLog ?? 'La alerta se escala: llega un pelotón.');
+    this.events.push('incident');
+  }
+
+  /** Ladrón huyendo con tus créditos: se aleja y, si nadie lo alcanza a tiempo, se esfuma con ellos. */
+  private fleeStep(e: Enemy, r: number, toPlayer: Pos) {
+    const d = this.enemyDef(e);
+    e.flee = (e.flee ?? 0) - DT;
+    if (e.flee <= 0) {
+      this.show('text', e, { text: 'se escapa' });
+      this.s.enemies = this.s.enemies.filter(o => o !== e);
+      return;
+    }
+    this.slide(e, -toPlayer.x * d.speed * 1.25 * DT, -toPlayer.y * d.speed * 1.25 * DT, r);
+  }
+
   private strikePlayer(e: Enemy) {
     const d = this.enemyDef(e);
     const p = this.s.player;
-    if (!this.hit(this.enemyPower(d.atk + (d.grow?.atk ?? 0) * (e.size ?? 0)), this.enemyName(e)) || d.behaviour !== 'drainer') return;
+    if (!this.hit(this.enemyPower(d.atk + (d.grow?.atk ?? 0) * (e.size ?? 0)), this.enemyName(e))) return;
+    if (d.thief && (this.s.coins ?? 0) > 0 && !e.loot) {
+      const taken = Math.min(this.s.coins!, d.thief.steal + this.s.floor * 2);
+      this.s.coins! -= taken; e.loot = taken;
+      if (d.thief.flee) e.flee = d.thief.flee;
+      this.show('text', p, { text: `-${taken} créditos` });
+    }
+    if (d.behaviour !== 'drainer') return;
     const taken = Math.min(DRAIN, p.cpu);
     if (taken) { p.cpu -= taken; this.show('drain', p, { value: taken }); }
   }

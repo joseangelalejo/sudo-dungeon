@@ -86,7 +86,7 @@ export function touchHud(canvas: HTMLCanvasElement, actions: HudActions): TouchH
       hp.set(p.hp, p.maxHp); cpu.set(p.cpu, p.maxCpu);
       xp.style.width = `${(p.xp / game.xpNeeded) * 100}%`;
       const wave = s.arena ? `Oleada ${Math.max(1, s.arena.n)}` : `Piso ${s.floor}/${game.floors}`;
-      const place = `${wave}|Nivel ${p.level}|◈ ${s.coins}`;
+      const place = `${wave}${s.act === 3 && !s.arena ? ` ⚠${Math.floor((s.alert ?? 0) / 5) * 5}%` : ''}|Nivel ${p.level}|◈ ${s.coins}`;
       if (where.dataset.text !== place) { where.dataset.text = place; where.replaceChildren(...place.split('|').map(t => h('span', {}, t))); }
       where.setAttribute('aria-label', `${s.arena ? wave : `Piso ${s.floor}`}, nivel ${p.level}, ${s.coins} ${theme.ui.coins.toLowerCase()}`);
       stairs.hidden = !(game.onStairs && !s.arena && s.status === 'playing');

@@ -59,6 +59,8 @@ export interface EnemyDef {
   revive?: { after: number; hp: number; remains: number };
   /** Cada `every` s despierto crece un tamaño, hasta `stages` más: suma `hp` (parte de la inicial), `atk` y `size` al cuerpo y al golpe. */
   grow?: { every: number; stages: number; hp: number; atk: number; size: number };
+  /** Al herirte te quita `steal` créditos (más el piso) y, si `flee`, huye con ellos esos segundos: matarlo los devuelve; si escapa, se pierden. */
+  thief?: { steal: number; flee?: number };
   /** Jefe por fases: no se mueve hasta la última y no usa la ráfaga del jefe de siempre. */
   legacy?: LegacyDef;
   /** El otro jefe por fases: un núcleo que salta entre nodos. Comparte con `legacy` la parte de fases (`BossBase`). */
@@ -219,7 +221,7 @@ export interface PatchDef { id: string; kind: PatchKind; name: string; desc: str
 /** Salas entre las que se elige en una bifurcación: armario con dos cajas, máquina expendedora, incidente, café o terminal. */
 export type RoomKind = 'stash' | 'shop' | 'incident' | 'coffee' | 'event' | 'pipeline';
 /** Lo que puede haber en una terminal sin bloquear. Las reglas dependen de `id`; los textos son de la ambientación. */
-export type EventKind = 'script' | 'backup' | 'port' | 'disk' | 'usb' | 'pipeline' | 'migration' | 'secret' | 'rmrf';
+export type EventKind = 'script' | 'backup' | 'port' | 'disk' | 'usb' | 'pipeline' | 'migration' | 'secret' | 'rmrf' | 'playbook';
 /** Las cifras de un suceso, para anunciarlas antes de elegir. `risk` es la probabilidad de que salga mal. */
 export interface EventTerms {
   risk: number; coins: number; heal: number; cost: number; lose: number; shards: number;
@@ -301,6 +303,8 @@ export interface ThemeUi {
   rooms: Record<RoomKind, string>;
   /** Los gritos al abrirse y cerrarse un incidente, y las dos cosas que se pueden hacer en la sala del café. */
   incidentShout: string; resolvedShout: string;
+  /** Acto 3: el grito y el aviso del Escalado. */
+  escalateShout?: string; escalateLog?: string;
   /** Pipeline: el grito al lanzar cada oleada y al superarla (build, test, deploy). */
   pipelineShout: [string, string, string]; pipelineDone: [string, string, string];
   /** La ventana de la terminal. `idle`: motivos por los que un suceso no se puede aceptar ahora. */
@@ -344,6 +348,8 @@ export interface Enemy extends Pos {
   copy?: boolean; born?: number;
   /** Restos: segundos que faltan para que se levante. `risen`: ya se ha levantado una vez. */
   down?: number; risen?: boolean;
+  /** Ladrón: créditos que lleva robados y segundos que le quedan de huida. */
+  loot?: number; flee?: number;
   /** Cuánto ha crecido y cuánto lleva acumulado para el siguiente tamaño. */
   size?: number; growth?: number;
   /** Pareja: uid del otro. `wire` es el reloj del cable (lo lleva el de uid menor) y `zapped` evita repetir la descarga. */
@@ -431,6 +437,8 @@ export interface GameState {
   wave?: Wave | null;
   /** Acto al que pertenece el intento (sin esto, los cinco pisos de siempre) y lo que está cayendo. */
   act?: number; lobs?: Lob[]; lanes?: Lane[];
+  /** Acto 3: la barra de Alerta (0 a 100). */
+  alert?: number;
   /** Bifurcaciones del piso y qué has elegido en cada una. */
   routes?: Routes;
   /** Monedas del intento y moneda permanente ganada en él (`banked`: la parte ya sumada al perfil). */
