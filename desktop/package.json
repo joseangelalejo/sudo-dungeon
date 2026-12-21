@@ -8,7 +8,8 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "pack": "electron-builder --dir"
+    "pack": "electron-builder --dir",
+    "dist:win": "electron-builder --win zip --x64"
   },
   "build": {
     "appId": "dev.joseangelinfra.sudodungeon",
@@ -17,17 +18,28 @@
       "main.cjs",
       "preload.cjs",
       "package.json",
-      "app/**"
+      "app/**",
+      "build/icon.png"
     ],
     "directories": {
       "output": "release"
     },
     "linux": {
-      "target": "dir"
+      "target": "dir",
+      "icon": "build/icon.png"
     },
     "win": {
-      "target": "dir"
-    }
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "icon": "build/icon.png"
   },
   "devDependencies": {
     "electron": "^43.0.0",
