@@ -29,6 +29,10 @@ import * as fx from './fx';
 import * as store from './store';
 import { AROUND, covers, mapPanel, paintMap } from './minimap';
 import { coffeePanel, gearPanel, itemText, patchPanel, shopPanel, shopState, terminalPanel, type PanelActions } from './panels';
+import { inject } from '@vercel/analytics';
+
+// Estadísticas de visitas de Vercel: solo en la web alojada en Vercel (ni en itch.io ni en el escritorio) y sin datos personales.
+if (!DESKTOP && (location.hostname === 'sudodungeon.miniserver.online' || location.hostname.endsWith('.vercel.app'))) inject();
 
 const button = (label: string, onclick: () => void, className = '', title = '') =>
   h('button', { type: 'button', className, title, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); audio.unlock(); onclick(); } }, label);
