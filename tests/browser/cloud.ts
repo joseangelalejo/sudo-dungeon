@@ -11,8 +11,8 @@ import { at, open } from './saves';
 import { written } from './stairs';
 
 const cls = sysadmin.classes[0];
-function cloudGame(floor = 1, seed = 21) {
-  const g = Game.create(sysadmin, cls.id, seed, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act: 2, routes: true });
+function cloudGame(floor = 1, seed = 21, act = 2) {
+  const g = Game.create(sysadmin, cls.id, seed, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act, routes: true });
   g.s.offer = null; delete g.s.picks;
   for (let f = 2; f <= floor; f++) { g.s.floor = f; g.buildFloor(); }
   return g;
@@ -21,24 +21,24 @@ const wrap = (g: Game): SaveData => ({ ...emptySave(), updatedAt: 1, actRun: g.s
 const tough = (g: Game) => Object.assign(g.s.player, { hp: 999, maxHp: 999 });
 
 /** Un piso de verdad, con el jugador junto a quien lo presenta. */
-export const floorSave = (floor: number) => () => {
-  const g = cloudGame(floor), s = g.s, id = sysadmin.acts![1].floors[floor - 1].signature.id;
+export const floorSave = (floor: number, act = 2) => () => {
+  const g = cloudGame(floor, 21, act), s = g.s, id = sysadmin.acts![act - 1].floors[floor - 1].signature.id;
   const who = s.enemies.find(e => e.def === id)!;
   const spot = [[-2.5, 0], [2.5, 0], [0, 2.5], [0, -2.5], [-1.5, 0], [1.5, 0], [0, 1.5], [0, -1.5], [0, 0]].map(([x, y]) => ({ x: who.x + x, y: who.y + y })).find(p => g.fits(p.x, p.y, 0.3))!;
   tough(g); at(g, spot.x, spot.y);
   return wrap(g);
 };
-export const floorRun = (floor: number) => async (s: Session) => {
+export const floorRun = (floor: number, act = 2) => async (s: Session) => {
   await s.press('.menu > button.primary');
   await s.page.waitForSelector('.board');
   await wait(900);
   await inside(s, ['.floorcard'], 'cartel del piso');
-  await s.shot(`nube-piso${floor}-cartel`);
+  await s.shot(`${act === 2 ? 'nube' : 'soc'}-piso${floor}-cartel`);
   await wait(3800);
-  await noSideScroll(s, `piso ${floor} del acto 2`);
-  await s.shot(`nube-piso${floor}`);
+  await noSideScroll(s, `piso ${floor} del acto ${act}`);
+  await s.shot(`${act === 2 ? 'nube' : 'soc'}-piso${floor}`);
   const save = await s.saved();
-  s.check(save.actRun?.act === 2 && save.actRun.floor === floor && !save.run, 'el intento del acto 2 no sigue en su hueco');
+  s.check(save.actRun?.act === act && save.actRun.floor === floor && !save.run, `el intento del acto ${act} no sigue en su hueco`);
 };
 
 /** Una sala abierta con lo que se pida. */

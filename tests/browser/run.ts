@@ -82,6 +82,7 @@ SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.
   ...(process.env.VITE_ACT2 !== '0'
     ? [{ id: 'actos-cerrado', save: acts.shutSave, run: acts.shut }, { id: 'actos-elegir', save: acts.beatenSave, run: acts.choose },
       ...[1, 2, 3, 4].map(n => ({ id: `nube-piso${n}`, save: cloud.floorSave(n), run: cloud.floorRun(n) })),
+      ...(process.env.VITE_ACT3 !== '0' ? [1, 2, 3, 4].map(n => ({ id: `soc-piso${n}`, save: cloud.floorSave(n, 3), run: cloud.floorRun(n, 3) })) : []),
       { id: 'nube-bots', save: cloud.botsSave, run: cloud.showcase('bots', 8, 330) },
       { id: 'nube-waf', save: cloud.wafSave, run: cloud.showcase('waf', 4, 500) },
       { id: 'nube-eco', save: cloud.echoSave, run: cloud.walkThen('eco', 10, 140) },

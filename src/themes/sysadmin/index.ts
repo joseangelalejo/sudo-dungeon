@@ -1,6 +1,7 @@
 import { MELEE_REACH, SWING_TIME, shotRadius } from '../../engine/hitbox';
 import type { Theme, WeaponDef } from '../../engine/types';
 import { ACT2 } from './act2';
+import { ACT3 } from './act3';
 import { story } from './story';
 import { achievements } from './achievements';
 
@@ -206,6 +207,19 @@ export const sysadmin: Theme = {
     // Copia del Orquestador: no actúa sola, solo lanza el haz con él y revienta pronto.
     { id: 'orchcopy', name: 'Copia del Orquestador', sprite: 'orch', behaviour: 'chase', actOnly: true, inert: true, hp: 10, atk: 0, def: 0, xp: 0, minFloor: 1, speed: 0,
       size: { body: 0.55, hurt: 0.8 }, melee: { kind: 'bite', offset: 0.5, radius: 0.4, windup: 0.5, recover: 1 } },
+    // Los del acto 3, «El SOC».
+    { id: 'phishing', name: 'Phishing', sprite: 'phishing', behaviour: 'shooter', actOnly: true, hp: 10, atk: 8, def: 0, xp: 9, minFloor: 1, speed: 2.2,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.4, recover: 0.8 },
+      shot: { windup: 0.55, recover: 1.1, range: 6.5, speed: 5.5 } },
+    { id: 'lateral', name: 'Movimiento lateral', sprite: 'lateral', behaviour: 'chase', actOnly: true, hp: 14, atk: 10, def: 0, xp: 11, minFloor: 1, speed: 2.6,
+      melee: { kind: 'lunge', reach: 3, speed: 9, time: 0.3, windup: 0.45, recover: 0.9 } },
+    { id: 'exfil', name: 'Exfiltrador', sprite: 'exfil', behaviour: 'chase', actOnly: true, hp: 10, atk: 6, def: 0, xp: 8, minFloor: 1, speed: 3.4,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.3, recover: 0.7 } },
+    { id: 'falso', name: 'Falso positivo', sprite: 'falso', behaviour: 'ambush', disguise: 'backup', actOnly: true, hp: 16, atk: 11, def: 1, xp: 10, minFloor: 1, speed: 3.8,
+      melee: { kind: 'lunge', reach: 2.6, speed: 8.5, time: 0.34, windup: 0.42, recover: 0.8 } },
+    // El jefe del acto 3. De momento pelea como un jefe corriente.
+    { id: 'apt', name: 'El APT', sprite: 'ransomware', behaviour: 'boss', actOnly: true, hp: 560, atk: 16, def: 3, xp: 100, minFloor: 1, speed: 1.6,
+      melee: { kind: 'slam', radius: 1.9, windup: 0.6, recover: 0.9 } },
     { id: 'legacy', name: 'El Legacy', sprite: 'legacy', behaviour: 'boss', actOnly: true, hp: 480, atk: 14, def: 3, xp: 80, minFloor: 1, speed: 0,
       // No pelea cuerpo a cuerpo: sus ataques están en `legacy`.
       melee: { kind: 'slam', radius: 2.3, windup: 0.75, recover: 1 },
@@ -262,7 +276,7 @@ export const sysadmin: Theme = {
         forks: [[['shop', 'coffee']], [['shop', 'event']], [['shop', 'incident']], [['shop', 'stash']]],
         signature: { id: 'dependency', count: 4 }, pool: ['miner', 'tape', 'leak'], elites: [1, 2], shop: true, shards: 4, finalRoom: { w: 12, h: 9 } },
     ],
-  }, ACT2],
+  }, ACT2, ACT3],
   // Terminal sin bloquear. Siempre se enseña qué se puede ganar y perder antes de ejecutar nada.
   events: [
     { id: 'script', name: 'Script sin comentarios', line: 'Un script llamado arregla_todo.sh. Nadie firma.',

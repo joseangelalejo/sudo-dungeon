@@ -1,4 +1,4 @@
-/** Los ambientes de los actos: cuatro del acto 1 y cuatro del acto 2. La partida clásica sigue con el sótano de scenery.ts. */
+/** Los ambientes de los actos: cuatro de cada uno de los actos 1, 2 y 3. La partida clásica sigue con el sótano de scenery.ts. */
 import { WALL } from '../../engine/map';
 import type { GameState } from '../../engine/types';
 import { ART, disc, line, makeCanvas, noise } from '../../ui/pixel';
@@ -282,7 +282,99 @@ const control: Style = {
   mood: { near: 'rgba(210,240,255,.12)', mid: 'rgba(70,120,190,.10)', far: 'rgba(4,10,24,.62)' },
 };
 
-const STYLES: Record<string, Style> = { wiring, tapes, cooling, unlisted, dmz, containers, replica, control };
+
+// ---------- Acto 3, «El SOC» ----------
+const blinker = (color: string, n: number) => (kind: number, x: number, y: number, now: number): Light[] =>
+  Array.from({ length: n }, (_, u) => u).filter(u => noise(x, y, u + 70) > 0.3 && Math.floor(now / (260 + noise(x, y, u) * 800) + u) % 4 !== 0)
+    .map(u => ({ x: x * ART + 3 + u * 4, y: y * ART + 5 + Math.floor(noise(x, y, u + 74) * 4) * 2, color }));
+
+const monitores: Style = {
+  floors: ['#262b36', '#232833', '#292e39', '#20252f'], grain: ['#1b1f28', '#3a4152'], shadow: '4,6,14',
+  top: '#0d1018', speck: '#151a26', edge: ['#5b6b86', '#2b3447'], lip: '#8a9bb8', front: '#161b28',
+  floor({ rect, x, y, px, py, seed, open }) {
+    rect(px, py, ART, 1, '#1b1f28'); rect(px, py, 1, ART, '#1b1f28');
+    const r = noise(x, y, seed + 31);
+    if (!open(0, -1) && r < 0.45) { rect(px + 2, py + 4, ART - 4, 1, '#3a4152'); rect(px + 2, py + 7, ART - 4, 1, '#3a4152'); } // regleta de cables
+    else if (r < 0.06) { rect(px + 5, py + 5, 6, 4, '#15181f'); rect(px + 6, py + 6, 4, 2, '#e4533f'); } // piloto de una torre apagada
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.75) { // fila de monitores con gráficas y un aviso rojo
+      rect(px + 1, py + 3, 14, 12, '#2b3447'); rect(px + 2, py + 4, 12, 10, '#05070c');
+      for (let u = 0; u < 5; u++) rect(px + 3 + u * 2, py + 12 - Math.floor(noise(x * 3 + u, y, 5) * 6), 1, 1 + Math.floor(noise(x * 3 + u, y, 5) * 6), '#3fe07a');
+      if (noise(x, y, 33) > 0.45) rect(px + 11, py + 5, 2, 2, '#e4533f');
+    } else { // pantalla grande con una alerta abierta
+      rect(px + 1, py + 3, 14, 12, '#8a9bb8'); rect(px + 2, py + 4, 12, 10, '#2a0b0b');
+      rect(px + 4, py + 6, 8, 1, '#e4533f'); rect(px + 4, py + 8, 6, 1, '#e4533f'); rect(px + 4, py + 10, 7, 1, '#7a2a24');
+    }
+  },
+  lights: blinker('#e4533f', 4),
+  mood: { near: 'rgba(255,120,100,.09)', mid: 'rgba(70,90,150,.10)', far: 'rgba(2,4,12,.68)' },
+};
+
+const bandeja: Style = {
+  floors: ['#8b8e96', '#858890', '#91949c', '#7f828a'], grain: ['#6f727a', '#a7aab2'], shadow: '16,14,20',
+  top: '#2c2a33', speck: '#38353f', edge: ['#a39bb5', '#58526a'], lip: '#d8d3e2', front: '#403c4c',
+  floor({ rect, x, y, px, py, seed }) {
+    rect(px, py, ART, 1, '#6f727a'); rect(px, py, 1, ART, '#6f727a');
+    const r = noise(x, y, seed + 32);
+    if (r < 0.08) { rect(px + 3, py + 4, 9, 7, '#f1e9d2'); rect(px + 4, py + 6, 7, 1, '#b5ab98'); rect(px + 4, py + 8, 5, 1, '#b5ab98'); } // papel en el suelo
+    else if (r < 0.11) { rect(px + 4, py + 3, 8, 9, '#fbd34a'); rect(px + 5, py + 5, 6, 1, '#b88c1c'); } // pegatina caída
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.7) { // tablón de corcho lleno de tickets
+      rect(px + 1, py + 3, 14, 12, '#8a5230'); rect(px + 2, py + 4, 12, 10, '#b97656');
+      for (let v = 0; v < 2; v++) for (let u = 0; u < 3; u++) rect(px + 3 + u * 4, py + 5 + v * 5, 3, 4, noise(x * 3 + u, y + v, 6) > 0.5 ? '#fbd34a' : '#fff3da');
+    } else { // archivador con etiquetas
+      rect(px + 2, py + 3, 12, 13, '#a39bb5');
+      for (let v = 0; v < 3; v++) { rect(px + 3, py + 4 + v * 4, 10, 3, '#58526a'); rect(px + 6, py + 5 + v * 4, 4, 1, '#fff3da'); }
+    }
+  },
+  lights: () => [],
+  mood: { near: 'rgba(255,236,200,.10)', mid: 'rgba(120,110,150,.09)', far: 'rgba(8,6,14,.60)' },
+};
+
+const forense: Style = {
+  floors: ['#b9cfd0', '#b2c9ca', '#c0d6d7', '#abc2c3'], grain: ['#8fa9aa', '#dcecec'], shadow: '8,24,26',
+  top: '#12292b', speck: '#1a3a3d', edge: ['#7fc9c9', '#2f6e70'], lip: '#e6f6f6', front: '#1c3d40',
+  floor({ rect, x, y, px, py, seed, open }) {
+    rect(px, py, ART, 1, '#8fa9aa'); rect(px, py, 1, ART, '#8fa9aa');
+    const r = noise(x, y, seed + 33);
+    if (!open(0, -1) && r < 0.35) { rect(px + 1, py + 3, ART - 2, 3, '#e6f6f6'); rect(px + 1, py + 6, ART - 2, 1, '#8fa9aa'); } // banco de trabajo
+    else if (r < 0.07) { rect(px + 4, py + 4, 8, 8, 'rgba(255,255,255,.35)'); rect(px + 6, py + 6, 4, 4, '#e4533f'); } // bolsa de pruebas
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.7) { // estantería de bolsas numeradas
+      rect(px + 1, py + 3, 14, 13, '#0e2224');
+      for (let v = 0; v < 3; v++) { rect(px + 1, py + 6 + v * 4, 14, 1, '#7fc9c9'); for (let u = 0; u < 3; u++) rect(px + 2 + u * 4, py + 3 + v * 4, 3, 3, noise(x * 3 + u, y + v, 7) > 0.6 ? '#e4533f' : '#e6f6f6'); }
+    } else { // panel con una lupa y una huella
+      rect(px + 2, py + 3, 12, 13, '#e6f6f6'); rect(px + 4, py + 5, 6, 6, '#12292b'); rect(px + 5, py + 6, 4, 4, '#7fc9c9'); rect(px + 10, py + 11, 3, 1, '#12292b');
+    }
+  },
+  lights: blinker('#59e0e8', 3),
+  mood: { near: 'rgba(200,255,250,.12)', mid: 'rgba(60,140,150,.10)', far: 'rgba(2,14,16,.64)' },
+};
+
+const guerra: Style = {
+  floors: ['#2b1a1d', '#281719', '#2e1d20', '#251517'], grain: ['#1b0f11', '#4a2a2e'], shadow: '14,2,4',
+  top: '#150a0c', speck: '#22100f', edge: ['#c05a4a', '#5e2620'], lip: '#e4a49a', front: '#2a1215',
+  floor({ rect, x, y, px, py, seed }) {
+    rect(px, py, ART, 1, '#1b0f11'); rect(px, py, 1, ART, '#1b0f11');
+    const r = noise(x, y, seed + 34);
+    if (r < 0.09) { rect(px + 7, py + 3, 2, 10, '#5e2620'); rect(px + 3, py + 7, 10, 2, '#5e2620'); } // marca de cruz en el suelo
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.65) { // mapa del mundo con puntos rojos
+      rect(px + 1, py + 3, 14, 12, '#3a1b1e'); rect(px + 2, py + 4, 12, 10, '#12090a');
+      for (let u = 0; u < 4; u++) rect(px + 3 + Math.floor(noise(x * 5 + u, y, 8) * 9), py + 5 + Math.floor(noise(x * 5 + u, y, 9) * 7), 2, 2, '#e4533f');
+    } else { // reloj de pared con la hora de la alerta
+      rect(px + 3, py + 3, 10, 10, '#e4a49a'); rect(px + 4, py + 4, 8, 8, '#12090a'); rect(px + 8, py + 5, 1, 4, '#fff3da'); rect(px + 8, py + 8, 3, 1, '#fff3da');
+    }
+  },
+  lights: blinker('#ff5a43', 4),
+  mood: { near: 'rgba(255,90,70,.12)', mid: 'rgba(120,30,30,.12)', far: 'rgba(8,0,2,.72)' },
+};
+
+const STYLES: Record<string, Style> = { wiring, tapes, cooling, unlisted, dmz, containers, replica, control, monitores, bandeja, forense, guerra };
 const floorId = (s: GameState) => actOf(sysadmin, s.act)?.floors[s.floor - 1]?.id ?? 'wiring';
 const styleOf = (s: GameState) => STYLES[floorId(s)] ?? wiring;
 const seedOf = (s: GameState) => s.floor * 97 + (s.seed & 1023);

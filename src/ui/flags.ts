@@ -8,6 +8,8 @@ export const ACT_ENABLED = import.meta.env.VITE_ACT1 !== '0';
  * juego no lo conoce y un intento suyo guardado se conserva sin tocarlo.
  */
 export const ACT2_ENABLED = import.meta.env.VITE_ACT2 !== '0';
+/** El acto 3 («El SOC») se abre al vencer a El Orquestador. Con `VITE_ACT3=0` (o sin el acto 2) no existe. */
+export const ACT3_ENABLED = ACT2_ENABLED && import.meta.env.VITE_ACT3 !== '0';
 /**
  * Salas y rutas del acto (entrega 3): los pisos nuevos se crean con bifurcaciones. Con `VITE_ROUTES=0` se
  * compila sin ellas. Las puertas de un intento guardado que ya las tenga funcionan siempre.

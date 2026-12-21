@@ -197,6 +197,26 @@ export const sprites: Record<string, string[][]> = {
   ],
   // El Orquestador: un núcleo redondo con el LED en el centro (la interfaz lo pinta: fijo en el auténtico, parpadeando en las copias).
   orch: [0, 1].map(orchCore),
+  // Phishing: un sobre con la solapa roja y un anzuelo colgando.
+  phishing: [
+    mirror(['........', '........', '.aaaaaaa', '.aRwwwww', '.awRwwww', '.awwRwww', '.awwwRww', '.awwwwRR', '.awwwwww', '.aaaaaaa', '.......y', '.......y', '......yy', '.......y']),
+    mirror(['........', '........', '........', '.aaaaaaa', '.aRwwwww', '.awRwwww', '.awwRwww', '.awwwRww', '.awwwwRR', '.awwwwww', '.aaaaaaa', '.......y', '......yy', '.......y']),
+  ],
+  // Movimiento lateral: una figura encapuchada con dos ojos cian.
+  lateral: [
+    mirror(['........', '....pppp', '...pppPP', '..pppPPP', '..ppkkkk', '..ppkcck', '..ppkkkk', '..pppppp', '..PpppPP', '..PPpPPP', '...PPPPP', '....P..P']),
+    mirror(['........', '........', '....pppp', '...pppPP', '..pppPPP', '..ppkkkk', '..ppkcck', '..ppkkkk', '..pppppp', '..PpppPP', '...PPPPP', '...PP..P']),
+  ],
+  // Exfiltrador: un saco verde con una moneda y patitas.
+  exfil: [
+    mirror(['........', '.....kkk', '......gg', '....gggg', '...ggggg', '..gggyyy', '..ggyYYy', '..gggyyy', '..ggggGg', '...GGGGG', '....G..G']),
+    mirror(['........', '........', '.....kkk', '......gg', '....gggg', '...ggggg', '..gggyyy', '..ggyYYy', '..gggyyy', '...GGGGG', '...GG..G']),
+  ],
+  // Falso positivo: un triángulo de aviso amarillo con su exclamación.
+  falso: [
+    mirror(['........', '.......y', '......yy', '.....yyy', '....yyyy', '...yyykk', '...yyykk', '..yyyyyk', '..yyyykk', '.yyyyyyy', 'YYYYYYYY']),
+    mirror(['........', '........', '.......y', '......yy', '.....yyy', '....yyyy', '...yyykk', '...yyykk', '..yyyyyk', '..yyyykk', '.YYYYYYY']),
+  ],
   // Pod: una cápsula naranja con su ojo.
   pod: [
     mirror(['........', '........', '..OOOOOO', '.OoooooO', '.Ookwkkk', '.OokkkkO', '.OoooooO', '.OyyyyyO', '..OOOOOO', '..k....k']),
