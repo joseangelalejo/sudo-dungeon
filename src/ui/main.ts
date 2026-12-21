@@ -32,7 +32,7 @@ import { coffeePanel, gearPanel, itemText, patchPanel, shopPanel, shopState, ter
 import { inject } from '@vercel/analytics';
 
 // Estadísticas de visitas de Vercel: solo en la web alojada en Vercel (ni en itch.io ni en el escritorio) y sin datos personales.
-if (!DESKTOP && (location.hostname === 'sudodungeon.miniserver.online' || location.hostname.endsWith('.vercel.app'))) inject();
+if (!DESKTOP && (location.hostname === 'sudodungeon.miniserver.online' || location.hostname === 'sudodungeon.joseangelinfra.dev' || location.hostname.endsWith('.vercel.app'))) inject();
 
 const button = (label: string, onclick: () => void, className = '', title = '') =>
   h('button', { type: 'button', className, title, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); audio.unlock(); onclick(); } }, label);
