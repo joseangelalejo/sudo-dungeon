@@ -61,7 +61,7 @@ export async function withPage(browser: Browser, device: Device, scenario: strin
   const where = `${scenario} · ${device.name}`;
   const check = (ok: boolean, what: string) => { checks++; if (!ok) failures.push(`${where}: ${what}`); };
   const errors: string[] = [];
-  page.on('pageerror', e => errors.push(e.message));
+  page.on('pageerror', e => errors.push(e.stack ?? e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('dialog', d => void d.accept());
   if (save) await context.addInitScript(([key, value]) => {

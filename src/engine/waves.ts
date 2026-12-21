@@ -79,7 +79,7 @@ export function begin(g: Game) {
     const boss = g.spawn(g.theme.bossId, at);
     const grown = Math.round(boss.maxHp * (1 + BOSS_GROWTH * (a.n / BOSS_EVERY - 1)));
     Object.assign(boss, { hp: grown, maxHp: grown, awake: true, born: BORN * 1.6 });
-    g.show('incident', at, { text: g.theme.waves!.bossShout });
+    g.show('incident', at, { text: g.theme.waves!.bossShout, targets: [at] });
   }
   g.show('text', s.player, { text: g.theme.waves!.start(a.n) });
   g.log(a.boss ? g.theme.waves!.bossLog(a.n) : g.theme.waves!.startLog(a.n));
@@ -90,6 +90,7 @@ export function begin(g: Game) {
 function finish(g: Game) {
   const s = g.s, a = s.arena!, p = s.player;
   a.cleared = a.n; a.phase = 'rest'; a.t = REST_TIME;
+  const before = p.hp;
   p.hp = Math.min(p.maxHp, p.hp + Math.ceil(p.maxHp * HEAL_PART));
   p.cpu = p.maxCpu;
   s.projectiles = []; s.lobs = [];
@@ -101,7 +102,8 @@ function finish(g: Game) {
   }
   g.offerPick();
   g.log(g.theme.waves!.cleared(a.n));
-  g.show('rest', p, { text: g.theme.waves!.cleared(a.n) });
+  // El efecto «rest» dibuja un hilo hasta `targets[0]` y el número `value`: sin ellos la interfaz falla y se para el juego.
+  g.show('rest', p, { text: g.theme.waves!.cleared(a.n), value: p.hp - before, targets: [{ x: p.x, y: p.y }] });
   g.events.push('resolved');
 }
 

@@ -48,6 +48,8 @@ const WITH_ACT: typeof SCENARIOS = [
   { id: 'logros-cartel', run: medals.toast },
   { id: 'oleadas', save: waves.menuSave, run: waves.run },
   { id: 'oleadas-caida', save: waves.menuSave, run: waves.death },
+  { id: 'oleadas-cambio', save: waves.changeSave, run: waves.change },
+  { id: 'oleadas-jefe', save: waves.bossSave, run: waves.boss },
   { id: 'mando-menu', save: pad.menuSave, run: pad.menu },
   { id: 'mando-juego', save: pad.playSave, run: pad.play },
   { id: 'mando-volumen', save: pad.playSave, run: pad.sliders },

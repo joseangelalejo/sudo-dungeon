@@ -1,3 +1,4 @@
+import { Game } from '../../src/engine/game';
 import { emptySave, waveRunOf, type SaveData } from '../../src/engine/save';
 import { sysadmin } from '../../src/themes/sysadmin';
 import { noSideScroll, wait, type Session } from './lib';
@@ -52,4 +53,52 @@ export async function death(s: Session) {
   const saved = await s.saved();
   s.check((saved?.profile.waves?.runs ?? 0) >= 4, 'no cuenta la partida terminada');
   s.check(!saved?.waveRun, 'queda guardado un intento muerto');
+}
+
+/** Una guardia a punto de cerrar la oleada 2: tras elegir parche y el reposo debe arrancar la 3 (cambio de nivel) sin quedarse parada. */
+export const changeSave = (): SaveData => {
+  const g = Game.create(sysadmin, sysadmin.classes[0].id, 7, undefined, undefined, true);
+  g.s.offer = null; delete g.s.picks;
+  Object.assign(g.s.arena!, { n: 2, phase: 'fight', todo: 0, cleared: 1 });
+  g.s.enemies = [];
+  const s = emptySave(); s.updatedAt = 1; s.waveRun = g.s;
+  return s;
+};
+export async function change(s: Session) {
+  const { page } = s;
+  await page.waitForSelector('.waves');
+  await page.locator('button.primary', { hasText: 'Continuar la Guardia' }).click();
+  await page.waitForSelector('canvas');
+  await page.waitForSelector('button.patch', { timeout: 8000 });
+  await wait(700);
+  await page.locator('button.patch').first().click();
+  await wait(1500);
+  await s.shot('oleadas-cambio-reposo');
+  const rest = await page.evaluate(() => document.body.innerText.match(/oleada\s*\d+/i)?.[0] ?? '');
+  await wait(14000);
+  await s.shot('oleadas-cambio-oleada');
+  const body = await page.locator('body').innerText();
+  s.check(/oleada\s*3/i.test(body), `la oleada 3 no ha empezado tras el reposo (HUD: ${rest} → ${body.match(/oleada\s*\d+/i)?.[0] ?? 'nada'})`);
+  const saved = await page.evaluate(() => JSON.stringify(Object.keys(localStorage)));
+  s.check(!!saved, 'sin guardado');
+}
+
+/** La oleada 5 trae al jefe: su aviso no puede romper el dibujo. */
+export const bossSave = (): SaveData => {
+  const g = Game.create(sysadmin, sysadmin.classes[0].id, 7, undefined, undefined, true);
+  g.s.offer = null; delete g.s.picks;
+  Object.assign(g.s.arena!, { n: 4, phase: 'rest', t: 1, todo: 0, cleared: 4 });
+  g.s.enemies = [];
+  const s = emptySave(); s.updatedAt = 1; s.waveRun = g.s;
+  return s;
+};
+export async function boss(s: Session) {
+  const { page } = s;
+  await page.waitForSelector('.waves');
+  await page.locator('button.primary', { hasText: 'Continuar la Guardia' }).click();
+  await page.waitForSelector('canvas');
+  await wait(3500);
+  await s.shot('oleadas-jefe');
+  const body = await page.locator('body').innerText();
+  s.check(/oleada\s*5/i.test(body), `la oleada del jefe no ha empezado (${body.match(/oleada\s*\d+/i)?.[0] ?? 'nada'})`);
 }

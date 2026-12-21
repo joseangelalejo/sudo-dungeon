@@ -120,3 +120,31 @@ describe('Guardia 24/7: guardado', () => {
     g.s.arena!.cleared = 3; trackWaves(p, g.s, true); expect(p.waves).toEqual({ best: 7, runs: 1 });
   });
 });
+
+describe('cambio de oleada', () => {
+  it('el efecto del descanso lleva todo lo que la interfaz necesita para dibujarlo', () => {
+    const g = Game.create(sysadmin, sysadmin.classes[0].id, 3, undefined, undefined, true);
+    g.s.offer = null; delete g.s.picks;
+    Object.assign(g.s.arena!, { n: 1, phase: 'fight', todo: 0 });
+    g.s.enemies = [];
+    g.fx.length = 0;
+    g.step({ ...IDLE });
+    const rest = g.fx.find(f => f.kind === 'rest');
+    expect(rest).toBeTruthy();
+    expect(rest!.targets?.length).toBeGreaterThan(0);
+    expect(typeof rest!.value).toBe('number');
+  });
+});
+
+describe('oleada de jefe', () => {
+  it('el aviso de la oleada del jefe lleva los puntos que la interfaz dibuja', () => {
+    const g = Game.create(sysadmin, sysadmin.classes[0].id, 3, undefined, undefined, true);
+    g.s.offer = null; delete g.s.picks;
+    Object.assign(g.s.arena!, { n: 4, phase: 'rest', t: 0.01, todo: 0 });
+    g.fx.length = 0;
+    g.step({ ...IDLE });
+    const alarm = g.fx.find(f => f.kind === 'incident');
+    expect(alarm).toBeTruthy();
+    expect(alarm!.targets?.length).toBeGreaterThan(0);
+  });
+});
