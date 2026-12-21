@@ -21,6 +21,7 @@ import { clearTrail, draw, snapshot, sprite, TILE, type View } from './render';
 import { fitView, setViewSize, viewSize, WIDE } from './view';
 import { hitStop } from './feel';
 import { h, icon } from './dom';
+import { achievementsPanel, announce } from './achievements';
 import { touchHud, type TouchHud } from './touch-hud';
 import * as controls from './controls';
 import { itemSlot } from './input-rules';
@@ -368,6 +369,7 @@ function menu() {
     h('div', { className: 'classes' }, ...theme.classes.map(classCard)),
     h('p', { className: 'stats' }, `Partidas: ${m.runs}   Victorias: ${m.wins}   Eliminados: ${m.kills}   Mejor piso: ${m.bestFloor}   ${theme.ui.shards}: ${store.data.profile.shards ?? 0}`),
     accountPanel(),
+    achievementsPanel(theme.achievements ?? [], store.data.profile),
     h('section', { className: 'card help' }, h('h2', {}, 'Cómo se juega'),
       h('ul', { className: 'keys' }, ...(touchQuery.matches ? TOUCH_HELP : KEYS).map(([keys, text]) => h('li', {}, ...keys.map(k => h('kbd', {}, k)), h('span', {}, text)))),
       h('p', {}, theme.ui.helpNote)),
@@ -642,4 +644,5 @@ function loop(now: number) {
   requestAnimationFrame(loop);
 }
 app.textContent = 'Cargando…';
+store.onAchievement(announce);
 void store.load().finally(() => { audio.setSong(music.menu); render(); requestAnimationFrame(loop); });

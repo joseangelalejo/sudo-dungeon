@@ -29,6 +29,8 @@ export interface Profile {
   last?: 'dead' | 'won';
   /** Avance en cada acto, por su número: el piso más hondo al que has llegado y las veces que lo has terminado. */
   acts?: Record<string, { deepest: number; wins: number }>;
+  /** Ids de los logros conseguidos (ver achievements.ts). */
+  achievements?: string[];
 }
 export interface SaveData {
   version: number; updatedAt: number; meta: Meta; profile: Profile; run: GameState | null;

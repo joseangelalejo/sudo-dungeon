@@ -314,6 +314,8 @@ export interface Theme {
   acts?: ActDef[];
   /** Tickets de la campaña; sin ellos no hay misiones. */
   story?: ThemeStory;
+  /** Logros de la ambientación. */
+  achievements?: import('./achievements').AchievementDef[];
   classes: ClassDef[]; enemies: EnemyDef[]; items: ItemDef[]; elites: EliteDef[];
   effects: EffectDef[]; patches: PatchDef[];
   events: EventDef[];

@@ -40,6 +40,11 @@ const keys = await page.evaluate(() => Object.keys((window as any).sdDesktop.fil
 check(keys.includes('sd-save:~guest'), 'la partida no se recupera al reiniciar');
 const inLocal = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('sd-save')));
 check(inLocal.length === 0, `la partida también está en localStorage (${inLocal})`);
+// Los logros ya conseguidos están en la partida, el puente de Steam existe y no lanza sin Steam.
+check(await page.evaluate(() => typeof (window as any).sdDesktop.unlock === 'function'), 'no existe sdDesktop.unlock');
+check(await page.evaluate(() => { try { (window as any).sdDesktop.unlock('primera_guardia'); return true; } catch { return false; } }), 'unlock lanza sin Steam');
+const achieved = JSON.parse(await page.evaluate(() => (window as any).sdDesktop.files['sd-save:~guest'])).profile.achievements;
+check(Array.isArray(achieved) && achieved.includes('primera_guardia'), `la partida no guarda el logro (${achieved})`);
 await second.close();
 
 rmSync(data, { recursive: true, force: true });

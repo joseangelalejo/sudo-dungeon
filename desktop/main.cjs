@@ -23,6 +23,26 @@ function writeAll(all) {
   fs.renameSync(tmp, savesFile());
 }
 
+/**
+ * Steam (logros y overlay). Solo se activa con un App ID (variable SD_STEAM_APPID o archivo steam_appid.txt
+ * junto a este) y con Steam abierto; si no, el juego funciona igual y los logros quedan guardados en la partida.
+ */
+let steam = null;
+function initSteam() {
+  let appId = Number(process.env.SD_STEAM_APPID);
+  if (!appId) { try { appId = Number(fs.readFileSync(path.join(__dirname, 'steam_appid.txt'), 'utf8').trim()); } catch { /* sin archivo */ } }
+  if (!appId) return;
+  try {
+    const sw = require('steamworks.js');
+    steam = sw.init(appId);
+    sw.electronEnableSteamOverlay();
+  } catch (e) { steam = null; console.error('Steam no disponible:', e && e.message); }
+}
+ipcMain.on('sd:unlock', (_ev, id) => {
+  if (!steam || typeof id !== 'string' || !/^[a-z0-9_]{1,64}$/.test(id)) return;
+  try { steam.achievement.activate(id); } catch (e) { console.error('Logro no enviado', id, e && e.message); }
+});
+
 let all = {};
 ipcMain.on('sd:files', ev => { ev.returnValue = all; });
 ipcMain.on('sd:write', (_ev, key, value) => {
@@ -49,6 +69,7 @@ function createWindow() {
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   all = readAll();
+  initSteam();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });

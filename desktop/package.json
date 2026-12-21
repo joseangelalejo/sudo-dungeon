@@ -13,13 +13,27 @@
   "build": {
     "appId": "dev.joseangelinfra.sudodungeon",
     "productName": "sudo Dungeon",
-    "files": ["main.cjs", "preload.cjs", "package.json", "app/**"],
-    "directories": { "output": "release" },
-    "linux": { "target": "dir" },
-    "win": { "target": "dir" }
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "package.json",
+      "app/**"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "linux": {
+      "target": "dir"
+    },
+    "win": {
+      "target": "dir"
+    }
   },
   "devDependencies": {
     "electron": "^43.0.0",
     "electron-builder": "^26.0.0"
+  },
+  "optionalDependencies": {
+    "steamworks.js": "^0.4.0"
   }
 }

@@ -8,3 +8,4 @@ tests/browser/shots/
 desktop/app/
 desktop/node_modules/
 desktop/release/
+desktop/steam_appid.txt

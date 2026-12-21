@@ -1,7 +1,8 @@
 import { emptySave, loadSave, type Loaded, type SaveData } from '../engine/save';
 import { theme } from '../themes/active';
 import { ACT_ENABLED, DESKTOP } from './flags';
-import { rawGet, rawSet } from './desktop-bridge';
+import { rawGet, rawSet, steamUnlock } from './desktop-bridge';
+import { achievedOf, award, type AchievementDef } from '../engine/achievements';
 export interface Session { token: string; username: string }
 
 const API = (import.meta.env.VITE_API_BASE ?? '') + '/api';
@@ -56,8 +57,17 @@ export function flush(keepalive = false) {
   queue = keepalive ? send() : queue.then(send);
   return queue;
 }
+let onAchieved: (defs: AchievementDef[]) => void = () => {};
+export const onAchievement = (fn: (defs: AchievementDef[]) => void) => { onAchieved = fn; };
+/** Apunta los logros nuevos, los avisa en pantalla y se los pasa a Steam. */
+function grant() {
+  const fresh = award(theme.achievements ?? [], data.meta, data.profile);
+  for (const d of fresh) steamUnlock(d.id);
+  if (fresh.length) onAchieved(fresh);
+}
 export function persist(now = false) {
   if (locked) return status(LOCKED_MESSAGE);
+  grant();
   data.updatedAt = Date.now();
   write(localKey(), data);
   if (!session) return status(DESKTOP ? 'Guardado en este equipo' : 'Guardado en este navegador');
@@ -69,6 +79,7 @@ export const hasPending = () => timer !== undefined;
 export async function load() {
   adopt(read(localKey()));
   if (locked) status(LOCKED_MESSAGE);
+  else { for (const id of achievedOf(data.profile)) steamUnlock(id); }
   if (!session) return;
   try {
     const { save } = await api('save', 'GET');

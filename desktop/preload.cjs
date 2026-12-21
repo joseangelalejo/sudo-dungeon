@@ -5,4 +5,5 @@ const files = ipcRenderer.sendSync('sd:files');
 contextBridge.exposeInMainWorld('sdDesktop', {
   files,
   write: (key, value) => ipcRenderer.send('sd:write', key, value),
+  unlock: id => ipcRenderer.send('sd:unlock', id),
 });

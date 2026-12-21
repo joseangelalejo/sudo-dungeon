@@ -6,6 +6,8 @@ export interface DesktopBridge {
   /** Contenido del archivo de partidas ya leído: clave → texto JSON. */
   files: Record<string, string>;
   write(key: string, value: string | null): void;
+  /** Marca un logro en Steam (si Steam está disponible; si no, no hace nada). */
+  unlock?(id: string): void;
 }
 declare global { interface Window { sdDesktop?: DesktopBridge } }
 
@@ -29,4 +31,9 @@ export function rawSet(key: string, value: string | null) {
     return;
   }
   if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
+}
+
+/** Avisa a Steam de un logro. Nunca lanza: sin Steam o en la web no hace nada. */
+export function steamUnlock(id: string) {
+  try { window.sdDesktop?.unlock?.(id); } catch { /* sin Steam */ }
 }
