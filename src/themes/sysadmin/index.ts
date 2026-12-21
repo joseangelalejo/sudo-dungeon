@@ -223,6 +223,14 @@ export const sysadmin: Theme = {
   ],
   story,
   achievements,
+  waves: {
+    name: 'Guardia 24/7', button: '▶ Guardia 24/7 (oleadas sin fin)',
+    hint: 'Guardia 24/7: aguanta las oleadas. No hay salida; cuenta hasta dónde llegas. Elige un parche para empezar.',
+    start: n => `OLEADA ${n}`, startLog: n => `Oleada ${n}: entran más procesos.`, bossShout: '¡INCIDENCIA CRÍTICA!', bossLog: n => `Oleada ${n}: incidencia crítica. Ha llegado el Ransomware.`,
+    cleared: n => `Oleada ${n} superada`, restHint: s => `Siguiente oleada en ${s} s`, bar: (n, left) => `Oleada ${n} · quedan ${left}`,
+    best: n => `Mejor: oleada ${n}`,
+    report: (n, kills, best, record) => `Has caído en la oleada ${n}.\nBichos eliminados: ${kills}.\n${record ? '¡Nuevo récord!' : `Tu mejor marca: oleada ${best}.`}`,
+  },
   // La campaña, por orden. El acto 2 está en su archivo y se apaga compilando con VITE_ACT2=0.
   acts: [{
     id: 1, bossId: 'legacy', eventFoes: { script: 'zombie', usb: 'trojan' }, name: 'El sótano',

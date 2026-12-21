@@ -307,6 +307,13 @@ export interface ThemeUi {
   terminal: { title: string; hint: string; gain: string; loss: string; accept: string; leave: string; leaveHint: string; full: string; nothingNew: string; noPatches: string; launch: string; keep: string; stage: (n: number) => string; good: string; bad: string };
   coffee: { title: string; hint: string; drink: string; drinkHint: (heal: number) => string; read: string; readHint: string; full: string; nothingNew: string };
 }
+/** Textos del modo oleadas. */
+export interface ThemeWaves {
+  name: string; hint: string; button: string;
+  start: (n: number) => string; startLog: (n: number) => string; bossShout: string; bossLog: (n: number) => string;
+  cleared: (n: number) => string; restHint: (seconds: number) => string; bar: (n: number, left: number) => string;
+  best: (n: number) => string; report: (n: number, kills: number, best: number, record: boolean) => string;
+}
 export interface Theme {
   id: string; text: ThemeText; ui: ThemeUi;
   title: string; floors: number; bossId: string; minionId: string;
@@ -316,6 +323,8 @@ export interface Theme {
   story?: ThemeStory;
   /** Logros de la ambientación. */
   achievements?: import('./achievements').AchievementDef[];
+  /** Guardia 24/7. Sin esto no hay modo oleadas. */
+  waves?: ThemeWaves;
   classes: ClassDef[]; enemies: EnemyDef[]; items: ItemDef[]; elites: EliteDef[];
   effects: EffectDef[]; patches: PatchDef[];
   events: EventDef[];
@@ -430,7 +439,9 @@ export interface GameState {
   tally?: { chests: number; stages: number };
   chests?: Chest[]; loot?: Loot[]; shop?: Shop | null; pulses?: Pulse[];
   /** Intento de campaña (sin esto, es una partida clásica) y piezas de más que podrás rescatar al acabar. */
-  mode?: 'campaign'; rescueBonus?: number;
+  mode?: 'campaign' | 'waves'; rescueBonus?: number;
+  /** Guardia 24/7: el director de oleadas (ver waves.ts). */
+  arena?: import('./waves').Arena;
   /** El intento ya ha dejado su rescate pendiente. */
   settled?: boolean;
   /** Piso para el que se crearon las cajas y la tienda. */

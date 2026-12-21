@@ -7,6 +7,7 @@ import * as act from './act';
 import * as story from './story';
 import * as pad from './pad';
 import * as medals from './medals';
+import * as waves from './waves';
 import * as acts from './acts';
 import * as cloud from './cloud';
 import * as music from './music';
@@ -45,6 +46,8 @@ const WITH_ACT: typeof SCENARIOS = [
   { id: 'acto-dos', save: act.bothSave, run: act.both },
   { id: 'logros-panel', save: medals.panelSave, run: medals.panel },
   { id: 'logros-cartel', run: medals.toast },
+  { id: 'oleadas', save: waves.menuSave, run: waves.run },
+  { id: 'oleadas-caida', save: waves.menuSave, run: waves.death },
   { id: 'mando-menu', save: pad.menuSave, run: pad.menu },
   { id: 'mando-juego', save: pad.playSave, run: pad.play },
   { id: 'mando-volumen', save: pad.playSave, run: pad.sliders },

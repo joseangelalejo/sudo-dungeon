@@ -149,6 +149,14 @@ function think(g: Game, careful: boolean): Input {
     const move = d < keep && !blocked ? { x: p.x - t.x, y: p.y - t.y } : walk(g, t);
     return { mx: move.x, my: move.y, aim: { x: t.x - p.x, y: t.y - p.y }, attack: true };
   }
+  if (g.s.mode === 'waves') {
+    // Oleadas: a por lo que queda y, si no hay nadie, a recoger la cura o a esperar en el centro.
+    const foe = [...g.s.enemies].sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    const cure = g.s.items.find(o => hasRoom(p.inventory, o.def));
+    const goal = foe ?? cure ?? { x: g.s.w / 2, y: g.s.h / 2 };
+    const dir = walk(g, goal);
+    return { ...IDLE, mx: dir.x, my: dir.y };
+  }
   if (g.onStairs) g.descend();
   // En la sala del café: si le falta integridad, café; si no, documentación.
   const coffee = g.coffee, inCoffee = !!coffee && !coffee.door.done && forksOf(g.s).some(f => f.chosen !== undefined && f.options[f.chosen] === coffee.door);
@@ -200,6 +208,25 @@ const perks: Campaign | undefined = process.env.CAMPAIGN ? {
   carry: [{ uid: 1, slot: 'armor', base: 'zerotrust', rarity: 2, bonus: 0, effect: 'honeypot' }, { uid: 2, slot: 'module', base: 'gc', rarity: 2, bonus: 0, effect: 'gc' }],
 } : undefined;
 const campaign: Campaign | undefined = ACT === undefined ? perks : { ...(perks ?? { levels: {}, carry: [] }), act: ACT, routes: !!process.env.ROUTES };
+if (process.env.WAVES) {
+  // WAVES=1: Guardia 24/7. Cuenta las oleadas superadas antes de caer (tope: MINUTES minutos de juego, 20 por defecto).
+  const LIMIT = 60 * Number(process.env.MINUTES ?? 20) * 60;
+  for (const careful of [false, true]) {
+    console.log(careful ? `\nAtento (esquiva con ${REACT} s de reacción)` : 'Descuidado (ignora los avisos)');
+    for (const c of sysadmin.classes) for (const w of c.weapons) {
+      const cleared: number[] = []; let secs = 0, alive = 0;
+      for (let seed = 1; seed <= N; seed++) {
+        const g = Game.create(sysadmin, c.id, seed, w.id, undefined, true);
+        for (let t = 0; t < LIMIT && g.s.status === 'playing'; t++) { g.step(think(g, careful)); g.events = []; g.fx = []; }
+        if (g.s.status === 'playing') alive++;
+        cleared.push(g.s.arena!.cleared); secs += g.seconds;
+      }
+      cleared.sort((a, b) => a - b);
+      console.log(' ', c.id.padEnd(10), w.id.padEnd(9), `oleadas: mediana ${cleared[cleared.length >> 1]}`.padEnd(22), `media ${(cleared.reduce((a, b) => a + b, 0) / N).toFixed(1)}`.padEnd(11), `mín ${cleared[0]} máx ${cleared[cleared.length - 1]}`.padEnd(14), `segundos ${(secs / N).toFixed(0)}`, `vivos al límite ${alive}`);
+    }
+  }
+  process.exit(0);
+}
 for (const careful of [false, true]) {
   console.log(careful ? `\nAtento (esquiva con ${REACT} s de reacción)` : 'Descuidado (ignora los avisos)');
   for (const c of sysadmin.classes) for (const w of c.weapons) {

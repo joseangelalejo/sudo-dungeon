@@ -85,10 +85,11 @@ export function touchHud(canvas: HTMLCanvasElement, actions: HudActions): TouchH
       const s = game.s, p = s.player;
       hp.set(p.hp, p.maxHp); cpu.set(p.cpu, p.maxCpu);
       xp.style.width = `${(p.xp / game.xpNeeded) * 100}%`;
-      const place = `Piso ${s.floor}/${game.floors}|Nivel ${p.level}|◈ ${s.coins}`;
+      const wave = s.arena ? `Oleada ${Math.max(1, s.arena.n)}` : `Piso ${s.floor}/${game.floors}`;
+      const place = `${wave}|Nivel ${p.level}|◈ ${s.coins}`;
       if (where.dataset.text !== place) { where.dataset.text = place; where.replaceChildren(...place.split('|').map(t => h('span', {}, t))); }
-      where.setAttribute('aria-label', `Piso ${s.floor}, nivel ${p.level}, ${s.coins} ${theme.ui.coins.toLowerCase()}`);
-      stairs.hidden = !(game.onStairs && s.status === 'playing');
+      where.setAttribute('aria-label', `${s.arena ? wave : `Piso ${s.floor}`}, nivel ${p.level}, ${s.coins} ${theme.ui.coins.toLowerCase()}`);
+      stairs.hidden = !(game.onStairs && !s.arena && s.status === 'playing');
       shop.hidden = !(game.nearShop && s.status === 'playing');
       coffee.hidden = !(game.nearCoffee && s.status === 'playing');
       terminal.hidden = !(game.nearTerminal && s.status === 'playing');

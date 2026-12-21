@@ -5,7 +5,7 @@ import '@fontsource/courier-prime/latin-700.css';
 import '@fontsource/gochi-hand/latin-400.css';
 import './style.css';
 import { DT, Game, INVENTORY, SWING_DONE, floorsOf } from '../engine/game';
-import { bankRun, chosenAct, trackAct } from '../engine/save';
+import { bankRun, chosenAct, trackAct, trackWaves } from '../engine/save';
 import { blockedAct, clearRun, keepRun, openRuns } from '../engine/slots';
 import { ACT_ENABLED, ROUTES_ENABLED, DESKTOP } from './flags';
 import { campaignOf, settleRun } from '../engine/meta';
@@ -69,7 +69,7 @@ const actSongs = () => music.acts?.[game!.s.act ?? 1] ?? { floors: music.floors,
 function floorSong() {
   if (game!.s.status !== 'playing') return;
   if (game!.s.act !== undefined) { const { floors } = actSongs(); audio.setSong(floors[(game!.s.floor - 1) % floors.length]); }
-  else audio.setSong(music.classic, game!.s.floor === floorCount() ? 1.2 : 1);
+  else audio.setSong(music.classic, game!.s.arena ? 1 : game!.s.floor === floorCount() ? 1.2 : 1);
 }
 /** La capa de combate entra en cuanto un enemigo despierto está cerca y aguanta un poco después. */
 const DANGER_RANGE = 9, DANGER_HOLD = 3000;
@@ -148,7 +148,8 @@ function abandon() {
   const runs = savedRuns();
   if (!runs.length) return;
   for (const run of runs) {
-    bankRun(store.data, run);
+    if (run.mode === 'waves') trackWaves(store.data.profile, run, true);
+    else bankRun(store.data, run);
     trackAct(store.data.profile, run);
     if (run.mode === 'campaign') { settleRun(store.data.profile, run); store.data.profile.last = 'dead'; }
     clearRun(store.data, run);
@@ -171,6 +172,13 @@ function start(cls: string) {
   if (runs.length === 1 && !confirm(runs[0].mode === 'campaign' ? 'Tienes un intento de campaña a medias. Si empiezas una partida clásica, cuenta como caer. ¿Seguir?' : 'Tienes una partida en curso. ¿Empezar otra y perderla?')) return;
   abandon();
   launch(Game.create(theme, cls, newSeed(), store.data.profile.loadout[cls]));
+}
+/** Guardia 24/7: oleadas sin fin. No usa la base, las mejoras ni el almacén: cuenta lo que aguantas. */
+function startWaves(cls: string) {
+  const runs = savedRuns();
+  if (runs.length && !confirm(runs.length > 1 ? 'Tienes intentos a medias. Si empiezas una Guardia 24/7, se cierran (los de campaña cuentan como caer). ¿Seguir?' : runs[0].mode === 'waves' ? 'Tienes una Guardia 24/7 en curso. ¿Empezar otra y cerrarla?' : runs[0].mode === 'campaign' ? 'Tienes un intento de campaña a medias. Si empiezas una Guardia 24/7, cuenta como caer. ¿Seguir?' : 'Tienes una partida en curso. ¿Empezar otra y perderla?')) return;
+  abandon();
+  launch(Game.create(theme, cls, newSeed(), store.data.profile.loadout[cls], undefined, true));
 }
 /** Baja al servidor desde la base. La base ya ha pedido confirmación si había otra partida a medias. */
 function startCampaign(wanted?: number) {
@@ -212,7 +220,8 @@ function saveProgress(now: boolean) {
   if (!game) return;
   const meta = store.data.meta;
   meta.kills += game.s.kills - lastKills; lastKills = game.s.kills;
-  meta.bestFloor = Math.max(meta.bestFloor, game.s.floor);
+  if (game.s.mode === 'waves') trackWaves(store.data.profile, game.s);
+  else meta.bestFloor = Math.max(meta.bestFloor, game.s.floor);
   keepRun(store.data, game.s);
   lastSave = game.s.ticks;
   store.persist(now);
@@ -227,7 +236,8 @@ function drain() {
   // Al jefe del acto se le oye apagarse antes del remate.
   if (over) audio.jingle(events.has('win') ? music.win : music.lose, events.has('win') && game.s.act !== undefined ? 2.4 : 1.2);
   if (events.has('win')) { store.data.meta.wins++; trackAct(store.data.profile, game.s, true); }
-  if (over) {
+  if (over && game.s.mode === 'waves') trackWaves(store.data.profile, game.s, true);
+  else if (over) {
     bankRun(store.data, game.s);
     if (game.s.mode === 'campaign') { settleRun(store.data.profile, game.s); store.data.profile.last = events.has('win') ? 'won' : 'dead'; }
   }
@@ -356,17 +366,25 @@ function classCard(c: ClassDef) {
   go.setAttribute('aria-label', `Empezar con ${c.name}`);
   return h('div', { className: 'class' }, start_, group, about, go);
 }
+/** Guardia 24/7: tarjeta del menú con la mejor marca y un botón por clase. */
+function wavesCard() {
+  const w = theme.waves!, rec = store.data.profile.waves;
+  return h('section', { className: 'card waves' }, h('h2', { className: 'dymo' }, w.name), h('p', {}, w.hint),
+    rec?.best ? h('p', {}, h('b', {}, w.best(rec.best))) : null,
+    h('div', { className: 'row' }, ...theme.classes.map(c => button(`${c.name}`, () => startWaves(c.id), 'wavebtn'))));
+}
 function menu() {
   const m = store.data.meta, runs = savedRuns();
   return h('main', { className: 'menu' },
     h('header', { className: 'title' }, h('h1', {}, look.logo(sprite)),
       h('p', { className: 'tag' }, theme.ui.tagline)),
     store.locked && h('p', { className: 'stats' }, store.LOCKED_MESSAGE),
-    ...runs.map(run => button(`▶ Continuar ${run.mode === 'campaign' ? 'la guardia' : 'la partida'} (${run.act !== undefined ? `acto ${run.act}, ` : ''}piso ${run.floor}, nivel ${run.player.level})`, () => resume(run), 'primary')),
+    ...runs.map(run => button(run.arena ? `▶ Continuar la Guardia 24/7 (oleada ${Math.max(1, run.arena.n)}, nivel ${run.player.level})` : `▶ Continuar ${run.mode === 'campaign' ? 'la guardia' : 'la partida'} (${run.act !== undefined ? `acto ${run.act}, ` : ''}piso ${run.floor}, nivel ${run.player.level})`, () => resume(run), 'primary')),
     runs.length > 1 && h('p', { className: 'stats' }, 'Tienes dos intentos a medias, seguramente por haber jugado con una versión anterior. Se guardan los dos hasta que decidas.'),
     h('section', { className: 'card campaign' }, button(theme.ui.base.campaign, enterBase, runs.length ? 'enterbase' : 'primary enterbase'), h('p', {}, theme.ui.base.campaignHint)),
     h('header', { className: 'classic' }, h('h2', { className: 'dymo' }, theme.ui.base.classic), h('p', {}, theme.ui.base.classicHint)),
     h('div', { className: 'classes' }, ...theme.classes.map(classCard)),
+    theme.waves ? wavesCard() : null,
     h('p', { className: 'stats' }, `Partidas: ${m.runs}   Victorias: ${m.wins}   Eliminados: ${m.kills}   Mejor piso: ${m.bestFloor}   ${theme.ui.shards}: ${store.data.profile.shards ?? 0}`),
     accountPanel(),
     achievementsPanel(theme.achievements ?? [], store.data.profile),
@@ -459,14 +477,14 @@ function update(force = false) {
   if (!game || screen !== 'game') return;
   const s = game.s, p = s.player;
   if (touch) { touch.update(game); updateOverlay(); return; }
-  const key = JSON.stringify([p.hp, p.maxHp, p.cpu, p.maxCpu, p.xp, p.level, p.gear, p.bag?.length, p.patches?.length, p.inventory, s.coins, game.attackPower, game.defense, s.floor, s.status, s.log.slice(-6), game.onStairs, game.nearShop, game.nearCoffee, game.nearTerminal, paused]);
+  const key = JSON.stringify([p.hp, p.maxHp, p.cpu, p.maxCpu, p.xp, p.level, p.gear, p.bag?.length, p.patches?.length, p.inventory, s.coins, game.attackPower, game.defense, s.floor, s.status, s.arena?.n, s.arena?.phase, s.arena ? s.arena.todo + s.enemies.length : 0, s.log.slice(-6), game.onStairs, game.nearShop, game.nearCoffee, game.nearTerminal, paused]);
   if (!force && key === hudKey) { updateOverlay(); return; }
   hudKey = key;
   const stacks = game.stacks;
   const gearButton = button('', () => openPanel('gear'), 'gearbtn', loadoutText());
   gearButton.append(h('span', {}, `🎒 Equipo${game.bag.length ? ` (${game.bag.length} en mochila)` : ''}`), h('kbd', {}, 'I'));
   hud.replaceChildren(
-    h('h2', { className: 'dymo' }, `${game.cls.name}, nivel ${p.level}, piso ${s.floor}/${floorCount()}`),
+    h('h2', { className: 'dymo' }, s.arena ? `${game.cls.name}, nivel ${p.level}, ${theme.waves!.bar(Math.max(1, s.arena.n), s.arena.todo + s.enemies.length)}` : `${game.cls.name}, nivel ${p.level}, piso ${s.floor}/${floorCount()}`),
     h('div', { className: 'meters' }, meter(theme.words.hp, p.hp, p.maxHp, 'hp'), meter(theme.words.energy, p.cpu, p.maxCpu, 'cpu'), meter('Experiencia', p.xp, game.xpNeeded, 'xp')),
     h('p', { className: 'gear' }, summary()),
     explain(gearButton, loadoutText()),
@@ -480,7 +498,7 @@ function update(force = false) {
     game.nearShop && button(`⏎ ${theme.ui.shop}`, () => openPanel('shop'), 'primary hatch shophatch') || '',
     game.nearCoffee && button(`⏎ ${theme.ui.coffee.title}`, () => openPanel('coffee'), 'primary hatch coffeehatch') || '',
     game.nearTerminal && button('⏎ Usar terminal', () => openPanel('terminal'), 'primary hatch terminalhatch') || '',
-    game.onStairs && button('⏎ Bajar al siguiente piso', () => command(g => g.descend()), 'primary hatch stairs') || '',
+    game.onStairs && !s.arena && button('⏎ Bajar al siguiente piso', () => command(g => g.descend()), 'primary hatch stairs') || '',
     h('div', { className: 'inventory' }, ...Array.from({ length: INVENTORY }, (_, i) => {
       const k = stacks[i];
       const b = button('', () => command(g => g.use(i)), `bay${k ? '' : ' off'}`);
@@ -512,7 +530,7 @@ function updateOverlay() {
   if (card) card.hidden = !!mode;
   bigMap = null;
   if (mode === 'map') {
-    const header = h('header', { className: 'modalhead' }, h('h2', { className: 'dymo' }, `Mapa, piso ${s.floor}/${floorCount()}`), button('✕ Cerrar', closePanel, 'close'));
+    const header = h('header', { className: 'modalhead' }, h('h2', { className: 'dymo' }, s.arena ? 'Mapa, la sala' : `Mapa, piso ${s.floor}/${floorCount()}`), button('✕ Cerrar', closePanel, 'close'));
     const map = mapPanel(game!, header);
     bigMap = map.canvas;
     // Con el dedo se cierra tocando en cualquier parte.
@@ -547,14 +565,14 @@ function updateOverlay() {
     }
   } else if (mode) {
     const data = { className: game!.cls.name, floor: s.floor, level: p.level, seconds: game!.seconds, kills: s.kills, cause: s.cause, seed: s.seed };
-    const report = mode === 'won' ? (s.act !== undefined ? (game!.act?.winReport ?? theme.ui.actWinReport)(data) : theme.ui.winReport(data)) : theme.ui.deathReport(data);
+    const report = s.arena ? theme.waves!.report(Math.max(1, s.arena.n), s.kills, store.data.profile.waves?.best ?? 0, s.arena.cleared >= (store.data.profile.waves?.best ?? 0) && s.arena.cleared > 0) : mode === 'won' ? (s.act !== undefined ? (game!.act?.winReport ?? theme.ui.actWinReport)(data) : theme.ui.winReport(data)) : theme.ui.deathReport(data);
     // Al jefe del acto se le ve apagarse antes de que salga el informe.
     if (mode === 'won' && s.act !== undefined) overlay.classList.add('late');
-    overlay.append(h('pre', {}, report), h('p', { className: 'earned' }, `${theme.ui.shards} guardados: +${s.shards ?? 0} (tienes ${store.data.profile.shards ?? 0}).`));
+    overlay.append(h('pre', {}, report), s.arena ? '' : h('p', { className: 'earned' }, `${theme.ui.shards} guardados: +${s.shards ?? 0} (tienes ${store.data.profile.shards ?? 0}).`));
     if (s.mode === 'campaign') {
       overlay.append(h('div', { className: 'kept' }, h('p', {}, theme.ui.base.keeps), h('p', {}, theme.ui.base.loses)),
         button(`[ R ] ${store.data.profile.pending ? theme.ui.base.toRescue : theme.ui.base.backToBase}`, enterBase, 'primary'));
-    } else overlay.append(button('[ R ] Reiniciar', () => start(p.cls)));
+    } else overlay.append(button('[ R ] Reiniciar', () => s.arena ? startWaves(p.cls) : start(p.cls)));
     overlay.append(button('Volver al menú', toMenu));
   }
 }
@@ -591,7 +609,7 @@ controls.onKey((k, ev) => {
     return;
   }
   if (k === 'p' || k === 'escape') return setPaused(!paused);
-  if (k === 'r' && game.s.status !== 'playing') return game.s.mode === 'campaign' ? enterBase() : start(game.s.player.cls);
+  if (k === 'r' && game.s.status !== 'playing') return game.s.mode === 'campaign' ? enterBase() : game.s.arena ? startWaves(game.s.player.cls) : start(game.s.player.cls);
   if (k === 'i') return openPanel('gear');
   const slot = itemSlot(ev.code, ev.shiftKey);
   if (game.choosing) { if (slot !== null && slot < 3) choosePatch(slot); return; }

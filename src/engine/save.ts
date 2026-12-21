@@ -31,6 +31,8 @@ export interface Profile {
   acts?: Record<string, { deepest: number; wins: number }>;
   /** Ids de los logros conseguidos (ver achievements.ts). */
   achievements?: string[];
+  /** Guardia 24/7: la mejor marca (oleadas superadas) y las partidas jugadas. */
+  waves?: { best: number; runs: number };
 }
 export interface SaveData {
   version: number; updatedAt: number; meta: Meta; profile: Profile; run: GameState | null;
@@ -40,6 +42,8 @@ export interface SaveData {
    * campo no es lo mismo que `null`: la API conserva el que tenía si el guardado no lo trae.
    */
   actRun?: GameState | null;
+  /** Intento de Guardia 24/7 a medias. Aparte de `run` por lo mismo que `actRun`. */
+  waveRun?: GameState | null;
 }
 
 export const emptySave = (): SaveData => ({
@@ -82,6 +86,20 @@ export function actRunOf(save: SaveData, theme: Theme): GameState | null {
   const run: unknown = save.actRun;
   return validRun(run, theme) && run.act !== undefined ? run : null;
 }
+/** El intento de Guardia 24/7 que esta versión sabe continuar, o null. */
+export function waveRunOf(save: SaveData, theme: Theme): GameState | null {
+  const run: unknown = save.waveRun;
+  return !!theme.waves && validRun(run, theme) && run.mode === 'waves' && isObject(run.arena) && count(run.arena.n) >= 0 && ['rest', 'fight'].includes(run.arena.phase) ? run : null;
+}
+/** Hay algo en `waveRun` que esta versión no sabe continuar: no se toca. */
+export const unknownWaveRun = (save: SaveData, theme: Theme) => !!save.waveRun && !waveRunOf(save, theme);
+/** Apunta la mejor marca de Guardia 24/7 (las oleadas superadas del intento). */
+export function trackWaves(profile: Profile, run: GameState, ended = false) {
+  if (run.mode !== 'waves' || !run.arena) return;
+  const before = profile.waves;
+  profile.waves = { best: Math.max(count(before?.best), count(run.arena.cleared)), runs: count(before?.runs) + (ended ? 1 : 0) };
+}
+
 /** Hay algo en `actRun` que esta versión no sabe continuar: no se toca salvo que el jugador lo descarte. */
 export const unknownActRun = (save: SaveData, theme: Theme) => !!save.actRun && !actRunOf(save, theme);
 /** Apunta hasta dónde se ha llegado en un acto y, si se termina, la victoria. */
@@ -150,6 +168,7 @@ function sanitize(profile: Record<string, any>): Profile {
   if (out.carry !== undefined && !Array.isArray(out.carry)) delete out.carry;
   if (out.upgrades !== undefined && !isObject(out.upgrades)) delete out.upgrades;
   if (out.acts !== undefined && !isObject(out.acts)) delete out.acts;
+  if (out.waves !== undefined && !isObject(out.waves)) delete out.waves;
   if (out.pending !== undefined && !(isObject(out.pending) && Array.isArray(out.pending.pieces) && out.pending.pieces.every(piece) && count(out.pending.picks) > 0)) delete out.pending;
   return out as unknown as Profile;
 }

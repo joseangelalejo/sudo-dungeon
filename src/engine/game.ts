@@ -10,6 +10,7 @@ import { PERKS, carryCopy, type Campaign } from './meta';
 import { echoTick, makeLanes, scalerTick, shieldTick, shielded, updateBotnets, updateLanes, TRACK_MAX } from './cloud';
 import { legacyArea, legacyDamage, legacyPhase, legacyPush, legacyResume, newLegacy, updateLegacy } from './legacy';
 import { orchNodes } from './hitbox';
+import * as waves from './waves';
 import { newOrch, orchDamage, orchGone, orchResume, updateOrch } from './orchestrator';
 
 export const MAP_W = 40, MAP_H = 26, HAZARD_DAMAGE = 2;
@@ -79,7 +80,7 @@ export const swingTime = (w: WeaponDef) => (w.kind === 'shot' ? 0 : w.time + (w.
 export const IDLE: Input = { mx: 0, my: 0, aim: null, attack: false };
 /** Cuántos pisos tiene este intento: los del acto o los de siempre. */
 export const actOf = (theme: Theme, id: number | undefined) => (id === undefined ? undefined : theme.acts?.find(a => a.id === id));
-export const floorsOf = (theme: Theme, s: GameState) => actOf(theme, s.act)?.floors.length ?? theme.floors;
+export const floorsOf = (theme: Theme, s: GameState) => s.mode === 'waves' ? 9999 : actOf(theme, s.act)?.floors.length ?? theme.floors;
 export type WirePhase = 'rest' | 'warn' | 'live';
 /** Un cable entre dos: dónde está, en qué momento va (`k` avanza de 0 a 1 en cada fase) y si ninguna pared lo corta. */
 export interface Cable { a: Enemy; b: Enemy; phase: WirePhase; k: number; connected: boolean; width: number }
@@ -161,7 +162,7 @@ export class Game {
   gearName(g: Gear) { return gearTitle(this.theme, this.cls, g); }
 
   /** Con `campaign`, el intento empieza con las mejoras compradas y las piezas sacadas del almacén. */
-  static create(theme: Theme, cls: ClassId, seed: number, arm?: string, campaign?: Campaign): Game {
+  static create(theme: Theme, cls: ClassId, seed: number, arm?: string, campaign?: Campaign, arena = false): Game {
     const c = theme.classes.find(k => k.id === cls);
     if (!c) throw new Error(`Clase desconocida: ${cls}`);
     const s: GameState = {
@@ -177,8 +178,8 @@ export class Game {
     const g = new Game(theme, s);
     if (campaign) g.outfit(campaign);
     g.routes = !!campaign?.routes;
-    g.buildFloor();
-    g.log(theme.text.start);
+    if (arena) g.buildArena(); else g.buildFloor();
+    g.log(arena ? theme.waves!.hint : theme.text.start);
     const picks = g.act?.startPatches ?? 0;
     if (picks > 0) { s.picks = picks; g.nextPick(); }
     return g;
@@ -338,6 +339,23 @@ export class Game {
     if (dx && this.fits(o.x + dx, o.y, r)) o.x += dx;
     if (dy && this.fits(o.x, o.y + dy, r)) o.y += dy;
   }
+
+  /** Guardia 24/7: una sola sala y ningún piso. La primera oleada llega tras unos segundos y un parche a elegir. */
+  private buildArena() {
+    const s = this.s;
+    s.mode = 'waves'; s.arena = waves.newArena();
+    const { tiles, x0, y0 } = waves.arenaTiles(s);
+    s.tiles = tiles; s.seen = tiles.map(() => 1); s.hazard = tiles.map(() => 0);
+    s.enemies = []; s.items = []; s.projectiles = []; s.chests = []; s.loot = []; s.pulses = []; s.shop = null; s.stairs = null; s.lobs = [];
+    s.built = s.floor;
+    Object.assign(s.player, { x: x0 + waves.ARENA_W / 2, y: y0 + waves.ARENA_H / 2 });
+    s.player.history = [this.moment()];
+    this.offerPick();
+    reveal(s);
+  }
+
+  /** Abre la elección de un parche (si queda alguno por ofrecer). */
+  offerPick() { this.s.picks = 1; this.nextPick(); }
 
   buildFloor() {
     const s = this.s, last = s.floor === this.floors, floor = this.floorDef;
@@ -770,6 +788,7 @@ export class Game {
     const s = this.s, p = s.player;
     if (s.status !== 'playing' || this.choosing) return;
     s.ticks++;
+    if (s.mode === 'waves') waves.step(this);
     p.boost = Math.max(0, (p.boost ?? 0) - DT);
     p.attackCd = Math.max(0, p.attackCd - DT);
     p.skillCd = Math.max(0, p.skillCd - DT);
@@ -1152,7 +1171,7 @@ export class Game {
     if (e.elite === 'replica') this.split(e);
     if (d.legacy || d.orch) { this.show('shutdown', e, { id: d.id, ...(d.orch ? { targets: orchNodes(e.boss!.area) } : {}) }); this.events.push('shutdown'); }
     if (d.orch) orchGone(this, e);
-    if (d.behaviour === 'boss') { this.s.shards! += this.act?.bossShards ?? SHARDS_FOR_BOSS; this.s.status = 'won'; this.events.push('win'); }
+    if (d.behaviour === 'boss' && this.s.mode !== 'waves') { this.s.shards! += this.act?.bossShards ?? SHARDS_FOR_BOSS; this.s.status = 'won'; this.events.push('win'); }
   }
 
   /** Se desploma sin morir: quedan los restos, que hay que rematar antes de que se levante. */
