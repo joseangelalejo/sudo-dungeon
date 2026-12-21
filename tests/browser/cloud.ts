@@ -11,14 +11,14 @@ import { at, open } from './saves';
 import { written } from './stairs';
 
 const cls = sysadmin.classes[0];
-function cloudGame(floor = 1, seed = 21, act = 2) {
+export function cloudGame(floor = 1, seed = 21, act = 2) {
   const g = Game.create(sysadmin, cls.id, seed, undefined, { ...campaignOf(sysadmin, cls, emptySave().profile), act, routes: true });
   g.s.offer = null; delete g.s.picks;
   for (let f = 2; f <= floor; f++) { g.s.floor = f; g.buildFloor(); }
   return g;
 }
-const wrap = (g: Game): SaveData => ({ ...emptySave(), updatedAt: 1, actRun: g.s });
-const tough = (g: Game) => Object.assign(g.s.player, { hp: 999, maxHp: 999 });
+export const wrap = (g: Game): SaveData => ({ ...emptySave(), updatedAt: 1, actRun: g.s });
+export const tough = (g: Game) => Object.assign(g.s.player, { hp: 999, maxHp: 999 });
 
 /** Un piso de verdad, con el jugador junto a quien lo presenta. */
 export const floorSave = (floor: number, act = 2) => () => {

@@ -9,6 +9,7 @@ import * as pad from './pad';
 import * as medals from './medals';
 import * as waves from './waves';
 import * as acts from './acts';
+import * as soc from './soc';
 import * as cloud from './cloud';
 import * as music from './music';
 import * as routes from './routes';
@@ -95,6 +96,8 @@ SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.
       ...Object.entries(cloud.ORCH_MOVES).map(([name, save]) => ({ id: `nube-orq-${name}`, save, run: cloud.orchMove(name, name === 'haz' ? 10 : 8, name === 'haz' ? 280 : 300) })),
       ...cloud.PIPELINE_SCENARIOS,
       { id: 'nube-orq-fase', save: cloud.orchPhaseSave, run: cloud.orchMove('fase', 5, 260) },
+      { id: 'soc-apt', save: soc.aptSave, run: soc.aptRun('inicio') },
+      { id: 'soc-apt-tarde', save: soc.aptLateSave, run: soc.aptRun('tarde') },
       { id: 'nube-orq-fin', save: cloud.orchEndSave, run: cloud.orchEnd },
       { id: 'nube-carriles-inversion', save: cloud.lanesSave(4), run: cloud.showcase('carriles-inv', 6, 1100) }]
     : [{ id: 'actos-ocultos', save: acts.beatenSave, run: acts.hidden }])]));

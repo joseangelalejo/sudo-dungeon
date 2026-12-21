@@ -16,7 +16,7 @@ const hold = (s: Session, buttons: number[], axes: number[] = [0, 0, 0, 0]) => s
   pad.axes = a;
 }, [buttons, axes] as const);
 const tap = async (s: Session, ...buttons: number[]) => { await hold(s, buttons); await wait(160); await hold(s, []); await wait(160); };
-const A = 0, B = 1, START = 9, DOWN = 13;
+const A = 0, B = 1, X = 2, START = 9, DOWN = 13;
 
 export const menuSave = (): SaveData => ({ ...emptySave(), updatedAt: 1 });
 
@@ -56,6 +56,11 @@ export async function play(s: Session) {
   await tap(s, DOWN); await tap(s, A);
   await page.waitForSelector('.board:not(.baseboard)', { timeout: 6000 });
   await wait(500);
+  await tap(s, X);
+  const glyphs = await page.evaluate(() => [...document.querySelectorAll('.board ~ * kbd[data-pad], kbd[data-pad]')].filter(el => el.getClientRects().length)
+    .map(el => `${el.getAttribute('data-pad')}:${getComputedStyle(el, '::after').content}`));
+  s.check(!glyphs.length || (glyphs.includes('B:"B"') && glyphs.includes('X:"X"')), `con mando, las teclas del panel no enseñan sus botones (${glyphs.join(' ')})`);
+  await s.shot('mando-botones');
   await tap(s, START);
   await page.waitForSelector('.overlay:not([hidden])', { timeout: 3000 });
   const before = (await s.saved()).actRun!.player;

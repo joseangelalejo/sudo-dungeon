@@ -456,6 +456,8 @@ button.minimap.under { opacity: .18; }
 @media (prefers-reduced-motion: reduce) { .bubble.guardchat { animation-name: none; } }
 .bubble b { white-space: nowrap; }
 /* Mando: el foco se ve solo mientras se usa */
+body.pad kbd[data-pad] { font-size: 0; }
+body.pad kbd[data-pad]::after { content: attr(data-pad); font-size: 13px; }
 body.pad :focus { outline: 3px solid var(--phosphor); outline-offset: 2px; }
 
 /* Logros */

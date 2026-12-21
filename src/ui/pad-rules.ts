@@ -2,6 +2,8 @@
 import type { Pos } from '../engine/types';
 import { stickMove } from './input-rules';
 
+/** Qué botón del mando hace lo mismo que cada tecla; se enseña en lugar de la tecla mientras se usa el mando. */
+export const PAD_GLYPH: Record<string, string> = { Shift: 'B', Q: 'X', E: 'Y', I: 'Select', Tab: 'LB', Enter: 'A', Espacio: 'RT', P: 'Start', Esc: 'Start' };
 export const BTN = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, select: 8, start: 9, up: 12, down: 13, left: 14, right: 15 } as const;
 export type Dir = 'up' | 'down' | 'left' | 'right';
 export interface Box { x: number; y: number; w: number; h: number }

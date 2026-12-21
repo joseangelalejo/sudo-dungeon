@@ -1,3 +1,4 @@
+import { PAD_GLYPH } from './pad-rules';
 import { sprite } from './art';
 
 type Child = Node | string | null | false;
@@ -6,6 +7,13 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<
   const el = document.createElement(tag) as HTMLElementTagNameMap[K];
   Object.assign(el as HTMLElement, props);
   el.append(...children.filter((c): c is Node | string => !!c));
+  return el;
+}
+/** Una tecla; con mando conectado se ve el botón que hace lo mismo (CSS con `body.pad`). */
+export function kbd(label: string) {
+  const el = document.createElement('kbd');
+  el.textContent = label;
+  if (PAD_GLYPH[label]) el.setAttribute('data-pad', PAD_GLYPH[label]);
   return el;
 }
 export const icon = (name: string, size = 18, centred = false) => {

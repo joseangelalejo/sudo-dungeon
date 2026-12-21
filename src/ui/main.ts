@@ -20,7 +20,7 @@ import { pollGamepad } from './gamepad';
 import { clearTrail, draw, snapshot, sprite, TILE, type View } from './render';
 import { fitView, setViewSize, viewSize, WIDE } from './view';
 import { hitStop } from './feel';
-import { h, icon } from './dom';
+import { h, icon, kbd } from './dom';
 import { achievementsPanel, announce } from './achievements';
 import { touchHud, type TouchHud } from './touch-hud';
 import * as controls from './controls';
@@ -337,6 +337,7 @@ const KEYS: [string[], string][] = [
   [['W', 'A', 'S', 'D'], 'Moverte'], [['← ↑ ↓ →'], 'Atacar hacia ese lado (dos: diagonal)'], [['Ratón'], 'Apuntar y atacar'], [['Espacio'], 'Atacar al más cercano'],
   [['Shift', 'Clic dcho.'], 'Esquivar: un instante intocable'],
   [['Q', 'E'], 'Habilidades'], [['1', '8'], 'Usar objeto'], [['I'], 'Equipo y mochila'], [['Tab'], 'Mapa (para el tiempo)'], [['Enter'], 'Bajar de piso o abrir la máquina'], [['P', 'Esc'], 'Pausa'], [['M'], 'Sonido'],
+  [['Mando'], 'Palanca izquierda mueve, derecha apunta; RT ataca, B esquiva, X e Y habilidades, A interactúa'],
 ];
 const TOUCH_HELP: [string[], string][] = [
   [['Joystick'], 'Moverte: apoya el pulgar a la izquierda'], [['⚔'], 'Mantén para atacar al más cercano'], [['Tablero'], 'Tócalo para atacar hacia ahí'],
@@ -393,7 +394,7 @@ function menu() {
     accountPanel(),
     achievementsPanel(theme.achievements ?? [], store.data.profile),
     h('section', { className: 'card help' }, h('h2', {}, 'Cómo se juega'),
-      h('ul', { className: 'keys' }, ...(touchQuery.matches ? TOUCH_HELP : KEYS).map(([keys, text]) => h('li', {}, ...keys.map(k => h('kbd', {}, k)), h('span', {}, text)))),
+      h('ul', { className: 'keys' }, ...(touchQuery.matches ? TOUCH_HELP : KEYS).map(([keys, text]) => h('li', {}, ...keys.map(kbd), h('span', {}, text)))),
       h('p', {}, theme.ui.helpNote)),
     h('div', { className: 'sound' }, muteButton(), volumes()));
 }
@@ -468,7 +469,7 @@ const loadoutText = () => {
 };
 function dodgeButton() {
   const b = button('', () => { if (playing()) controls.dodge(); }, 'dodgebar cooldown', 'Impulso corto: un instante intocable');
-  b.append(h('span', {}, 'Esquivar'), h('kbd', {}, 'Shift'));
+  b.append(h('span', {}, 'Esquivar'), kbd('Shift'));
   paintCooldown(b);
   return b;
 }
@@ -486,7 +487,7 @@ function update(force = false) {
   hudKey = key;
   const stacks = game.stacks;
   const gearButton = button('', () => openPanel('gear'), 'gearbtn', loadoutText());
-  gearButton.append(h('span', {}, `🎒 Equipo${game.bag.length ? ` (${game.bag.length} en mochila)` : ''}`), h('kbd', {}, 'I'));
+  gearButton.append(h('span', {}, `🎒 Equipo${game.bag.length ? ` (${game.bag.length} en mochila)` : ''}`), kbd('I'));
   hud.replaceChildren(
     h('h2', { className: 'dymo' }, s.arena ? `${game.cls.name}, nivel ${p.level}, ${theme.waves!.bar(Math.max(1, s.arena.n), s.arena.todo + s.enemies.length)}` : `${game.cls.name}, nivel ${p.level}, piso ${s.floor}/${floorCount()}`),
     h('div', { className: 'meters' }, meter(theme.words.hp, p.hp, p.maxHp, 'hp'), meter(theme.words.energy, p.cpu, p.maxCpu, 'cpu'), meter('Experiencia', p.xp, game.xpNeeded, 'xp'), ...(s.act === 3 && !s.arena ? [meter('Alerta', Math.floor(s.alert ?? 0), 100, `alert${(s.alert ?? 0) >= 75 ? ' hot' : ''}`)] : [])),
@@ -495,7 +496,7 @@ function update(force = false) {
     h('div', { className: 'skills' }, ...game.cls.skills.map((k, i) => {
       const cost = game!.skillCost(i as 0 | 1);
       const b = button('', () => command(g => g.skill(i as 0 | 1)), `sticky${p.cpu < cost ? ' off' : ''}`);
-      b.append(k.name, h('span', {}, h('kbd', {}, i ? 'E' : 'Q'), `${cost} ${theme.words.energy}`));
+      b.append(k.name, h('span', {}, kbd(i ? 'E' : 'Q'), `${cost} ${theme.words.energy}`));
       return explain(b, `${k.name}: ${k.desc}`);
     })),
     dodgeButton(),
