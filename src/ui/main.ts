@@ -92,7 +92,7 @@ function battle(now: number) {
   audio.setCombat(now - dangerAt < DANGER_HOLD);
 }
 /** La barra del jefe, arriba, con las marcas donde cambia de fase. */
-let bossBar: { root: HTMLElement; name: HTMLElement; fill: HTMLElement; key: string } | null = null;
+let bossBar: { root: HTMLElement; name: HTMLElement; fill: HTMLElement; heat?: HTMLElement; key: string } | null = null;
 function paintBoss() {
   const e = game?.s.status === 'playing' ? game.s.enemies.find(o => o.boss && o.awake) : undefined;
   if (!e) { bossBar?.root.remove(); bossBar = null; return; }
@@ -100,16 +100,19 @@ function paintBoss() {
   if (!bossBar || !bossBar.root.isConnected) {
     const name = h('span', {}), fill = h('i', {});
     const marks = d.at.map(at => { const m = h('b', {}); m.style.left = `${at * 100}%`; return m; });
-    const root = h('div', { className: 'bossbar' }, name, h('div', {}, fill, ...marks));
-    canvas.parentElement!.append(root); bossBar = { root, name, fill, key: '' };
+    // El Firmware enseña además su Calor: al llenarse se cuelga y es el momento de golpearlo.
+    const heat = 'overheat' in d && d.overheat ? h('i', {}) : undefined;
+    const root = h('div', { className: 'bossbar' }, name, h('div', {}, fill, ...marks), ...(heat ? [h('div', { className: 'heatbar' }, heat)] : []));
+    canvas.parentElement!.append(root); bossBar = { root, name, fill, heat, key: '' };
     // Con el jefe despierto, el cartel del piso estorba.
     card?.remove(); card = null;
   }
-  const key = `${e.hp}:${phase}`;
+  const hung = e.boss!.move?.kind === 'hang', key = `${e.hp}:${phase}:${Math.floor(e.boss!.heat ?? 0)}:${hung}`;
   if (bossBar.key === key) return;
   bossBar.key = key;
   bossBar.name.replaceChildren(h('strong', {}, def.name), ` ${d.names[phase - 1]}`);
   bossBar.fill.style.width = `${Math.max(0, (e.hp / e.maxHp) * 100)}%`;
+  if (bossBar.heat) { bossBar.heat.style.width = `${hung ? 100 : Math.floor(e.boss!.heat ?? 0)}%`; bossBar.root.classList.toggle('hung', hung); }
   bossBar.root.setAttribute('aria-label', `${def.name}: ${Math.round((e.hp / e.maxHp) * 100)} %, fase ${phase}`);
 }
 /** Si ya habías llegado antes a este piso, el cartel cuenta lo mismo en corto. */

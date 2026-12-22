@@ -16,6 +16,8 @@ const ROTATION: Record<LegacyState['phase'], LegacyMoveKind[]> = {
 };
 /** Lo que quita cada ataque respecto al ataque base del jefe. */
 const POWER = { tray: 1, whip: 0, paper: -5, strips: -2, ring: 0 };
+/** El Calor del jefe blindado, lleno. */
+export const HEAT_FULL = 100;
 /** Descanso antes del primer ataque. */
 const OPENING = 1.2;
 /** Hasta dónde ve. */
@@ -41,7 +43,17 @@ export function legacySees(g: Game, e: Enemy): boolean {
 
 /** Colgado, los golpes le entran más. */
 export function legacyDamage(g: Game, e: Enemy, dmg: number) {
-  return e.boss!.move?.kind === 'hang' ? Math.round(dmg * (1 + g.enemyDef(e).legacy!.hang.bonus)) : dmg;
+  const b = e.boss!, d = g.enemyDef(e).legacy;
+  if (b.move?.kind === 'hang') return Math.round(dmg * (1 + (d?.hang.bonus ?? 0.25)));
+  if (!d?.overheat || b.shift) return dmg;
+  // Blindado: pasa solo parte del golpe, y cada golpe que pasa lo calienta. Al llenarse el Calor se cuelga.
+  const through = Math.max(1, Math.round(dmg * d.overheat.armor));
+  b.heat = Math.min(HEAT_FULL, (b.heat ?? 0) + (through / (e.maxHp * d.overheat.per)) * HEAT_FULL);
+  if (b.heat >= HEAT_FULL && g.s.status === 'playing') {
+    b.heat = 0; b.move = { kind: 'hang', age: 0, dx: 0, dy: 0 };
+    g.show('hang', e, { text: '¡Sobrecalentado!' }); g.events.push('hang');
+  }
+  return through;
 }
 
 /**
@@ -55,7 +67,7 @@ export function legacyPhase(g: Game, e: Enemy) {
   if (e.hp > mark) return;
   e.hp = mark;
   b.phase = (b.phase + 1) as 2 | 3;
-  b.shift = d.shift; b.move = null; b.next = 0; b.count = 0; b.rest = d.rest[b.phase - 1]; b.last = undefined;
+  b.shift = d.shift; b.move = null; b.next = 0; b.count = 0; b.rest = d.rest[b.phase - 1]; b.last = undefined; b.heat = 0;
   g.s.projectiles = g.s.projectiles.filter(q => q.friendly);
   g.show('phase', e, { value: b.phase, text: d.names[b.phase - 1], id: e.def });
   g.events.push('phase');
@@ -84,7 +96,7 @@ const minions = (g: Game) => g.s.enemies.filter(o => o.heir).length;
 /** Qué toca ahora. */
 function choose(g: Game, e: Enemy, d: LegacyDef): LegacyMoveKind {
   const b = e.boss!, near = Math.hypot(g.s.player.x - e.x, g.s.player.y - e.y) <= d.whip.near;
-  if (b.phase === 2 && b.count >= d.hang.every) return 'hang';
+  if (!d.overheat && b.phase === 2 && b.count >= d.hang.every) return 'hang';
   if (near && b.last !== 'whip') return 'whip';
   const list = ROTATION[b.phase], kind = list[b.next++ % list.length];
   return kind === 'summon' && minions(g) >= d.summon.max ? 'tray' : kind;
@@ -202,5 +214,7 @@ export function updateLegacy(g: Game, e: Enemy) {
 /** Al continuar una partida guardada no queda ningún ataque a medias: ya no tendría su aviso. */
 export function legacyResume(e: Enemy) {
   if (!e.boss) return;
-  e.boss.move = null; e.boss.rest = Math.max(e.boss.rest, OPENING);
+  // Colgado no hace daño y no tiene aviso que perder: sigue colgado hasta que se le acabe el tiempo.
+  if (e.boss.move?.kind !== 'hang') e.boss.move = null;
+  e.boss.rest = Math.max(e.boss.rest, OPENING);
 }

@@ -95,6 +95,7 @@ const face = (rows: string[]) => [mirror(rows).map(r => `..${r}..`)];
 
 /** Cambia colores de un sprite ya hecho: el APT es el mismo armario del Legacy, oscurecido y con la pantalla en rojo. */
 const recolor = (rows: string[], map: Record<string, string>) => rows.map(r => [...r].map(ch => map[ch] ?? ch).join(''));
+const FIRMWARE_COLORS = { a: 'c', w: 'b', A: 'k', g: 'y', G: 'o', y: 'r', b: 'g' };
 const APT_COLORS = { a: 'P', w: 'p', A: 'k', g: 'r', G: 'R', y: 'o', b: 'c' };
 
 export const sprites: Record<string, string[][]> = {
@@ -112,6 +113,9 @@ export const sprites: Record<string, string[][]> = {
   legacy_hang: [0, 1].map(t => legacy('hang', { fans: true, leds: true }, t)),
   apt: [0, 1].map(t => recolor(legacy('run', { fans: true, leds: true }, t), APT_COLORS)),
   apt_hang: [0, 1].map(t => recolor(legacy('hang', { fans: true, leds: true }, t), APT_COLORS)),
+  // El Firmware: el mismo armario, en verde placa base y con las luces en ámbar.
+  firmware: [0, 1].map(t => recolor(legacy('run', { fans: true, leds: true }, t), FIRMWARE_COLORS)),
+  firmware_hang: [0, 1].map(t => recolor(legacy('hang', { fans: true, leds: true }, t), FIRMWARE_COLORS)),
   // Baliza C2: una antena sobre una caja, con el piloto rojo parpadeando.
   baliza: [
     mirror(['........', '.......r', '.......k', '......kk', '.......k', '.......k', '...kkkkk', '..kPPPPP', '..kPcccP', '..kPPPPP', '..kAAAAA']),

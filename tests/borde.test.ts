@@ -96,3 +96,40 @@ describe('Calor (acto 4)', () => {
     expect(sysadmin.events.find(e => e.id === 'ventilador')!.act).toBe(4);
   });
 });
+
+describe('El Firmware (jefe del acto 4)', () => {
+  const boss = () => {
+    const g = borde(4, 5), fw = g.s.enemies.find(e => e.def === 'firmware')!;
+    Object.assign(fw, { awake: true, born: 0 }); fw.boss!.shift = 0; fw.boss!.move = null;
+    return { g, fw };
+  };
+  const hit = (g: Game, fw: ReturnType<typeof boss>['fw'], n: number) => (g as any).strike(fw, n, true);
+  it('blindado: un golpe normal le quita menos que a un jefe corriente y le sube el Calor', () => {
+    const { g, fw } = boss();
+    const before = fw.hp; hit(g, fw, 20);
+    expect(before - fw.hp).toBeLessThan(15);
+    expect(fw.boss!.heat ?? 0).toBeGreaterThan(0);
+  });
+  it('al llenarse su Calor se cuelga y entonces los golpes le entran el doble', () => {
+    const { g, fw } = boss();
+    for (let i = 0; i < 400 && fw.boss!.move?.kind !== 'hang'; i++) hit(g, fw, 12);
+    expect(fw.boss!.move?.kind).toBe('hang');
+    expect(fw.boss!.heat).toBe(0);
+    const before = fw.hp; hit(g, fw, 20);
+    expect(before - fw.hp).toBeGreaterThanOrEqual(30);
+    // El cuelgue acaba solo y vuelve a estar blindado.
+    run(g, 4);
+    expect(fw.boss!.move?.kind).not.toBe('hang');
+  });
+  it('no se cuelga por turnos como el APT: solo por Calor', () => {
+    const { g, fw } = boss();
+    fw.boss!.phase = 2; fw.boss!.count = 99;
+    run(g, 6);
+    expect(fw.boss!.move?.kind).not.toBe('hang');
+  });
+  it('se puede ganar el acto', () => {
+    const { g, fw } = boss();
+    fw.boss!.phase = 3; fw.hp = 1; hit(g, fw, 99999);
+    expect(g.s.status).toBe('won');
+  });
+});

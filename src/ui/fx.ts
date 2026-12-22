@@ -309,7 +309,7 @@ export function push(game: Game, list: Fx[]) {
         label(x, y - 36, theme.ui.legacySlots, '#9ad94f', 0.9, 1.1);
         burst(x, y + 8, 18, ['#9ad94f', '#4e8f2e'], 90, 0.5, 80);
         break;
-      case 'hang': label(x, y - 40, theme.ui.legacyHang, '#86c4ff', 1.2, 1.6); break;
+      case 'hang': label(x, y - 40, f.text ?? theme.ui.legacyHang, '#86c4ff', 1.2, 1.6); break;
       case 'shutdown': if (f.id === 'orchestrator') orchShutdown(f, x, f.y * ART - 3); else shutdown(x, f.y * ART - 3); break;
       case 'incident': // la sala se cierra y salta la alarma
         slam(f.targets!, performance.now());

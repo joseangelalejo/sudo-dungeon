@@ -429,6 +429,9 @@ button.minimap.under { opacity: .18; }
 .play .bossbar span { font-size: 10px; }
 .play .bossbar strong { font-size: 12px; }
 .play .bossbar div { height: 6px; }
+/* El Firmware: su barra de Calor, ámbar; colgado, se queda llena y parpadea. */
+.bossbar .heatbar { height: 5px; } .play .bossbar .heatbar { height: 4px; }
+.bossbar .heatbar i { background: #ffb347; } .bossbar.hung .heatbar i { background: #86c4ff; animation: alert-blink .5s steps(2) infinite; }
 .overlay.won.late { animation-delay: 2.8s; }
 @media (prefers-reduced-motion: reduce) { .floorcard { animation: none; } }
 /* En táctil, los mensajes bajan mientras arriba están la barra del jefe o el cartel del piso. */

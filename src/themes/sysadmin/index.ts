@@ -248,9 +248,21 @@ export const sysadmin: Theme = {
       melee: { kind: 'slam', radius: 1.3, windup: 0.6, recover: 0.9 }, heats: 10 },
     { id: 'router', name: 'Router sin parchear', sprite: 'router', behaviour: 'chase', actOnly: true, hp: 12, atk: 7, def: 0, xp: 8, minFloor: 1, speed: 3,
       melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.3, recover: 0.7 } },
-    // El jefe del acto 4. De momento pelea como un jefe corriente.
-    { id: 'firmware', name: 'El Firmware', sprite: 'ransomware', behaviour: 'boss', actOnly: true, hp: 620, atk: 17, def: 3, xp: 110, minFloor: 1, speed: 1.6,
-      melee: { kind: 'slam', radius: 1.9, windup: 0.6, recover: 0.9 } },
+    // El jefe del acto 4: blindado por firmware firmado; solo se cuelga (y se le entra a fondo) cuando sus golpes lo sobrecalientan.
+    { id: 'firmware', name: 'El Firmware', sprite: 'firmware', behaviour: 'boss', actOnly: true, hp: 600, atk: 16, def: 3, xp: 110, minFloor: 1, speed: 0,
+      melee: { kind: 'slam', radius: 2.3, windup: 0.75, recover: 1 },
+      legacy: {
+        at: [0.65, 0.3], names: ['Firmware firmado', 'Actualización forzada', 'Modo recuperación'],
+        body: 1.05, hurt: 1.3, shift: 1.2, rest: [1.45, 1.3, 1.05], crawl: 0.6,
+        tray: { aim: 0.75, lock: 0.3, out: 0.26, hold: 0.8, back: 0.35, length: 6.5, width: 0.8 },
+        print: { warn: 0.55, bursts: 3, count: 6, spread: 1.9, speed: 5.8, range: 10.5 },
+        whip: { windup: 0.7, radius: 2.4, near: 2 },
+        strips: { warn: 0.85, live: 0.45, width: 1.2, period: 2.6 },
+        summon: { open: 0.8, max: 2, id: 'router' },
+        hang: { every: 3, time: 3.4, bonus: 1 },
+        ring: { charge: 1.0, speed: 4.4, width: 0.45, gap: 1.05, reach: 11 },
+        overheat: { armor: 0.45, per: 0.1 },
+      } },
     { id: 'legacy', name: 'El Legacy', sprite: 'legacy', behaviour: 'boss', actOnly: true, hp: 480, atk: 14, def: 3, xp: 80, minFloor: 1, speed: 0,
       // No pelea cuerpo a cuerpo: sus ataques están en `legacy`.
       melee: { kind: 'slam', radius: 2.3, windup: 0.75, recover: 1 },

@@ -153,6 +153,8 @@ export interface LegacyDef {
   summon: { open: number; max: number; id: string };
   hang: { every: number; time: number; bonus: number };
   ring: { charge: number; speed: number; width: number; gap: number; reach: number };
+  /** El Firmware: blindado (`armor` = parte del golpe que pasa) hasta que sus golpes llenan su Calor; entonces se cuelga. `per` = parte de su vida que hay que quitarle para llenarlo. */
+  overheat?: { armor: number; per: number };
 }
 export type LegacyMoveKind = 'tray' | 'print' | 'whip' | 'strips' | 'summon' | 'hang' | 'ring';
 export interface LegacyMove {
@@ -164,6 +166,8 @@ export interface LegacyMove {
 }
 export interface Rect { x0: number; y0: number; x1: number; y1: number }
 export interface LegacyState {
+  /** El Firmware: su Calor (0 a 100). */
+  heat?: number;
   phase: 1 | 2 | 3; shift: number; rest: number; move: LegacyMove | null;
   /** Por dónde va la rotación de ataques, el último y cuántos lleva desde que se colgó. */
   next: number; last?: LegacyMoveKind; count: number;
