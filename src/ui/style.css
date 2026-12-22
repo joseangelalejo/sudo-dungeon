@@ -91,6 +91,8 @@ aside { display: flex; flex-direction: column; gap: 12px; padding: 14px; color: 
 .meter .cells { height: 15px; padding: 2px; background: var(--tape-dark); border-radius: 2px; }
 .meter i { display: block; height: 100%; background: repeating-linear-gradient(90deg, var(--led) 0 6px, transparent 6px 8px); filter: drop-shadow(0 0 3px var(--led)); }
 .meter.alert { --led: #e4b84a; } .meter.alert.hot { --led: #ff3c2a; } .meter.alert.hot i { animation: alert-blink .5s steps(2) infinite; }
+/* Acto 4: el Calor, de ámbar a rojo; en throttling parpadea. */
+.meter.heat { --led: #e48a3a; } .meter.heat.hot { --led: #ff3c2a; } .meter.heat.hot i { animation: alert-blink .5s steps(2) infinite; }
 @keyframes alert-blink { 50% { opacity: .55; } }
 .meter.hp { --led: #ff6a4d; } .meter.cpu { --led: #6fe3d8; } .meter.xp { --led: #ffc247; }
 .meter b { text-align: right; font-weight: 600; }

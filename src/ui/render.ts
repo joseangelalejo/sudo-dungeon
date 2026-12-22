@@ -583,5 +583,12 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     out.fillStyle = t.color; out.fillText(t.text, x, y);
   }
   out.globalAlpha = 1;
+  // Acto 4, throttling: un velo de calor naranja en los bordes que pulsa mientras dura.
+  if ((game.s.throttle ?? 0) > 0) {
+    const pulse = 0.55 + 0.25 * Math.sin(now / 120), w = canvas.width, h = canvas.height;
+    const veil = out.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);
+    veil.addColorStop(0, 'rgba(255,90,30,0)'); veil.addColorStop(1, `rgba(255,70,20,${(0.5 * pulse).toFixed(3)})`);
+    out.fillStyle = veil; out.fillRect(0, 0, w, h);
+  }
   return { camX, camY };
 }

@@ -46,6 +46,10 @@ export const USB_RISK = 1 / 3, USB_LUCK = 8;
 export const PORT_COST = 0.3, DISK_SHARDS = 3;
 /** Acto 3: la barra de Alerta. Sube sola con enemigos despiertos y con ruido; a ALERT_MAX se produce el Escalado y vuelve a ALERT_RESET. */
 export const ALERT_MAX = 100, ALERT_RESET = 40, ALERT_COMBAT = 1.1, ALERT_CHEST = 8, ALERT_TERMINAL = 10, ALERT_SKILL = 5;
+/** Acto 4: la barra de Calor. Sube con habilidades, peleas y golpes calientes; a HEAT_MAX hay throttling y después vuelve a HEAT_RESET. */
+export const HEAT_MAX = 100, HEAT_RESET = 40, HEAT_COMBAT = 0.9, HEAT_SKILL = 9, HEAT_COOL = 1.2, THROTTLE_TIME = 6, THROTTLE_SPEED = 0.7, THROTTLE_ATTACK = 1.5;
+/** Ventilador de una terminal: lo que baja el Calor, lo que cuesta en integridad y el Calor mínimo para que sirva. */
+export const VENT_DROP = 50, VENT_COST = 0.12, VENT_MIN = 30;
 /** Playbook: lo que baja la alerta, lo que cuesta en integridad y la alerta mínima para que sirva. */
 export const PLAYBOOK_DROP = 50, PLAYBOOK_COST = 0.15, PLAYBOOK_MIN = 30;
 /** Cifrado: tamaño del escudo respecto a su vida. */
@@ -287,7 +291,7 @@ export class Game {
     const swap = id === 'migration' ? this.migrationTarget() : null, last = p.patches?.[p.patches.length - 1];
     return {
       risk: id === 'script' ? SCRIPT_RISK : id === 'usb' ? USB_RISK : id === 'secret' ? SECRET_RISK : 0,
-      coins, heal: p.maxHp - p.hp, cost: Math.min(p.hp - 1, Math.round(p.hp * (id === 'playbook' ? PLAYBOOK_COST : PORT_COST))),
+      coins, heal: p.maxHp - p.hp, cost: Math.min(p.hp - 1, Math.round(p.hp * (id === 'playbook' ? PLAYBOOK_COST : id === 'ventilador' ? VENT_COST : PORT_COST))),
       lose: s.coins ?? 0, shards: DISK_SHARDS, stage,
       piece: swap ? this.gearName(swap.gear) : '', patch: last ? this.patchDef(last).name : '',
     };
@@ -297,6 +301,7 @@ export class Game {
     const text = this.theme.ui.terminal;
     if (id === 'backup' && this.s.player.hp >= this.s.player.maxHp) return text.full;
     if (id === 'playbook' && (this.s.alert ?? 0) < PLAYBOOK_MIN) return 'La alerta está tan baja que no hay nada que automatizar.';
+    if (id === 'ventilador' && (this.s.heat ?? 0) < VENT_MIN) return 'Aquí no hace calor: el ventilador no tiene nada que enfriar.';
     if (id === 'rmrf' && !(this.s.player.patches ?? []).length) return text.noPatches;
     if (id === 'port' || id === 'rmrf') {
       const patches = this.s.player.patches ?? [];
@@ -453,7 +458,8 @@ export class Game {
     const pool = this.theme.events.filter(e => e.id !== 'pipeline' && (e.act === undefined || e.act === s.act)).map(e => e.id).filter(id => id !== 'disk' || s.floor < this.floors);
     const fresh = pool.filter(id => !seen.includes(id));
     // En el acto 3 la mitad de las terminales ofrecen un Playbook: es lo que baja la alerta.
-    const id: EventKind = s.act === 3 && pool.includes('playbook') && random(s) < 0.5 ? 'playbook' : pick(s, fresh.length ? fresh : pool);
+    const id: EventKind = s.act === 3 && pool.includes('playbook') && random(s) < 0.5 ? 'playbook'
+      : s.act === 4 && pool.includes('ventilador') && random(s) < 0.5 ? 'ventilador' : pick(s, fresh.length ? fresh : pool);
     s.events = [...seen, id];
     return id;
   }
@@ -581,6 +587,7 @@ export class Game {
       case 'migration': this.migrate(); break;
       case 'rmrf': this.dropLastPatch(); s.offer = offerPatches(this.theme, s); break;
       case 'playbook': p.hp -= terms.cost; s.alert = Math.max(0, (s.alert ?? 0) - PLAYBOOK_DROP); break;
+      case 'ventilador': p.hp -= terms.cost; s.heat = Math.max(0, (s.heat ?? 0) - VENT_DROP); break;
     }
     if (def.id !== 'playbook') this.noise(ALERT_TERMINAL);
     door.done = true;
@@ -812,7 +819,7 @@ export class Game {
     if (!this.dashing && (move.x || move.y)) {
       // Levantar un golpe pesado frena.
       const w = this.weapon, heavy = w.kind === 'slam' && !!p.swing && p.swing.age < swingTime(w);
-      const v = this.cls.speed * DT * (heavy ? 0.45 : 1);
+      const v = this.cls.speed * DT * (heavy ? 0.45 : 1) * ((this.s.throttle ?? 0) > 0 ? THROTTLE_SPEED : 1);
       this.slide(p, move.x * v, move.y * v, PLAYER_R);
       p.dirX = move.x; p.dirY = move.y;
     }
@@ -844,6 +851,7 @@ export class Game {
     legacyPush(this);
     this.updateLobs();
     this.updateAlert();
+    this.updateHeat();
     this.updateCables();
     updateBotnets(this);
     updateLanes(this);
@@ -960,7 +968,7 @@ export class Game {
     if (p.attackCd > 0) return;
     const dir = aim ?? (w.kind === 'shot' ? this.autoAim(w.range + 1) : this.meleeAim(this.reachOf(w)));
     p.dirX = dir.x; p.dirY = dir.y;
-    p.attackCd = w.cooldown;
+    p.attackCd = w.cooldown * ((this.s.throttle ?? 0) > 0 ? THROTTLE_ATTACK : 1);
     this.chargeArc();
     const angle = Math.atan2(dir.y, dir.x);
     if (w.kind === 'shot') {
@@ -1265,7 +1273,7 @@ export class Game {
       this.show('land', at, { value: l.r });
       this.events.push('land');
       // Cae desde arriba: las llamas no lo paran.
-      if (s.status === 'playing' && touchCircle(at, l.r, p, PLAYER_R) && this.clearPath(at, p)) this.hit(l.damage, l.source);
+      if (s.status === 'playing' && touchCircle(at, l.r, p, PLAYER_R) && this.clearPath(at, p)) { if (this.hit(l.damage, l.source) && l.heat) this.warm(l.heat); }
     }
     s.lobs = flying;
   }
@@ -1585,6 +1593,7 @@ export class Game {
     this.show('skill', p, { id: k.kind, text: k.name, targets: struck, angle, value: healed });
     this.events.push('skill');
     this.noise(ALERT_SKILL);
+    this.warm(HEAT_SKILL);
     if (k.kind === 'rewind') this.events.push('rewind');
     return true;
   }
@@ -1770,7 +1779,7 @@ export class Game {
     if (!ranged && e.cooldown > recover * 0.5) return;
 
     if (!e.cooldown && sight) {
-      if (ranged && range <= ranged.range) { this.windUp(e, d.lob ? 'lob' : 'shot', toPlayer); return; }
+      if (ranged && range <= ranged.range) { this.windUp(e, d.lob ? 'lob' : 'shot', toPlayer); if (d.alarm) this.sound(e, d.alarm); return; }
       if (!ranged && this.inReach(this.meleeOf(e), e, range)) { this.windUp(e, 'melee', toPlayer); return; }
     }
 
@@ -1836,7 +1845,7 @@ export class Game {
       const to = unit(p.x - e.x, p.y - e.y); act.dx = to.x; act.dy = to.y;
       if (act.age < lob.windup) return;
       // El destino se fija al soltarlo; desde ese momento ya vuela solo y se marca en el suelo.
-      (this.s.lobs ??= []).push({ x: e.x, y: e.y, tx: p.x, ty: p.y, age: 0, time: lob.flight, r: lob.radius, damage: this.enemyPower(d.atk), source: this.enemyName(e) });
+      (this.s.lobs ??= []).push({ x: e.x, y: e.y, tx: p.x, ty: p.y, age: 0, time: lob.flight, r: lob.radius, damage: this.enemyPower(d.atk), source: this.enemyName(e), heat: d.heats });
       this.events.push('lob');
       e.act = null; e.cooldown = lob.recover * this.rest(e);
       return;
@@ -1897,8 +1906,40 @@ export class Game {
     if (!left && !e.cut) { e.cut = true; this.show('text', e, { text: 'Balizas cortadas' }); this.log('Las balizas C2 están cortadas: ya no se cura ni vuelve.'); }
   }
 
+  /** Una cámara que te ve da la alarma: despierta a los dormidos cercanos (una vez por cámara y piso). */
+  private sound(from: Enemy, radius: number) {
+    if (from.alarmed) return;
+    from.alarmed = true;
+    let woke = 0;
+    for (const o of this.s.enemies) if (!o.awake && o !== from && o.down === undefined && dist(o, from) <= radius) { o.awake = true; o.cooldown = Math.max(o.cooldown, 0.8); woke++; }
+    this.show('text', from, { text: woke ? '¡ALARMA!' : '¡te ve!' });
+    if (woke) this.log('Una cámara te ha visto y da la alarma.');
+  }
+
   /** Acto 3: algo de ruido sube la alerta. */
   noise(n: number) { if (this.s.act === 3 && this.s.mode !== 'waves') this.s.alert = Math.min(ALERT_MAX, (this.s.alert ?? 0) + n); }
+
+  /** Acto 4: el Calor sube. En throttling no sube ni baja hasta que se acaba el tiempo. */
+  warm(n: number) { if (this.s.act === 4 && this.s.mode !== 'waves' && !(this.s.throttle ?? 0)) this.s.heat = Math.min(HEAT_MAX, (this.s.heat ?? 0) + n); }
+
+  /** Acto 4: calentamiento por pelear, enfriamiento en calma y throttling al llegar al máximo. */
+  private updateHeat() {
+    const s = this.s;
+    if (s.act !== 4 || s.mode === 'waves' || s.status !== 'playing' || this.floorDef?.finalRoom) return;
+    if ((s.throttle ?? 0) > 0) {
+      s.throttle = Math.max(0, s.throttle! - DT);
+      if (!s.throttle) { s.heat = HEAT_RESET; this.log('El sistema se enfría y vuelve a su ritmo.'); }
+      return;
+    }
+    const fighting = s.enemies.some(e => e.awake && !e.born && e.down === undefined && !this.enemyDef(e).inert && this.enemyDef(e).behaviour !== 'boss');
+    s.heat = Math.max(0, Math.min(HEAT_MAX, (s.heat ?? 0) + (fighting ? HEAT_COMBAT : -HEAT_COOL) * DT));
+    if (s.heat >= HEAT_MAX) {
+      s.throttle = THROTTLE_TIME;
+      this.show('text', s.player, { text: '¡THROTTLING!' });
+      this.log('Sobrecalentamiento: el sistema se frena unos segundos. Un ventilador en una terminal baja el calor.');
+      this.events.push('warn');
+    }
+  }
 
   /** Acto 3: la alerta sube mientras haya enemigos despiertos y, al llegar al máximo, entra un pelotón. */
   private updateAlert() {
@@ -1951,6 +1992,7 @@ export class Game {
     const d = this.enemyDef(e);
     const p = this.s.player;
     if (!this.hit(this.enemyPower(d.atk + (d.grow?.atk ?? 0) * (e.size ?? 0)), this.enemyName(e))) return;
+    if (d.heats) this.warm(d.heats);
     if (d.thief && (this.s.coins ?? 0) > 0 && !e.loot) {
       const taken = Math.min(this.s.coins!, d.thief.steal + this.s.floor * 2);
       this.s.coins! -= taken; e.loot = taken;

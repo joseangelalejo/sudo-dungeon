@@ -61,6 +61,10 @@ export interface EnemyDef {
   grow?: { every: number; stages: number; hp: number; atk: number; size: number };
   /** Al herirte te quita `steal` créditos (más el piso) y, si `flee`, huye con ellos esos segundos: matarlo los devuelve; si escapa, se pierden. */
   thief?: { steal: number; flee?: number };
+  /** Acto 4: al herirte (cuerpo a cuerpo o con lo que lanza) te sube el Calor esta cantidad. */
+  heats?: number;
+  /** Acto 4: al empezar a apuntarte da la alarma: despierta a los dormidos en este radio (casillas). */
+  alarm?: number;
   /** Jefe por fases: no se mueve hasta la última y no usa la ráfaga del jefe de siempre. */
   legacy?: LegacyDef;
   /** Jefe con balizas C2: mientras queden `count` o menos sin cortar se cura `heal` (parte de su vida) por segundo y baliza, y si cae con alguna viva se levanta una vez con `revive` de su vida. */
@@ -225,7 +229,7 @@ export interface PatchDef { id: string; kind: PatchKind; name: string; desc: str
 /** Salas entre las que se elige en una bifurcación: armario con dos cajas, máquina expendedora, incidente, café o terminal. */
 export type RoomKind = 'stash' | 'shop' | 'incident' | 'coffee' | 'event' | 'pipeline';
 /** Lo que puede haber en una terminal sin bloquear. Las reglas dependen de `id`; los textos son de la ambientación. */
-export type EventKind = 'script' | 'backup' | 'port' | 'disk' | 'usb' | 'pipeline' | 'migration' | 'secret' | 'rmrf' | 'playbook';
+export type EventKind = 'script' | 'backup' | 'port' | 'disk' | 'usb' | 'pipeline' | 'migration' | 'secret' | 'rmrf' | 'playbook' | 'ventilador';
 /** Las cifras de un suceso, para anunciarlas antes de elegir. `risk` es la probabilidad de que salga mal. */
 export interface EventTerms {
   risk: number; coins: number; heal: number; cost: number; lose: number; shards: number;
@@ -353,7 +357,7 @@ export interface Enemy extends Pos {
   /** Restos: segundos que faltan para que se levante. `risen`: ya se ha levantado una vez. */
   down?: number; risen?: boolean;
   /** Ladrón: créditos que lleva robados y segundos que le quedan de huida. */
-  loot?: number; flee?: number;
+  loot?: number; flee?: number; alarmed?: boolean;
   /** Jefe con balizas: ya ha avisado de que las cortaste todas. */
   cut?: boolean;
   /** Cuánto ha crecido y cuánto lleva acumulado para el siguiente tamaño. */
@@ -391,7 +395,7 @@ export interface Projectile extends Pos {
   r?: number; knock?: number; stun?: number; armor?: number;
 }
 /** Algo lanzado por arriba: va de (x, y) a (tx, ty) y hiere allí al caer, sin que lo paren las llamas. */
-export interface Lob extends Pos { tx: number; ty: number; age: number; time: number; r: number; damage: number; source: string }
+export interface Lob extends Pos { tx: number; ty: number; age: number; time: number; r: number; damage: number; source: string; heat?: number }
 /** Golpe cuerpo a cuerpo en curso. `at` es donde ha caído un golpe pesado. */
 export interface Swing { angle: number; side: 1 | -1; age: number; hits: number[]; at?: Pos | null }
 /** Esquiva en curso (o la última, ya terminada). `saved` indica que ya ha evitado algo. */
@@ -445,6 +449,8 @@ export interface GameState {
   act?: number; lobs?: Lob[]; lanes?: Lane[];
   /** Acto 3: la barra de Alerta (0 a 100). */
   alert?: number;
+  /** Acto 4: la barra de Calor (0 a 100) y los segundos que quedan de throttling. */
+  heat?: number; throttle?: number;
   /** Bifurcaciones del piso y qué has elegido en cada una. */
   routes?: Routes;
   /** Monedas del intento y moneda permanente ganada en él (`banked`: la parte ya sumada al perfil). */
