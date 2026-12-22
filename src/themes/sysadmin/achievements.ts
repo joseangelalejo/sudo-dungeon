@@ -19,6 +19,8 @@ export const achievements: AchievementDef[] = [
   { id: 'nube', name: 'Subida a la nube', desc: 'Entra en el acto 2.', act2: true, done: c => c.profile.acts?.[2] !== undefined },
   { id: 'nube_victoria', name: 'Orquestación completada', desc: 'Termina el acto 2.', act2: true, done: c => wins(c, 2) >= 1 },
   { id: 'soc', name: 'Turno en el SOC', desc: 'Entra en el acto 3.', act3: true, done: c => c.profile.acts?.[3] !== undefined },
+  { id: 'borde', name: 'Fuera de la red', desc: 'Entra en el acto 4.', act4: true, done: c => c.profile.acts?.[4] !== undefined },
+  { id: 'borde_victoria', name: 'Actualización cancelada', desc: 'Termina el acto 4 venciendo a El Firmware.', act4: true, done: c => wins(c, 4) >= 1 },
   { id: 'soc_victoria', name: 'Amenaza persistente, ya no', desc: 'Termina el acto 3 venciendo al APT.', act3: true, done: c => wins(c, 3) >= 1 },
   { id: 'oleada_10', name: 'Guardia de fin de semana', desc: 'Supera 10 oleadas en la Guardia 24/7.', done: c => (c.profile.waves?.best ?? 0) >= 10 },
   { id: 'oleada_25', name: 'Uptime del 99,99 %', desc: 'Supera 25 oleadas en la Guardia 24/7.', done: c => (c.profile.waves?.best ?? 0) >= 25 },
