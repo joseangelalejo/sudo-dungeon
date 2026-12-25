@@ -3,6 +3,7 @@ import type { Theme, WeaponDef } from '../../engine/types';
 import { ACT2 } from './act2';
 import { ACT3 } from './act3';
 import { ACT4 } from './act4';
+import { ACT5 } from './act5';
 import { story } from './story';
 import { achievements } from './achievements';
 
@@ -263,6 +264,19 @@ export const sysadmin: Theme = {
         ring: { charge: 1.0, speed: 4.4, width: 0.45, gap: 1.05, reach: 11 },
         overheat: { armor: 0.45, per: 0.1 },
       } },
+    // Los del acto 5, «Shadow IT».
+    { id: 'repetidor', name: 'Repetidor WiFi', sprite: 'repetidor', behaviour: 'chase', actOnly: true, hp: 22, atk: 7, def: 1, xp: 10, minFloor: 1, speed: 1.5,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.5, recover: 1.1 } },
+    { id: 'altavoz', name: 'Altavoz listo', sprite: 'altavoz', behaviour: 'chase', actOnly: true, hp: 20, atk: 10, def: 1, xp: 11, minFloor: 1, speed: 2.1,
+      melee: { kind: 'slam', radius: 1.5, windup: 0.7, recover: 1 } },
+    { id: 'aspirador', name: 'Robot aspirador', sprite: 'aspirador', behaviour: 'chase', actOnly: true, hp: 18, atk: 10, def: 2, xp: 11, minFloor: 1, speed: 2.2,
+      melee: { kind: 'lunge', reach: 3.2, speed: 8, time: 0.34, windup: 0.6, recover: 1.1 } },
+    { id: 'tablet', name: 'Tablet del niño', sprite: 'tablet', behaviour: 'shooter', actOnly: true, hp: 10, atk: 9, def: 0, xp: 10, minFloor: 1, speed: 2.4,
+      melee: { kind: 'bite', offset: 0.5, radius: 0.45, windup: 0.4, recover: 0.8 },
+      shot: { windup: 0.7, recover: 1.2, range: 7, speed: 6 } },
+    // El jefe del acto 5. De momento pelea como un jefe corriente.
+    { id: 'cunado', name: 'El Cuñado', sprite: 'cunado', behaviour: 'boss', actOnly: true, hp: 640, atk: 17, def: 3, xp: 130, minFloor: 1, speed: 1.7,
+      melee: { kind: 'slam', radius: 1.9, windup: 0.65, recover: 0.9 } },
     { id: 'legacy', name: 'El Legacy', sprite: 'legacy', behaviour: 'boss', actOnly: true, hp: 480, atk: 14, def: 3, xp: 80, minFloor: 1, speed: 0,
       // No pelea cuerpo a cuerpo: sus ataques están en `legacy`.
       melee: { kind: 'slam', radius: 2.3, windup: 0.75, recover: 1 },
@@ -319,7 +333,7 @@ export const sysadmin: Theme = {
         forks: [[['shop', 'coffee']], [['shop', 'event']], [['shop', 'incident']], [['shop', 'stash']]],
         signature: { id: 'dependency', count: 4 }, pool: ['miner', 'tape', 'leak'], elites: [1, 2], shop: true, shards: 4, finalRoom: { w: 12, h: 9 } },
     ],
-  }, ACT2, ACT3, ACT4],
+  }, ACT2, ACT3, ACT4, ACT5],
   // Terminal sin bloquear. Siempre se enseña qué se puede ganar y perder antes de ejecutar nada.
   events: [
     { id: 'script', name: 'Script sin comentarios', line: 'Un script llamado arregla_todo.sh. Nadie firma.',

@@ -12,6 +12,8 @@ export const ACT2_ENABLED = import.meta.env.VITE_ACT2 !== '0';
 export const ACT3_ENABLED = ACT2_ENABLED && import.meta.env.VITE_ACT3 !== '0';
 /** El acto 4 («El borde») se abre al vencer a El APT. Con `VITE_ACT4=0` (o sin el acto 3) no existe. */
 export const ACT4_ENABLED = ACT3_ENABLED && import.meta.env.VITE_ACT4 !== '0';
+/** El acto 5 («Shadow IT») se abre al vencer a El Firmware. Con `VITE_ACT5=0` (o sin el acto 4) no existe. */
+export const ACT5_ENABLED = ACT4_ENABLED && import.meta.env.VITE_ACT5 !== '0';
 /**
  * Salas y rutas del acto (entrega 3): los pisos nuevos se crean con bifurcaciones. Con `VITE_ROUTES=0` se
  * compila sin ellas. Las puertas de un intento guardado que ya las tenga funcionan siempre.

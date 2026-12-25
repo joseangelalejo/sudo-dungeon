@@ -232,6 +232,31 @@ export const sprites: Record<string, string[][]> = {
     mirror(['........', '.y......', '.A......', '.A......', '.A..AAAA', '..AAaaaa', '.Aaaaaaa', '.Aagrgrg', '.Aaaaaaa', '.AAAAAAA', '..A....A']),
     mirror(['........', '.y......', '.A......', '.A......', '.A..AAAA', '..AAaaaa', '.Aaaaaaa', '.Aargrgr', '.Aaaaaaa', '.AAAAAAA', '..A....A']),
   ],
+  // Repetidor WiFi: una cajita blanca con dos antenas y ondas cian.
+  repetidor: [
+    mirror(['........', '.c......', 'c..A....', '.c.A....', '...A....', '...A.www', '..wwwwww', '..wwwwww', '..wwkwww', '..waaaaa', '..aacaca', '..aaaaaa', '....AA..']),
+    mirror(['........', '........', '.c.A....', 'c..A....', '.c.A....', '...A.www', '..wwwwww', '..wwwwww', '..wwkwww', '..waaaaa', '..aaacac', '..aaaaaa', '....AA..']),
+  ],
+  // Altavoz listo: un cilindro de tela con el aro de luz encima.
+  altavoz: [
+    mirror(['........', '....cccc', '..cccccc', '..CCCCCC', '..PPPPPP', '.PpPpPpP', '.PPpwwPp', '.PpPwkPP', '.PPpPpPp', '.PpPpPpP', '.PPpPpPp', '..PPPPPP', '...kkkkk']),
+    mirror(['........', '....CCCC', '..CCcccc', '..CCCCCC', '..PPPPPP', '.PPpPpPp', '.PpPwwpP', '.PPpwkPp', '.PpPpPpP', '.PPpPpPp', '.PpPpPpP', '..PPPPPP', '...kkkkk']),
+  ],
+  // Robot aspirador: un disco bajo con parachoques y cepillos.
+  aspirador: [
+    mirror(['........', '........', '........', '........', '.....AAA', '...AAaaa', '..Aaaagg', '.Aaaaaaa', '.Aarraaa', '.AAAAAAA', '..kkkkkk', 'yy.k....', 'y.......']),
+    mirror(['........', '........', '........', '........', '.....AAA', '...AAaaa', '..AaaaGG', '.Aaaaaaa', '.Aaarraa', '.AAAAAAA', '..kkkkkk', '.y.k....', '.yy.....']),
+  ],
+  // Tablet del niño: funda gorda de colores y un anuncio en pantalla.
+  tablet: [
+    mirror(['........', '..oooooo', '.ooooooo', '.ookkkkk', '.ookmmmm', '.ookmwwm', '.ookyyyy', '.ookywky', '.ookgggg', '.ookkkkk', '.ooooooo', '..oooooo', '....O...']),
+    mirror(['........', '..oooooo', '.ooooooo', '.ookkkkk', '.ookyyyy', '.ookywwy', '.ookgggg', '.ookgwkg', '.ookmmmm', '.ookkkkk', '.ooooooo', '..oooooo', '.....O..']),
+  ],
+  // El Cuñado: bigote, polo con el cuello subido y un cable de red en cada mano.
+  cunado: [
+    mirror(['....nnnn', '...nnnnn', '..nnssss', '..nsssss', '..sskkss', '..sswkss', '..ssssss', '...sNNNN', '..bbwsss', '.bbbwwbb', 'ss.bbbbC', 'ss.bbbbb', 'y..NNNNy', '.y.BBB.B', '...BB..B', '..kkk..k']),
+    mirror(['........', '....nnnn', '...nnnnn', '..nnssss', '..nsssss', '..sskkss', '..sswkss', '..ssssss', '...sNNNN', '.bbbwwbb', 'ss.bbbbC', 'ss.bbbbb', '.y.NNNNy', 'y..BBB.B', '...BB..B', '..kkk..k']),
+  ],
   // Phishing: un sobre con la solapa roja y un anzuelo colgando.
   phishing: [
     mirror(['........', '........', '.aaaaaaa', '.aRwwwww', '.awRwwww', '.awwRwww', '.awwwRww', '.awwwwRR', '.awwwwww', '.aaaaaaa', '.......y', '.......y', '......yy', '.......y']),

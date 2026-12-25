@@ -33,10 +33,10 @@ export const floorRun = (floor: number, act = 2) => async (s: Session) => {
   await s.page.waitForSelector('.board');
   await wait(900);
   await inside(s, ['.floorcard'], 'cartel del piso');
-  await s.shot(`${act === 2 ? 'nube' : act === 3 ? 'soc' : 'borde'}-piso${floor}-cartel`);
+  await s.shot(`${['nube', 'soc', 'borde', 'casa'][act - 2]}-piso${floor}-cartel`);
   await wait(3800);
   await noSideScroll(s, `piso ${floor} del acto ${act}`);
-  await s.shot(`${act === 2 ? 'nube' : act === 3 ? 'soc' : 'borde'}-piso${floor}`);
+  await s.shot(`${['nube', 'soc', 'borde', 'casa'][act - 2]}-piso${floor}`);
   const save = await s.saved();
   s.check(save.actRun?.act === act && save.actRun.floor === floor && !save.run, `el intento del acto ${act} no sigue en su hueco`);
 };

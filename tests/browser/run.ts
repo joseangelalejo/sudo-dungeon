@@ -90,6 +90,7 @@ SCENARIOS.push(...(process.env.VITE_ACT1 === '0' ? [{ id: 'sin-acto', save: act.
       ...[1, 2, 3, 4].map(n => ({ id: `nube-piso${n}`, save: cloud.floorSave(n), run: cloud.floorRun(n) })),
       ...(process.env.VITE_ACT4 !== '0' ? [{ id: 'borde-firmware', save: heat.firmwareSave(false), run: heat.firmwareRun(false) }, { id: 'borde-firmware-colgado', save: heat.firmwareSave(true), run: heat.firmwareRun(true) }, { id: 'borde-calor', save: heat.heatSave(false), run: heat.heatRun(false) }, { id: 'borde-throttling', save: heat.heatSave(true), run: heat.heatRun(true) }] : []),
       ...(process.env.VITE_ACT4 !== '0' ? [1, 2, 3, 4].map(n => ({ id: `borde-piso${n}`, save: cloud.floorSave(n, 4), run: cloud.floorRun(n, 4) })) : []),
+      ...(process.env.VITE_ACT5 !== '0' ? [1, 2, 3, 4].map(n => ({ id: `casa-piso${n}`, save: cloud.floorSave(n, 5), run: cloud.floorRun(n, 5) })) : []),
       ...(process.env.VITE_ACT3 !== '0' ? [1, 2, 3, 4].map(n => ({ id: `soc-piso${n}`, save: cloud.floorSave(n, 3), run: cloud.floorRun(n, 3) })) : []),
       { id: 'nube-bots', save: cloud.botsSave, run: cloud.showcase('bots', 8, 330) },
       { id: 'nube-waf', save: cloud.wafSave, run: cloud.showcase('waf', 4, 500) },

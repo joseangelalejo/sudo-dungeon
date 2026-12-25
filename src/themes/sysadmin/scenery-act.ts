@@ -1,4 +1,4 @@
-/** Los ambientes de los actos: cuatro de cada uno de los actos 1, 2, 3 y 4. La partida clásica sigue con el sótano de scenery.ts. */
+/** Los ambientes de los actos: cuatro de cada uno de los actos 1, 2, 3, 4 y 5. La partida clásica sigue con el sótano de scenery.ts. */
 import { WALL } from '../../engine/map';
 import type { GameState } from '../../engine/types';
 import { ART, disc, line, makeCanvas, noise } from '../../ui/pixel';
@@ -461,7 +461,95 @@ const antenas: Style = {
   mood: { near: 'rgba(160,200,255,.08)', mid: 'rgba(40,70,130,.12)', far: 'rgba(0,2,10,.74)' },
 };
 
-const STYLES: Record<string, Style> = { wiring, tapes, cooling, unlisted, dmz, containers, replica, control, monitores, bandeja, forense, guerra, cctv, impresoras, domotica, antenas };
+// ---------- Acto 5, «Shadow IT» ----------
+const salon: Style = {
+  floors: ['#8a5a36', '#825533', '#915f39', '#7c5030'], grain: ['#6a4228', '#a87248'], shadow: '20,10,4',
+  top: '#2b1a14', speck: '#382419', edge: ['#d8b98a', '#7a5a3c'], lip: '#f0dcb4', front: '#6f7f6a',
+  floor({ rect, x, y, px, py, seed }) {
+    rect(px, py + 7, ART, 1, '#6a4228'); rect(px, py, ART, 1, '#6a4228'); rect(px + (y % 2 ? 4 : 11), py, 1, 7, '#6a4228'); // parqué
+    const r = noise(x, y, seed + 45);
+    if (r < 0.04) { rect(px + 4, py + 6, 8, 3, '#1c1114'); rect(px + 5, py + 7, 1, 1, '#e4533f'); rect(px + 7, py + 7, 4, 1, '#655d55'); } // mando de la tele
+    else if (r < 0.07) { rect(px + 3, py + 3, 10, 10, '#9c4a52'); rect(px + 5, py + 5, 6, 6, '#c47a6a'); } // cojín
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.5) { // papel pintado y un cuadro
+      rect(px + 3, py + 4, 10, 9, '#d8b98a'); rect(px + 4, py + 5, 8, 7, '#8fb8c8'); rect(px + 4, py + 9, 8, 3, noise(x, y, 14) > 0.5 ? '#6f9a5a' : '#c8a060');
+    } else if (kind < 0.8) { // tele pidiendo actualizarse
+      rect(px + 1, py + 3, 14, 10, '#1c1114'); rect(px + 2, py + 4, 12, 8, '#25545f'); rect(px + 4, py + 8, 8, 2, '#0f0c0b'); rect(px + 4, py + 8, 3, 2, '#86f3e6');
+    } else { // estantería con el router
+      rect(px + 1, py + 11, 14, 2, '#54301f'); rect(px + 4, py + 8, 8, 3, '#26201c'); rect(px + 5, py + 4, 1, 4, '#26201c'); rect(px + 10, py + 4, 1, 4, '#26201c'); rect(px + 6, py + 9, 1, 1, '#9ad94f');
+    }
+  },
+  lights: blinker('#86f3e6', 3),
+  mood: { near: 'rgba(255,200,130,.12)', mid: 'rgba(140,80,30,.10)', far: 'rgba(16,8,2,.62)' },
+};
+
+const teletrabajo: Style = {
+  floors: ['#4a5670', '#46516a', '#4e5a75', '#424d64'], grain: ['#363f55', '#65728f'], shadow: '6,8,18',
+  top: '#141826', speck: '#1e2334', edge: ['#a8b4d0', '#4c5674'], lip: '#d2dcf4', front: '#2a3148',
+  floor({ rect, x, y, px, py, seed }) {
+    const r = noise(x, y, seed + 46);
+    if (r < 0.06) { rect(px + 4, py + 4, 8, 8, '#fff3da'); rect(px + 6, py + 6, 4, 4, '#8a5230'); } // taza
+    else if (r < 0.1) { rect(px + 3, py + 5, 10, 7, '#fbd34a'); rect(px + 4, py + 7, 8, 1, '#8a5230'); rect(px + 4, py + 9, 5, 1, '#8a5230'); } // post-it
+    else if (r < 0.3) rect(px + 3 + Math.floor(r * 30), py + 9, 1, 1, '#65728f'); // pelusa de la moqueta
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.55) { // videollamada con cuatro casillas
+      rect(px + 1, py + 3, 14, 11, '#1c1114');
+      for (let i = 0; i < 4; i++) { const u = px + 2 + (i % 2) * 6, v = py + 4 + Math.floor(i / 2) * 5; rect(u, v, 6, 4, noise(x + i, y, 15) > 0.4 ? '#4796a0' : '#8c6aa8'); rect(u + 2, v + 1, 2, 2, '#edb48b'); }
+    } else { // archivadores
+      for (let u = 0; u < 4; u++) { const c = ['#d8503c', '#4ac1ff', '#fbd34a', '#9ad94f'][Math.floor(noise(x, u, y) * 4)]; rect(px + 2 + u * 3, py + 4, 2, 9, c); rect(px + 2 + u * 3, py + 6, 2, 2, '#fff3da'); }
+      rect(px + 1, py + 13, 14, 2, '#a8b4d0');
+    }
+  },
+  lights: blinker('#ff5a43', 4),
+  mood: { near: 'rgba(170,190,255,.10)', mid: 'rgba(60,70,130,.11)', far: 'rgba(4,4,14,.66)' },
+};
+
+const trastero: Style = {
+  floors: ['#6b665c', '#666157', '#706b61', '#615c53'], grain: ['#504b43', '#8a8478'], shadow: '12,10,6',
+  top: '#22201b', speck: '#2d2a23', edge: ['#b09a70', '#5e503a'], lip: '#d8c49a', front: '#3a3428',
+  floor({ rect, x, y, px, py, seed }) {
+    const r = noise(x, y, seed + 47);
+    if (r < 0.06) { rect(px + 3, py + 4, 10, 9, '#a9743f'); rect(px + 3, py + 4, 10, 2, '#c99559'); rect(px + 7, py + 4, 2, 9, '#8a5230'); } // caja
+    else if (r < 0.1) { rect(px + 4, py + 7, 3, 3, '#e4533f'); rect(px + 9, py + 5, 3, 3, '#fbd34a'); rect(px + 6, py + 8, 5, 1, '#4e8f2e'); } // bolas de Navidad
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.55) { // estantería metálica con cajas
+      rect(px + 1, py + 3, 1, 13, '#8a8478'); rect(px + 14, py + 3, 1, 13, '#8a8478');
+      for (let v = 0; v < 2; v++) { rect(px + 1, py + 8 + v * 6, 14, 1, '#8a8478'); rect(px + 3 + Math.floor(noise(x, y + v, 16) * 4), py + 4 + v * 6, 8, 4, '#a9743f'); }
+    } else if (kind < 0.8) { // el NAS
+      rect(px + 3, py + 3, 10, 12, '#26201c'); for (let v = 0; v < 4; v++) { rect(px + 4, py + 4 + v * 3, 6, 2, '#54445a'); rect(px + 11, py + 4 + v * 3, 1, 1, '#9ad94f'); }
+    } else { // rueda de la bici estática
+      rect(px + 4, py + 5, 8, 8, '#1c1114'); rect(px + 6, py + 7, 4, 4, '#6b665c'); rect(px + 7, py + 3, 2, 10, '#e4533f'); rect(px + 5, py + 3, 6, 2, '#1c1114');
+    }
+  },
+  lights: blinker('#9ad94f', 3),
+  mood: { near: 'rgba(255,225,170,.09)', mid: 'rgba(90,75,40,.11)', far: 'rgba(8,6,2,.72)' },
+};
+
+const cuadro: Style = {
+  floors: ['#35302c', '#322d29', '#38332f', '#2f2a27'], grain: ['#24201d', '#4d4640'], shadow: '8,4,2',
+  top: '#120e0c', speck: '#1c1714', edge: ['#f0c850', '#6e5618'], lip: '#ffe58a', front: '#1f1a17',
+  floor({ rect, x, y, px, py, seed }) {
+    rect(px, py, ART, 1, '#24201d'); rect(px, py, 1, ART, '#24201d');
+    const r = noise(x, y, seed + 48);
+    if (r < 0.07) { rect(px + 2, py + 6, 12, 5, '#e8e0c8'); for (let u = 0; u < 3; u++) rect(px + 4 + u * 3, py + 8, 2, 2, '#1c1114'); } // regleta suelta
+    else if (r < 0.13) { rect(px, py + 9, ART, 1, '#1c1114'); rect(px + 6, py + 8, 3, 1, '#1c1114'); } // cable cruzado
+  },
+  face({ rect, x, y, px, py }, kind) {
+    if (kind < 0.7) { // diferenciales
+      rect(px + 1, py + 3, 14, 12, '#d8d2c0');
+      for (let u = 0; u < 4; u++) { rect(px + 2 + u * 3, py + 5, 2, 7, '#655d55'); rect(px + 2 + u * 3, py + (noise(x * 4 + u, y, 17) > 0.5 ? 5 : 9), 2, 3, '#1c1114'); }
+    } else { // señal de peligro
+      rect(px + 3, py + 4, 10, 10, '#fbd34a'); rect(px + 8, py + 5, 2, 4, '#1c1114'); rect(px + 7, py + 8, 2, 4, '#1c1114');
+    }
+  },
+  lights: blinker('#ffe58a', 3),
+  mood: { near: 'rgba(255,220,100,.10)', mid: 'rgba(140,100,0,.10)', far: 'rgba(10,6,0,.74)' },
+};
+
+const STYLES: Record<string, Style> = { wiring, tapes, cooling, unlisted, dmz, containers, replica, control, monitores, bandeja, forense, guerra, cctv, impresoras, domotica, antenas, salon, teletrabajo, trastero, cuadro };
 const floorId = (s: GameState) => actOf(sysadmin, s.act)?.floors[s.floor - 1]?.id ?? 'wiring';
 const styleOf = (s: GameState) => STYLES[floorId(s)] ?? wiring;
 const seedOf = (s: GameState) => s.floor * 97 + (s.seed & 1023);
