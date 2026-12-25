@@ -7,6 +7,8 @@ import type { ActDef, ActFloor, ClassId, Door, EventDef, EventKind, EventTerms, 
 import { BAG, CHESTS_PER_FLOOR, DROP_CHANCE, EFFECTS, INVENTORY, MODULE_SLOTS, PATCHES, SHOP_FROM_FLOOR, armorPower, gearPrice, hasRoom, itemPrice, gearTitle, legacyWeaponId, offerPatches, rollGear, sellPrice, stacksOf, tunedWeapon, type EffectKind, type PatchKind } from './gear';
 export { BAG, INVENTORY, STACK } from './gear';
 import { PERKS, carryCopy, type Campaign } from './meta';
+import { bounceStep } from './bounce';
+import { covered, makeZones, SIGNAL_SPEED, updateCoverage } from './coverage';
 import { echoTick, makeLanes, scalerTick, shieldTick, shielded, updateBotnets, updateLanes, TRACK_MAX } from './cloud';
 import { legacyArea, legacyDamage, legacyPhase, legacyPush, legacyResume, newLegacy, updateLegacy } from './legacy';
 import { orchNodes } from './hitbox';
@@ -46,6 +48,8 @@ export const USB_RISK = 1 / 3, USB_LUCK = 8;
 export const PORT_COST = 0.3, DISK_SHARDS = 3;
 /** Acto 3: la barra de Alerta. Sube sola con enemigos despiertos y con ruido; a ALERT_MAX se produce el Escalado y vuelve a ALERT_RESET. */
 export const ALERT_MAX = 100, ALERT_RESET = 40, ALERT_COMBAT = 1.1, ALERT_CHEST = 8, ALERT_TERMINAL = 10, ALERT_SKILL = 5;
+/** Acto 5: lo que tarda en apartarte un empujón. */
+export const SHOVE_TIME = 0.15;
 /** Acto 4: la barra de Calor. Sube con habilidades, peleas y golpes calientes; a HEAT_MAX hay throttling y después vuelve a HEAT_RESET. */
 export const HEAT_MAX = 100, HEAT_RESET = 40, HEAT_COMBAT = 0.9, HEAT_SKILL = 9, HEAT_COOL = 1.2, THROTTLE_TIME = 6, THROTTLE_SPEED = 0.7, THROTTLE_ATTACK = 1.5;
 /** Ventilador de una terminal: lo que baja el Calor, lo que cuesta en integridad y el Calor mínimo para que sirva. */
@@ -102,7 +106,7 @@ const mid = (p: Pos): Pos => ({ x: p.x + 0.5, y: p.y + 0.5 });
 /** Aviso visual para la interfaz. No forma parte del guardado ni afecta a las reglas. */
 export interface Fx {
   kind: 'slash' | 'muzzle' | 'impact' | 'damage' | 'die' | 'hurt' | 'wake' | 'enemyshot' | 'nova' | 'skill' | 'item' | 'text' | 'levelup' | 'wall'
-    | 'dodge' | 'evade' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt' | 'chain' | 'burst' | 'chest' | 'coins' | 'equip'
+    | 'dodge' | 'evade' | 'wave' | 'slam' | 'bite' | 'quake' | 'lunge' | 'interrupt' | 'chain' | 'burst' | 'chest' | 'coins' | 'equip'
     | 'block' | 'burn' | 'drain' | 'elite' | 'spoils' | 'guard' | 'shatter' | 'split' | 'ooze'
     | 'down' | 'revive' | 'land' | 'grow' | 'zap' | 'unlink' | 'ward' | 'discharge' | 'pod'
     | 'phase' | 'lash' | 'surge' | 'slots' | 'hang' | 'shutdown' | 'seal'
@@ -380,6 +384,10 @@ export class Game {
     if (floor) s.lobs = [];
     this.track = [];
     if (floor?.lanes) s.lanes = makeLanes(s, rooms, floor.lanes); else delete s.lanes;
+    // Acto 5: en la sala del jefe no hay zonas todavía (las pondrá El Cuñado).
+    if (s.act === 5 && floor && !floor.finalRoom) s.zones = makeZones(this, rooms, s.floor >= 3 ? 3 : 2); else delete s.zones;
+    delete s.shove;
+    if (s.zones?.length && s.floor === 1) this.log('Las zonas de WiFi aceleran a los enemigos y te recargan la CPU. Pisa la regleta para apagarlas.');
     Object.assign(s.player, mid(center(rooms[0])));
     s.player.invuln = 1;
     // No se puede rebobinar a otro piso.
@@ -853,6 +861,8 @@ export class Game {
     this.updateAlert();
     this.updateHeat();
     this.updateCables();
+    updateCoverage(this);
+    this.updateShove();
     updateBotnets(this);
     updateLanes(this);
     this.updateFirewall();
@@ -1778,7 +1788,7 @@ export class Game {
     const recover = (ranged ?? d.melee).recover * this.rest(e);
     if (!ranged && e.cooldown > recover * 0.5) return;
 
-    if (!e.cooldown && sight) {
+    if (!e.cooldown && sight && !d.signal) {
       if (ranged && range <= ranged.range) { this.windUp(e, d.lob ? 'lob' : 'shot', toPlayer); if (d.alarm) this.sound(e, d.alarm); return; }
       if (!ranged && this.inReach(this.meleeOf(e), e, range)) { this.windUp(e, 'melee', toPlayer); return; }
     }
@@ -1786,7 +1796,10 @@ export class Game {
     let dir: Pos | null = null;
     const partner = e.link !== undefined && e.link < e.uid ? s.enemies.find(o => o.uid === e.link) : undefined;
     const flank = partner && this.flank(e, partner);
-    if (ranged && sight && range <= ranged.range) {
+    if (d.signal && sight && range <= 4) {
+      // El repetidor no pelea: se queda a distancia para que su zona te pille.
+      if (range < 2.5) dir = { x: -toPlayer.x, y: -toPlayer.y };
+    } else if (ranged && sight && range <= ranged.range) {
       if (range < 3) dir = { x: -toPlayer.x, y: -toPlayer.y };
     } else if (flank) {
       dir = flank;
@@ -1794,7 +1807,7 @@ export class Game {
       dir = this.pathTo(e, r);
     }
     if (!dir) return;
-    const v = d.speed * (e.elite === 'turbo' ? TURBO_SPEED : 1) * (e.solo ? d.link!.haste : 1) * DT;
+    const v = d.speed * (e.elite === 'turbo' ? TURBO_SPEED : 1) * (e.solo ? d.link!.haste : 1) * (this.s.act === 5 && covered(this, e) ? SIGNAL_SPEED : 1) * DT;
     this.slide(e, dir.x * v, dir.y * v, r);
     // Separación para que no se amontonen en el mismo punto.
     for (const o of s.enemies) {
@@ -1856,7 +1869,7 @@ export class Game {
       if (act.age < shot.windup - 0.22) { const to = unit(p.x - e.x, p.y - e.y); act.dx = to.x; act.dy = to.y; }
       if (act.age < shot.windup) return;
       const dir = { x: act.dx, y: act.dy };
-      this.shoot(e, dir, shot.speed, shotTravel(shot) / shot.speed, this.enemyPower(d.atk), false, this.enemyName(e));
+      this.shoot(e, dir, shot.speed, shotTravel(shot) / shot.speed, this.enemyPower(d.atk), false, this.enemyName(e), false, d.ads ? { look: 'ad' } : {});
       this.events.push('shoot'); this.show('enemyshot', e, { angle: Math.atan2(dir.y, dir.x) });
       e.act = null; e.cooldown = shot.recover * this.rest(e);
       return;
@@ -1869,16 +1882,31 @@ export class Game {
       const at = touchCircle(zone, zone.r, p, PLAYER_R);
       if (at && this.clearPath(e, at)) this.strikePlayer(e);
       this.events.push(a.kind === 'slam' ? 'quake' : 'bite');
+      // La onda del altavoz: el anillo llega justo hasta el círculo avisado.
+      if (d.push) this.show('wave', zone, { value: zone.r });
       this.show(a.kind === 'slam' ? 'quake' : 'bite', zone, { value: zone.r, angle: Math.atan2(dir.y, dir.x), id: d.id });
     } else {
       if (a.kind !== 'lunge') { e.act = null; return; }
       const before = { x: e.x, y: e.y }, v = a.speed * DT;
+      if (d.bounce) {
+        const way = bounceStep(this, e, dir, v, r, !!act.bounced);
+        act.dx = dir.x = way.dir.x; act.dy = dir.y = way.dir.y; act.bounced = way.bounced;
+      }
       this.slide(e, dir.x * v, dir.y * v, r);
       if (!act.hit && dist(e, p) < r + PLAYER_R + 0.1 && this.clearPath(e, p)) { act.hit = true; this.strikePlayer(e); }
       // Termina por tiempo o al estamparse.
-      if (act.age < a.time && dist(before, e) > v * 0.3) return;
+      if (act.age < a.time - 1e-6 && (d.bounce || dist(before, e) > v * 0.3)) return;
     }
     e.act = null; e.cooldown = a.recover * this.rest(e);
+  }
+
+  /** El empujón del altavoz: te aparta poco a poco, sin atravesar paredes. */
+  private updateShove() {
+    const s = this.s, push = s.shove;
+    if (!push) return;
+    this.slide(s.player, push.x * DT, push.y * DT, PLAYER_R);
+    push.t -= DT;
+    if (push.t <= 1e-6) delete s.shove;
   }
 
   /** Las balizas C2 del APT: repartidas por la sala final, lejos de él y entre sí. */
@@ -1993,6 +2021,10 @@ export class Game {
     const p = this.s.player;
     if (!this.hit(this.enemyPower(d.atk + (d.grow?.atk ?? 0) * (e.size ?? 0)), this.enemyName(e))) return;
     if (d.heats) this.warm(d.heats);
+    if (d.push) {
+      const to = unit(p.x - e.x, p.y - e.y);
+      this.s.shove = { x: (to.x * d.push) / SHOVE_TIME, y: (to.y * d.push) / SHOVE_TIME, t: SHOVE_TIME };
+    }
     if (d.thief && (this.s.coins ?? 0) > 0 && !e.loot) {
       const taken = Math.min(this.s.coins!, d.thief.steal + this.s.floor * 2);
       this.s.coins! -= taken; e.loot = taken;

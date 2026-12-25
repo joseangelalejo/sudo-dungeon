@@ -65,6 +65,14 @@ export interface EnemyDef {
   heats?: number;
   /** Acto 4: al empezar a apuntarte da la alarma: despierta a los dormidos en este radio (casillas). */
   alarm?: number;
+  /** Acto 5: no ataca; lleva consigo una zona de Cobertura de este radio y guarda las distancias. */
+  signal?: { radius: number };
+  /** Acto 5: su golpe te aparta estas casillas. */
+  push?: number;
+  /** Acto 5: su embestida rebota una vez en la pared. */
+  bounce?: boolean;
+  /** Acto 5: lo que dispara son anuncios. */
+  ads?: boolean;
   /** Jefe por fases: no se mueve hasta la última y no usa la ráfaga del jefe de siempre. */
   legacy?: LegacyDef;
   /** Jefe con balizas C2: mientras queden `count` o menos sin cortar se cura `heal` (parte de su vida) por segundo y baliza, y si cae con alguna viva se levanta una vez con `revive` de su vida. */
@@ -389,12 +397,14 @@ export interface Enemy extends Pos {
 export interface EchoRun { phase: 'warn' | 'run'; age: number; path: Pos[]; i: number; hit?: boolean }
 /** Una franja del suelo que arrastra: casillas de (x0, y0) a (x1, y1) incluidas. `sign` es el sentido y `flip` los segundos que tarda en invertirse (0, nunca). */
 export interface Lane { x0: number; y0: number; x1: number; y1: number; axis: 'x' | 'y'; sign: 1 | -1; flip: number }
-export interface EnemyAct { kind: 'melee' | 'shot' | 'lob'; phase: 'wind' | 'strike'; age: number; dx: number; dy: number; hit?: boolean }
+export interface EnemyAct { kind: 'melee' | 'shot' | 'lob'; phase: 'wind' | 'strike'; age: number; dx: number; dy: number; hit?: boolean; bounced?: boolean }
+/** Acto 5: zona fija de Cobertura. `off`: segundos que le quedan apagada; `pressed`: estabas encima de su regleta. */
+export interface Zone { x: number; y: number; r: number; strip: Pos; off: number; pressed?: boolean }
 export interface Projectile extends Pos {
   uid: number; vx: number; vy: number; ttl: number; damage: number;
   friendly: boolean; pierce: boolean; source: string; hits: number[];
   /** Cómo se dibuja un disparo enemigo que no es el de siempre. */
-  look?: 'paper';
+  look?: 'paper' | 'ad';
   /** Opcionales (según el arma): radio de impacto, empujón, aturdimiento y parte de la defensa que resta. */
   r?: number; knock?: number; stun?: number; armor?: number;
 }
@@ -453,6 +463,8 @@ export interface GameState {
   act?: number; lobs?: Lob[]; lanes?: Lane[];
   /** Acto 3: la barra de Alerta (0 a 100). */
   alert?: number;
+  /** Acto 5: zonas de Cobertura fijas, la CPU que se va acumulando y el empujón en curso. */
+  zones?: Zone[]; signal?: number; shove?: { x: number; y: number; t: number };
   /** Acto 4: la barra de Calor (0 a 100) y los segundos que quedan de throttling. */
   heat?: number; throttle?: number;
   /** Bifurcaciones del piso y qué has elegido en cada una. */

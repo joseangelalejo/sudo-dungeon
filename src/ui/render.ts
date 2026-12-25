@@ -2,6 +2,8 @@ import { canSee } from '../engine/fov';
 import { FIREWALL_R, enemyZone, radiusOf, shotTravel, slamRadius, thrustLength } from '../engine/hitbox';
 import { EFFECTS } from '../engine/gear';
 import { BURST_WARN, CIPHER_GUARD, COPY_BORN, DODGE_SAFE, INCIDENT_WARN, type Game } from '../engine/game';
+import { bouncePath } from '../engine/bounce';
+import { coverage } from './coverage';
 import { cables, lobMarks, lobsInFlight, remains } from './act';
 import { cloudGround, shieldArc, swellOf } from './cloud';
 import { alarm, doors, overFog, resetDoors } from './doors';
@@ -180,6 +182,18 @@ function telegraphs(g: CanvasRenderingContext2D, game: Game, cx: number, cy: num
       continue;
     }
     const attack = game.meleeOf(e), wind = act.phase === 'wind', k = wind ? Math.min(1, act.age / attack.windup) : 1;
+    if (attack.kind === 'lunge' && d.bounce) {
+      // El camino entero, con su rebote, tan ancho como lo que te alcanza.
+      const half = (game.radius(e) + 0.1) * ART, left = wind ? attack.time : Math.max(0, attack.time - act.age);
+      const path = bouncePath(game, e, dir, attack.speed, left, game.radius(e), !!act.bounced).map(toScreen);
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1], b = path[i];
+        line(g, a.x, a.y, b.x, b.y, `rgba(255,90,60,${0.16 + 0.2 * k})`, Math.round(half * 2));
+        line(g, a.x, a.y, b.x, b.y, DANGER, 1);
+        ring(g, b.x, b.y, half, DANGER, 1);
+      }
+      continue;
+    }
     if (attack.kind === 'lunge') {
       // Pasillo por el que va a pasar: tan ancho como lo que te alcanza.
       const half = game.radius(e) + 0.1;
@@ -314,9 +328,10 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     g.drawImage(img, -Math.floor(img.width / 2), -img.height); g.restore();
   };
   if (!fx.reducedMotion()) for (let y = y0; y < Math.min(s.h, y0 + VIEW_H + 3); y++) for (let x = x0; x < Math.min(s.w, x0 + VIEW_W + 2); x++) look.ambient(g, s, x, y, now, cx, cy);
+  const where = (uid: number, at: Pos) => lerp(`e${uid}`, at, alpha);
+  coverage(g, game, cx, cy, now, where, fx.reducedMotion());
   const warnings = telegraphs(g, game, cx, cy, now, alpha);
   lobMarks(g, game, cx, cy, now);
-  const where = (uid: number, at: Pos) => lerp(`e${uid}`, at, alpha);
   cloudGround(g, game, cx, cy, now, where);
   legacyGround(g, game, cx, cy, now, where);
   orchGround(g, game, cx, cy, now, where);
@@ -515,6 +530,14 @@ export function draw(canvas: HTMLCanvasElement, game: Game, now: number, alpha: 
     const [outer, mid] = !b.friendly ? ['#8c2468', '#f2599f'] : b.pierce ? ['#a9561b', '#fbd34a'] : ['#4e8f2e', '#a8ec5a'];
     const r = radiusOf(b) * ART - 1; // el borde dibujado (r + 1) es el que impacta
     shadow(x, y + 9, r);
+    if (b.look === 'ad') { // una ventana de anuncio: su marco cubre lo mismo que impacta
+      const h = Math.round(r) + 1, X = Math.round(x), Y = Math.round(y);
+      for (let i = 3; i >= 1; i--) { g.fillStyle = 'rgba(242,89,159,.45)'; g.fillRect(Math.round(x - ux * i * 5) - 1, Math.round(y - uy * i * 5) - 1, 3, 3); }
+      g.fillStyle = '#160d10'; g.fillRect(X - h, Y - h, h * 2, h * 2);
+      g.fillStyle = Math.floor(now / 120 + b.uid) % 2 ? '#fbd34a' : '#f2599f'; g.fillRect(X - h + 1, Y - h + 1, h * 2 - 2, h * 2 - 2);
+      g.fillStyle = '#e4533f'; g.fillRect(X - h + 1, Y - h + 1, h * 2 - 2, 2); g.fillStyle = '#fff3da'; g.fillRect(X + h - 3, Y - h + 1, 2, 2);
+      continue;
+    }
     if (b.look === 'paper') { paper(g, x, y, Math.round(r) + 1, now, b.uid); continue; }
     for (let i = 4; i >= 1; i--) disc(g, x - ux * i * (b.pierce ? 5 : 3), y - uy * i * (b.pierce ? 5 : 3), Math.max(0.6, r - i * 0.6), outer);
     disc(g, x, y, r + 1, outer); disc(g, x, y, r, mid); disc(g, x, y, Math.max(0, r - 1.8), '#fff3da');

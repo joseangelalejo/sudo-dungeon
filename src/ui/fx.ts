@@ -122,6 +122,13 @@ export function push(game: Game, list: Fx[]) {
         shake = Math.max(shake, 2.5);
         break;
       }
+      case 'wave': { // tres anillos de sonido que se abren hasta el borde del golpe
+        const wx = f.x * ART, wy = f.y * ART - 3, r = (f.value ?? 1.5) * ART;
+        add(0.4, (g, t) => {
+          for (let i = 0; i < 3; i++) { const k = Math.max(0, Math.min(1, t * 1.6 - i * 0.2)); if (k > 0) ring(g, wx, wy, r * ease(k), `rgba(134,243,230,${1 - k * 0.7})`, 2); }
+        });
+        break;
+      }
       case 'lunge':
         add(0.22, (g, t) => { for (const s of [-5, 0, 5]) line(g, x - Math.sin(a) * s, y + Math.cos(a) * s, x - Math.sin(a) * s - Math.cos(a) * 16 * (1 - t), y + Math.cos(a) * s - Math.sin(a) * 16 * (1 - t), '#fff3da'); });
         break;
